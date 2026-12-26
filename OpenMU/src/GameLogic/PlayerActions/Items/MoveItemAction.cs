@@ -55,6 +55,27 @@ public partial class MoveItemAction
 
     private async ValueTask MoveItemCoreAsync(Player player, MoveRequest request)
     {
+        MoveOutcome outcome;
+        using (await AcquireStoreLockIfNeededAsync(player, request).ConfigureAwait(false))
+        {
+            outcome = await this.ExecuteLockedMoveAsync(player, request).ConfigureAwait(false);
+        }
+
+        await PublishMoveOutcomeAsync(player, outcome).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<IDisposable?> AcquireStoreLockIfNeededAsync(Player player, MoveRequest request)
+    {
+        if (!request.UsesPersonalStore || player.ShopStorage is not { } shopStorage)
+        {
+            return null;
+        }
+
+        return await shopStorage.StoreLock.LockAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask<MoveOutcome> ExecuteLockedMoveAsync(Player player, MoveRequest request)
+    {
         var source = this.GetStorageInfo(player, request.From);
         var target = this.GetStorageInfo(player, request.To);
         var item = source?.Storage.GetItem(request.FromSlot);
@@ -62,8 +83,7 @@ public partial class MoveItemAction
             || source is null || target is null
             || (source.Storage == target.Storage && request.FromSlot == request.ToSlot))
         {
-            await FailedAsync(player, item).ConfigureAwait(false);
-            return;
+            return MoveOutcome.Failed(item);
         }
 
         var move = new Transfer(request, source, target, item);
@@ -71,23 +91,60 @@ public partial class MoveItemAction
             .ConfigureAwait(false);
         if (movement == Movement.None || !CanInitiateMove(player, move))
         {
-            await FailedAsync(player, item).ConfigureAwait(false);
-            return;
+            return MoveOutcome.Failed(item);
         }
 
-        if (!await this.ApplyAsync(player, move, movement).ConfigureAwait(false))
+        return await this.ApplyAsync(player, move, movement).ConfigureAwait(false);
+    }
+
+    private static async ValueTask PublishMoveOutcomeAsync(Player player, MoveOutcome outcome)
+    {
+        if (!outcome.Succeeded || outcome.Move is not { } move)
         {
+            if (outcome.NotifyFailure)
+            {
+                await FailedAsync(player, outcome.FailedItem).ConfigureAwait(false);
+            }
+
             return;
         }
 
-        if (request.UsesTrade && player.TradingPartner is { } partner
+        await PublishMovementViewAsync(player, outcome, move).ConfigureAwait(false);
+
+        if (move.Request.UsesTrade && player.TradingPartner is { } partner
             && await partner.PlayerState.TryAdvanceToAsync(PlayerState.TradeOpened).ConfigureAwait(false))
         {
             await partner.InvokeViewPlugInAsync<IChangeTradeButtonStatePlugIn>(
                 p => p.ChangeTradeButtonStateAsync(TradeButtonState.Red)).ConfigureAwait(false);
         }
 
-        await NotifyMovedAsync(player, move, movement).ConfigureAwait(false);
+        await NotifyMovedAsync(player, move, outcome.Movement).ConfigureAwait(false);
+    }
+
+    private static async ValueTask PublishMovementViewAsync(Player player, MoveOutcome outcome, Transfer move)
+    {
+        switch (outcome.Movement)
+        {
+            case Movement.Normal:
+                await player.InvokeViewPlugInAsync<Views.Inventory.IItemMovedPlugIn>(
+                    p => p.ItemMovedAsync(move.Item, move.Request.ToSlot, move.Request.To)).ConfigureAwait(false);
+                await NotifyPartnerAsync(player, move).ConfigureAwait(false);
+                break;
+            case Movement.PartiallyStack when outcome.Target is { } partialTarget:
+                await FailedAsync(player, move.Item).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                    p => p.ItemDurabilityChangedAsync(move.Item, false)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                    p => p.ItemDurabilityChangedAsync(partialTarget, false)).ConfigureAwait(false);
+                break;
+            case Movement.CompleteStack when outcome.Target is { } stackTarget:
+                await FailedAsync(player, move.Item).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemRemovedPlugIn>(
+                    p => p.RemoveItemAsync(outcome.OriginalSlot)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                    p => p.ItemDurabilityChangedAsync(stackTarget, false)).ConfigureAwait(false);
+                break;
+        }
     }
 
     private static ValueTask FailedAsync(Player player, Item? item)
@@ -107,7 +164,7 @@ public partial class MoveItemAction
         return !cancellation.Cancel;
     }
 
-    private async ValueTask<bool> ApplyAsync(Player player, Transfer move, Movement movement)
+    private async ValueTask<MoveOutcome> ApplyAsync(Player player, Transfer move, Movement movement)
     {
         var target = move.Target.Storage.GetItem(move.Request.ToSlot);
         switch (movement)
@@ -115,13 +172,12 @@ public partial class MoveItemAction
             case Movement.Normal:
                 return await this.MoveNormalAsync(player, move).ConfigureAwait(false);
             case Movement.PartiallyStack when target is not null:
-                await this.PartiallyStackAsync(player, move.Item, target).ConfigureAwait(false);
-                return true;
+                PartiallyStack(player, move.Item, target);
+                return MoveOutcome.Completed(Movement.PartiallyStack, move, target, move.Item.ItemSlot);
             case Movement.CompleteStack when target is not null:
-                return await this.FullStackAsync(player, move.Source.Storage, move.Item, target)
-                    .ConfigureAwait(false);
+                return await this.FullStackAsync(player, move, target).ConfigureAwait(false);
             default:
-                return false;
+                return MoveOutcome.SilentFailure();
         }
     }
 
@@ -140,8 +196,10 @@ public partial class MoveItemAction
         }
     }
 
-    private async ValueTask<bool> FullStackAsync(Player player, IStorage source, Item item, Item target)
+    private async ValueTask<MoveOutcome> FullStackAsync(Player player, Transfer move, Item target)
     {
+        var source = move.Source.Storage;
+        var item = move.Item;
         var oldCount = target.Durability;
         var originalSlot = item.ItemSlot;
         var persisted = item.GetId() != Guid.Empty;
@@ -173,34 +231,23 @@ public partial class MoveItemAction
 
         if (!completed)
         {
-            await FailedAsync(player, item).ConfigureAwait(false);
-            return false;
+            return MoveOutcome.Failed(item);
         }
 
         SoloTidesStarterSupplies.SyncQuiver(player, target);
-        await FailedAsync(player, item).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemRemovedPlugIn>(p => p.RemoveItemAsync(originalSlot))
-            .ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(target,
-            false)).ConfigureAwait(false);
-        return true;
+        return MoveOutcome.Completed(Movement.CompleteStack, move, target, originalSlot);
     }
 
-    private async ValueTask PartiallyStackAsync(Player player, Item sourceItem, Item targetItem)
+    private static void PartiallyStack(Player player, Item sourceItem, Item targetItem)
     {
         var partialAmount = (byte)Math.Min(targetItem.Definition!.Durability - targetItem.Durability, sourceItem.Durability);
         targetItem.Durability += partialAmount;
         sourceItem.Durability -= partialAmount;
         SoloTidesStarterSupplies.SyncQuiver(player, sourceItem);
         SoloTidesStarterSupplies.SyncQuiver(player, targetItem);
-        await player.InvokeViewPlugInAsync<IItemMoveFailedPlugIn>(p => p.ItemMoveFailedAsync(sourceItem)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(sourceItem,
-            false)).ConfigureAwait(false);
-        await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(targetItem,
-            false)).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> MoveNormalAsync(Player player, Transfer move)
+    private async ValueTask<MoveOutcome> MoveNormalAsync(Player player, Transfer move)
     {
         var request = move.Request;
         var source = move.Source.Storage;
@@ -220,18 +267,15 @@ public partial class MoveItemAction
         if (!added)
         {
             await RestoreMoveAsync(player, move).ConfigureAwait(false);
-            return false;
+            return MoveOutcome.Failed(move.Item);
         }
 
-        if (request.From == Storages.PersonalStore || request.To == Storages.PersonalStore)
+        if (request.UsesPersonalStore)
         {
             move.Item.StorePrice = null;
         }
 
-        await player.InvokeViewPlugInAsync<Views.Inventory.IItemMovedPlugIn>(
-            p => p.ItemMovedAsync(move.Item, request.ToSlot, request.To)).ConfigureAwait(false);
-        await NotifyPartnerAsync(player, move).ConfigureAwait(false);
-        return true;
+        return MoveOutcome.Completed(Movement.Normal, move, null, request.FromSlot);
     }
 
     private static async ValueTask RestoreMoveAsync(Player player, Transfer move)
@@ -246,8 +290,6 @@ public partial class MoveItemAction
             player.IsEconomyPersistencePending = true;
             throw new InvalidOperationException("Source refused the original slot during compensation.");
         }
-
-        await FailedAsync(player, move.Item).ConfigureAwait(false);
     }
 
     private static async ValueTask NotifyPartnerAsync(Player player, Transfer move)
@@ -273,7 +315,26 @@ public partial class MoveItemAction
     private sealed record MoveRequest(byte FromSlot, Storages From, byte ToSlot, Storages To)
     {
         public bool UsesTrade => this.From == Storages.Trade || this.To == Storages.Trade;
+
+        public bool UsesPersonalStore => this.From == Storages.PersonalStore || this.To == Storages.PersonalStore;
     }
 
     private sealed record Transfer(MoveRequest Request, StorageInfo Source, StorageInfo Target, Item Item);
+
+    private sealed record MoveOutcome(
+        Movement Movement,
+        bool Succeeded,
+        bool NotifyFailure,
+        Transfer? Move,
+        Item? Target,
+        byte OriginalSlot,
+        Item? FailedItem)
+    {
+        public static MoveOutcome Failed(Item? item) => new(Movement.None, false, true, null, null, 0, item);
+
+        public static MoveOutcome SilentFailure() => new(Movement.None, false, false, null, null, 0, null);
+
+        public static MoveOutcome Completed(Movement movement, Transfer move, Item? target, byte originalSlot)
+            => new(movement, true, false, move, target, originalSlot, null);
+    }
 }

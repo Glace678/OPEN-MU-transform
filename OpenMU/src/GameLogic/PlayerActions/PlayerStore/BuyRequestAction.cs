@@ -96,13 +96,14 @@ public class BuyRequestAction
             return (ItemBuyResult.ShopNotOpened, null);
         }
 
-        if (shop.GetItem(slot) is not { StorePrice: int price } item || price < 0)
+        var maxPrice = seller.GameContext.Configuration.MaximumInventoryMoney;
+        if (shop.GetItem(slot) is not { StorePrice: int price } item || price <= 0 || price > maxPrice)
         {
             return (ItemBuyResult.NameMismatchOrPriceMissing, null);
         }
 
         if (buyer.Inventory?.CheckInvSpace(item) is not { } freeSlot
-            || (long)seller.Money + price > seller.GameContext.Configuration.MaximumInventoryMoney)
+            || (long)seller.Money + price > maxPrice)
         {
             return (ItemBuyResult.MoneyOverflowOrNotEnoughSpace, null);
         }
@@ -159,7 +160,7 @@ public class BuyRequestAction
         {
             using var ledger = seller.GameContext.PersistenceContextProvider.CreateNewTradeContext();
             ledger.Attach(item);
-            await seller.ShopStorage!.RemoveItemAsync(item).ConfigureAwait(false);
+            await RemoveFromShopAsync(seller.ShopStorage!, item).ConfigureAwait(false);
             item.StorePrice = null;
             if (!await buyer.Inventory!.AddItemAsync(destination, item).ConfigureAwait(false))
             {
@@ -259,6 +260,13 @@ public class BuyRequestAction
 
         await buyer.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
         await seller.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
+    }
+
+    private static ValueTask RemoveFromShopAsync(IShopStorage shopStorage, Item item)
+    {
+        return shopStorage is ShopStorage concreteShopStorage
+            ? concreteShopStorage.RemoveItemInternalAsync(item)
+            : shopStorage.RemoveItemAsync(item);
     }
 
     private static async ValueTask<bool> RestoreViaInterfaceAsync(IShopStorage shopStorage, byte slot, Item item)

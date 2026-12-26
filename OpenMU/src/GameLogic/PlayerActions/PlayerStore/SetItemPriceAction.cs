@@ -20,53 +20,70 @@ public class SetItemPriceAction
     /// <param name="price">The price.</param>
     public async ValueTask SetPriceAsync(Player player, byte slot, int price)
     {
-        ItemPriceResult result;
-        if (player.Level < 6)
-        {
-            result = ItemPriceResult.CharacterLevelTooLow;
-        }
-        else if (player.ShopStorage?.StoreOpen ?? false)
-        {
-            // Changing a price while the shop is open would race with a buyer that has already
-            // read the old price (TOCTOU); the shop must be closed before prices can change.
-            result = ItemPriceResult.Failed;
-        }
-        else if (slot < InventoryConstants.FirstStoreItemSlotIndex)
-        {
-            // Only items in the shop storage may be priced; slots below the first store slot
-            // belong to the regular inventory.
-            result = ItemPriceResult.ItemSlotOutOfRange;
-        }
-        else
-        {
-            result = ItemPriceResult.ItemNotFound;
-
-            // Look the item up in the shop storage only, instead of scanning the whole inventory.
-            var item = player.ShopStorage?.GetItem(slot);
-            if (item is { })
-            {
-                if (price < 0)
-                {
-                    // Validate before mutating: a negative price must not clear the existing price.
-                    result = ItemPriceResult.PriceNegative;
-                }
-                else if (price > (player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue))
-                {
-                    // Defensive upper bound: a price above the maximum money a buyer can carry can
-                    // never actually be paid (every buyer is capped at the same limit), so reject it
-                    // instead of storing an absurd value that would also overflow a naive settlement.
-                    result = ItemPriceResult.PriceNegative;
-                }
-                else
-                {
-                    // A price of 0 (or null) clears the price and removes the item from sale.
-                    item.StorePrice = price > 0 ? price : (int?)null;
-                    result = ItemPriceResult.Success;
-                }
-            }
-        }
+        var result = await player.RunPersistenceExclusiveAsync(
+            () => SetPriceLockedAsync(player, slot, price)).ConfigureAwait(false);
 
         await player.InvokeViewPlugInAsync<IItemPriceSetResponsePlugIn>(p => p.ItemPriceSetResponseAsync(slot, result))
             .ConfigureAwait(false);
+    }
+
+    private static async ValueTask<ItemPriceResult> SetPriceLockedAsync(Player player, byte slot, int price)
+    {
+        if (player.PlayerState.CurrentState != PlayerState.EnteredWorld)
+        {
+            return ItemPriceResult.Failed;
+        }
+
+        if (player.Level < 6)
+        {
+            return ItemPriceResult.CharacterLevelTooLow;
+        }
+
+        if (player.ShopStorage is not { } shopStorage)
+        {
+            return slot < InventoryConstants.FirstStoreItemSlotIndex
+                ? ItemPriceResult.ItemSlotOutOfRange
+                : ItemPriceResult.ItemNotFound;
+        }
+
+        using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+        {
+            if (player.PlayerState.CurrentState != PlayerState.EnteredWorld || shopStorage.StoreOpen)
+            {
+                // Changing a price while the shop is open would race with a buyer that has already
+                // read the old price (TOCTOU); the shop must be closed before prices can change.
+                return ItemPriceResult.Failed;
+            }
+
+            if (slot < InventoryConstants.FirstStoreItemSlotIndex)
+            {
+                // Only items in the shop storage may be priced; slots below the first store slot
+                // belong to the regular inventory.
+                return ItemPriceResult.ItemSlotOutOfRange;
+            }
+
+            return ApplyPrice(player, shopStorage, slot, price);
+        }
+    }
+
+    private static ItemPriceResult ApplyPrice(Player player, IShopStorage shopStorage, byte slot, int price)
+    {
+        // Look the item up in the shop storage only, instead of scanning the whole inventory.
+        var item = shopStorage.GetItem(slot);
+        if (item is null)
+        {
+            return ItemPriceResult.ItemNotFound;
+        }
+
+        var maxPrice = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
+        if (price < 0 || price > maxPrice)
+        {
+            // Validate before mutating: a negative or over-limit price must not alter the existing price.
+            return ItemPriceResult.PriceNegative;
+        }
+
+        // A price of 0 clears the price and removes the item from sale.
+        item.StorePrice = price > 0 ? price : null;
+        return ItemPriceResult.Success;
     }
 }
