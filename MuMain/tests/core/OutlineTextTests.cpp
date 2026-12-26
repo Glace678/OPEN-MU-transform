@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <numeric>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -166,6 +167,130 @@ TEST_CASE("projected chat balloons wrap original speech and hit the same visible
                 CHECK(r.Hit(r.x + r.w - 1, r.y + r.h - 1));
                 CHECK_FALSE(r.Hit(r.x + r.w, r.y));
             }
+        }
+    }
+}
+
+namespace
+{
+struct SampleLine
+{
+    std::wstring text;
+    LabelFont    font;
+    Region       region;
+};
+
+std::vector<SampleLine> MixedCjkUiCorpus()
+{
+    const std::array<const wchar_t*, 12> lines = {
+        L"[系统] 勇者大陆守卫通知：战盟攻城战将在二十分钟后开启，请集结成员前往罗兰峡谷！",
+        L"[交易] 出售卓越黑龙王之铠+13追加生命与伤害吸收，私聊报价 1280 祝福宝石或灵魂宝石。",
+        L"[任务] 前往亚特兰蒂斯深海击败海魔希特拉，收集蓝色羽毛、洛克之羽与玛雅之石归来。",
+        L"[战盟] 冰风谷城堡税率已调整为 5%，仓库管理员开放免费修理装备及药水补给服务。",
+        L"[队伍] 失落之塔七层刷新魔王巴洛克，需要敏弓辅助战神之力、守护之光与治疗术支援。",
+        L"[公告] 血色城堡第八层倒计时 03:45，打破水晶棺材夺取大天使武器交还给大天使使者。",
+        L"[提示] 恶魔广场经验加成生效中：组队击杀怪物可额外获得连击评分与金币掉落倍率。",
+        L"[属性] 力量 1450 敏捷 980 体力 620 智力 410 统率 300 攻击成功率 2840 防御力 1190。",
+        L"[锻造] 玛雅哥布林合成窗口：放入翅膀素材、创造宝石与混沌卡片可提升幸运词缀概率。",
+        L"[地图] 幽暗森林、坎特鲁遗址、天空之城与死亡沙漠的传送门均已解锁，注意携带抗毒药剂。",
+        L"Valhalla Webzen Guild-09: Quest #42 (Lorencia -> Noria -> Devias) DPS 18,450 / Crit 37.5%",
+        L"日本語テスト：勇者大陸・氷風谷・失落の塔 / 한국어 안내: 로랜시아 상점과 창고 이용 가능",
+    };
+    std::vector<SampleLine> corpus;
+    corpus.reserve(lines.size());
+    for (std::size_t i = 0; i < lines.size(); ++i)
+    {
+        const Region    region = (i + 1 == lines.size()) ? Region::Japanese : Region::Common;
+        const LabelFont font{18, (i == 0 || i == 5)};
+        corpus.push_back({lines[i], font, region});
+    }
+    return corpus;
+}
+
+std::vector<std::uint8_t> PaintLineBgr24(const SampleLine& line, int width, int height)
+{
+    mu::pixel::SetRegion(line.region);
+    std::vector<std::uint8_t> buffer(static_cast<std::size_t>(width) * height * 3, 0);
+    PaintLabel(line.text, line.font, {buffer.data(), width, height, width * 3}, 4, 4, {235, 240, 250},
+               {12, 16, 24});
+    return buffer;
+}
+}
+
+TEST_CASE("4-way SplitMix32 LRU cache keeps steady-state misses low across 280+ mixed CJK and Latin glyphs")
+{
+    const auto corpus = MixedCjkUiCorpus();
+    std::set<char32_t> uniqueScalars;
+    std::uint64_t      glyphsPerFrame = 0;
+    for (const auto& line : corpus)
+    {
+        for (std::size_t i = 0; i < line.text.size();)
+        {
+            const char32_t cp = NextScalar(line.text, i);
+            if (cp > U' ')
+            {
+                uniqueScalars.insert(cp);
+                ++glyphsPerFrame;
+            }
+        }
+    }
+    REQUIRE(uniqueScalars.size() >= 280);
+
+    // Warm up caches with one full frame.
+    for (const auto& line : corpus)
+        (void)PaintLineBgr24(line, 640, 36);
+
+    const auto    before = ThreadGlyphCacheStats();
+    constexpr int frames = 4;
+    for (int frame = 0; frame < frames; ++frame)
+    {
+        for (const auto& line : corpus)
+            (void)PaintLineBgr24(line, 640, 36);
+    }
+    const auto after = ThreadGlyphCacheStats();
+
+    const auto selectMissesPerFrame   = (after.selectMisses - before.selectMisses) / frames;
+    const auto cellMissesPerFrame     = (after.cellMisses - before.cellMisses) / frames;
+    const auto rasterizationsPerFrame = (after.rasterizations - before.rasterizations) / frames;
+    const auto missBudget             = glyphsPerFrame / 8;
+    CHECK(selectMissesPerFrame <= missBudget);
+    CHECK(cellMissesPerFrame <= missBudget);
+    CHECK(rasterizationsPerFrame <= missBudget);
+}
+
+TEST_CASE("BGR24 output and metrics stay bit-identical across cache hits and Cell::coverage eviction reuse")
+{
+    const auto corpus = MixedCjkUiCorpus();
+    std::vector<std::vector<std::uint8_t>> referencePixels;
+    std::vector<int>                       referenceWidths;
+    referencePixels.reserve(corpus.size());
+    referenceWidths.reserve(corpus.size());
+    for (const auto& line : corpus)
+    {
+        mu::pixel::SetRegion(line.region);
+        referenceWidths.push_back(MeasureLabel(line.text, line.font));
+        referencePixels.push_back(PaintLineBgr24(line, 640, 36));
+        CHECK(*std::max_element(referencePixels.back().begin(), referencePixels.back().end()) > 128);
+    }
+
+    // Evict live entries across multiple heights so Cell::coverage buffers shrink and grow in place.
+    const auto beforeEviction = ThreadGlyphCacheStats();
+    for (int height : {14, 24, 32, 48, 16})
+    {
+        for (const auto& line : corpus)
+            (void)PaintLineBgr24({line.text, {height, !line.font.bold}, line.region}, 640, height + 12);
+    }
+    const auto afterEviction = ThreadGlyphCacheStats();
+    CHECK(afterEviction.cellMisses - beforeEviction.cellMisses > 1024);
+
+    // Re-render corpus twice: first re-populates evicted slots, second hits warm cache.
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (std::size_t i = 0; i < corpus.size(); ++i)
+        {
+            mu::pixel::SetRegion(corpus[i].region);
+            CHECK(MeasureLabel(corpus[i].text, corpus[i].font) == referenceWidths[i]);
+            CHECK(PaintLineBgr24(corpus[i], 640, 36) == referencePixels[i]);
         }
     }
 }
