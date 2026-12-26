@@ -738,16 +738,17 @@ public sealed class SpatialEngineRaceTests
     {
         var scheduler = new MapAiScheduler();
         const int PeriodMs = 20;
+        const int SlowTickMs = 60;
         const int TargetSamples = 120;
         var delaysMs = new double[TargetSamples];
         int sampleCount = 0;
         int slowTicks = 0;
         var enoughSamples = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Shard 0: id 0 is slow (15 ms synchronous tick); ids 4, 8, 12, 16 share shard 0.
+        // Shard 0: id 0 is slow (60 ms synchronous tick); ids 4, 8, 12, 16 share shard 0.
         scheduler.Schedule(0, TimeSpan.FromMilliseconds(PeriodMs), _ =>
         {
-            Thread.Sleep(15);
+            Thread.Sleep(SlowTickMs);
             Interlocked.Increment(ref slowTicks);
             return ValueTask.CompletedTask;
         });
@@ -798,8 +799,9 @@ public sealed class SpatialEngineRaceTests
             $"SHARD_FAIRNESS slowTicks={slowTicks} samples={TargetSamples} p50Ms={p50Ms:F2} p95Ms={p95Ms:F2} p99Ms={p99Ms:F2}");
 
         Assert.That(slowTicks, Is.GreaterThanOrEqualTo(5));
-        Assert.That(p50Ms, Is.LessThan(5.0));
-        Assert.That(p95Ms, Is.LessThan(10.0));
+        // Keep thresholds well below SlowTickMs (60 ms) while allowing 15.6 ms OS timer quantization on Windows/CI VMs.
+        Assert.That(p50Ms, Is.LessThan(15.0));
+        Assert.That(p95Ms, Is.LessThan(25.0));
     }
 
     [Test]

@@ -281,7 +281,8 @@ public class GameContextDisposalTests
         }
     }
 
-    [PlugIn]
+    // Intentionally omit [PlugIn] so PlugInManager assembly discovery in unrelated tests
+    // never auto-activates this blocking test double.
     [Display(Name = "Blocking Periodic Task Test PlugIn")]
     [Guid("3A5B8D2C-7E4F-41A9-9C6D-2F1E8B4A7C90")]
     private sealed class BlockingPeriodicTaskPlugIn : IPeriodicTaskPlugIn, IDisposable
