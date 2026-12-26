@@ -1,4 +1,4 @@
-﻿// <copyright file="ExtendedPipeWriter.cs" company="MUnique">
+// <copyright file="ExtendedPipeWriter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,6 +17,8 @@ public class ExtendedPipeWriter : PipeWriter
     private readonly Counter<long> _writeCounter;
 
     private Memory<byte> _lastBuffer;
+
+    private PipeWriter? _pendingCaptureWriter;
 
     private PipeWriter? _activeCaptureWriter;
 
@@ -40,7 +42,11 @@ public class ExtendedPipeWriter : PipeWriter
     /// middle of a data packet otherwise. It can be set by any thread; the switch itself
     /// happens on the thread which writes to this instance.
     /// </remarks>
-    internal PipeWriter? PendingCaptureWriter { get; set; }
+    internal PipeWriter? PendingCaptureWriter
+    {
+        get => Volatile.Read(ref this._pendingCaptureWriter);
+        set => Volatile.Write(ref this._pendingCaptureWriter, value);
+    }
 
     /// <inheritdoc />
     public override void Complete(Exception? exception = null)
@@ -114,15 +120,26 @@ public class ExtendedPipeWriter : PipeWriter
             // attached between this call and the next Advance doesn't report stale data.
             this._lastBuffer = default;
             var span = this._target.GetSpan(sizeHint);
-            span.Clear();
+            ClearSpan(span, sizeHint);
             return span;
         }
 
         var memory = this._target.GetMemory(sizeHint);
         this._lastBuffer = memory;
         var memorySpan = memory.Span;
-        memorySpan.Clear();
+        ClearSpan(memorySpan, sizeHint);
         return memorySpan;
+    }
+
+    private static void ClearSpan(Span<byte> span, int sizeHint)
+    {
+        if (sizeHint > 0 && sizeHint <= span.Length)
+        {
+            span[..sizeHint].Clear();
+            return;
+        }
+
+        span.Clear();
     }
 
     /// <summary>
@@ -132,10 +149,11 @@ public class ExtendedPipeWriter : PipeWriter
     /// </summary>
     private void ApplyPendingCaptureWriterAtPacketBoundary()
     {
-        if (!ReferenceEquals(this._activeCaptureWriter, this.PendingCaptureWriter)
+        var pendingCaptureWriter = this.PendingCaptureWriter;
+        if (!ReferenceEquals(this._activeCaptureWriter, pendingCaptureWriter)
             && this._target is { CanGetUnflushedBytes: true, UnflushedBytes: 0 })
         {
-            this._activeCaptureWriter = this.PendingCaptureWriter;
+            this._activeCaptureWriter = pendingCaptureWriter;
         }
     }
 
@@ -143,11 +161,25 @@ public class ExtendedPipeWriter : PipeWriter
     {
         try
         {
-            await captureWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+            var captureFlush = captureWriter.FlushAsync(cancellationToken);
+            if (!captureFlush.IsCompleted)
+            {
+                // A full capture pipe must never stall live socket flushes.
+                captureWriter.CancelPendingFlush();
+            }
+
+            if (captureFlush.IsCompleted)
+            {
+                await captureFlush.ConfigureAwait(false);
+            }
         }
         catch (InvalidOperationException)
         {
             // The capture has been completed in the meantime.
+        }
+        catch (OperationCanceledException)
+        {
+            // Capture cancellation must never break or stall the target connection flush.
         }
 
         // After a flush, the next written data starts a new packet, so a requested change of
