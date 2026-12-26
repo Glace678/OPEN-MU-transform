@@ -13,7 +13,7 @@ namespace MUnique.OpenMU.GameLogic.NPC;
 using System.Diagnostics;
 using System.Threading;
 
-/// <summary>Map-local, sharded monotonic deadline queues. Only nonempty shards own a timer.</summary>
+/// <summary>Map-local, sharded monotonic deadline queues. Shards reuse one lazy timer until stopped.</summary>
 internal sealed class MapAiScheduler
 {
     private static readonly AsyncLocal<Shard?> ExecutingShard = new();
@@ -109,6 +109,7 @@ internal sealed class MapAiScheduler
             lock (this._heap)
             {
                 this._closed = true;
+                this.Arm();
                 registrations = [.. this._active];
             }
 
@@ -140,6 +141,14 @@ internal sealed class MapAiScheduler
         // All heap state and timer rearming are protected by the same short, synchronous lock.
         private void Arm()
         {
+            if (this._closed)
+            {
+                this._timer?.Dispose();
+                this._timer = null;
+                this._armedFor = long.MaxValue;
+                return;
+            }
+
             if (this._draining)
             {
                 return;
@@ -147,12 +156,7 @@ internal sealed class MapAiScheduler
 
             if (this._heap.Count == 0)
             {
-                if (this._active.Count == 0 || this._closed)
-                {
-                    this._timer?.Dispose();
-                    this._timer = null;
-                }
-                else if (this._armedFor != long.MaxValue)
+                if (this._armedFor != long.MaxValue)
                 {
                     this._timer?.Change(Timeout.Infinite, Timeout.Infinite);
                 }
