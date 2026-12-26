@@ -197,6 +197,9 @@ public unsafe partial class ConnectionManager
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
             ConnectWithDeadline(tcpClient, host, port, deadline.Token);
+
+            // Disable Nagle's algorithm so small gameplay frames do not stall on Delayed ACK timers.
+            TrySetSocketOption(tcpClient.Client, SocketOptionName.NoDelay, 1);
             ConfigureKeepAlive(tcpClient.Client);
             var connection = CreateConnection(tcpClient.Client, isEncrypted);
             lock (ConnectionsLock)

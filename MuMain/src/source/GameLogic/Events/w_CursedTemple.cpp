@@ -1,4 +1,4 @@
-﻿// w_CursedTemple.cpp: implementation of the CursedTemple class.
+// w_CursedTemple.cpp: implementation of the CursedTemple class.
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -20,6 +20,7 @@
 #include "UI/NewUI/Inventory/NewUIInventoryCtrl.h"
 #include "World/MapInfra/MapManager.h"
 #include "I18N/All.h"
+#include "Network/Server/PacketWireAdapters.h"
 
 extern int     TextNum;
 extern wchar_t TextList[50][100];
@@ -1226,10 +1227,12 @@ void CursedTemple::ReceiveCursedTempleState(const eCursedTempleState state)
     }
 }
 
-void CursedTemple::ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
+void CursedTemple::ReceiveCursedTempleInfo(std::span<const BYTE> ReceiveBuffer)
 {
-    auto data = (LPPMSG_CURSED_TAMPLE_STATE)ReceiveBuffer;
-
+    const auto state = Network::Server::Wire::ReadTempleState(ReceiveBuffer);
+    if (!state)
+        return;
+    const auto* data = &state->header;
     if (m_AlliedPoint != data->btAlliedPoint)
     {
         m_ShowAlliedPointEffect = true;
@@ -1240,17 +1243,14 @@ void CursedTemple::ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
     }
     m_AlliedPoint   = data->btAlliedPoint;
     m_IllusionPoint = data->btIllusionPoint;
-
     if (m_HolyItemPlayerIndex != 0xffff && data->btUserIndex == 0xffff)
     {
         DeleteEffect(MODEL_CURSEDTEMPLE_HOLYITEM);
     }
-
     if (data->btUserIndex != 0xffff)
     {
         WORD holyitemkey            = data->btUserIndex;
         WORD holyitemcharacterindex = FindCharacterIndex(holyitemkey);
-
         if (holyitemcharacterindex != MAX_CHARACTERS_CLIENT)
         {
             CHARACTER* c  = &CharactersClient[holyitemcharacterindex];

@@ -31,10 +31,12 @@ public:
 
     void Init(void);
 
-    void SetHeroID(wchar_t* ID);
+    void SetHeroID(const wchar_t* ID);
+    const std::wstring& GetHeroID() const { return m_heroId; }
 
     void SetServerInfo(MServerInfo sInfo);
     void GetServerInfo(MServerInfo& sInfo);
+    bool HasServerInfo() const { return m_hasServerInfo; }
 
     void          GetServerAddress(wchar_t* szAddress);
     std::uint16_t GetServerPort() const { return (m_hasServerInfo ? m_serverInfo.m_wMapSvrPort : 0); }
@@ -44,6 +46,8 @@ public:
     void SendChangeMapServer(void);
 
 private:
+    void ClearServerInfo();
+
     std::wstring  m_heroId;
     MapServerInfo m_serverInfo{};
     bool          m_hasServerInfo{false};

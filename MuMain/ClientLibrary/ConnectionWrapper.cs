@@ -185,6 +185,7 @@ public sealed class ConnectionWrapper : IDisposable
     /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
     public void CreateAndSend(Func<PipeWriter, int> packetFactory)
     {
+        ArgumentNullException.ThrowIfNull(packetFactory);
         if (Volatile.Read(ref this._closed) != StateOpen)
         {
             return;
@@ -192,18 +193,26 @@ public sealed class ConnectionWrapper : IDisposable
 
         using var writer = new PooledPacketPipeWriter();
         var length = packetFactory(writer);
-        if (length <= 0)
+        this.SendPreparedFrame(writer, length);
+    }
+
+    /// <summary>
+    /// Sends a packet created from caller-supplied state without allocating a capturing closure.
+    /// </summary>
+    /// <typeparam name="TState">The state type forwarded to <paramref name="packetFactory"/>.</typeparam>
+    /// <param name="state">The state value forwarded to <paramref name="packetFactory"/>.</param>
+    /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
+    public void CreateAndSend<TState>(TState state, Func<PipeWriter, TState, int> packetFactory)
+    {
+        ArgumentNullException.ThrowIfNull(packetFactory);
+        if (Volatile.Read(ref this._closed) != StateOpen)
         {
             return;
         }
 
-        var buffer = writer.DetachBuffer();
-        if (buffer is null)
-        {
-            return;
-        }
-
-        this.EnqueueSend(buffer, length);
+        using var writer = new PooledPacketPipeWriter();
+        var length = packetFactory(writer, state);
+        this.SendPreparedFrame(writer, length);
     }
 
     /// <summary>Reports a transport failure asynchronously without blocking the caller on the callback gate.</summary>
@@ -218,6 +227,86 @@ public sealed class ConnectionWrapper : IDisposable
         this.CompleteSendChannel();
         this._client?.Dispose();
         _ = Task.Run(this.CompleteFailureDisconnectAsync);
+    }
+
+    private static void ValidateFrame(ReadOnlySpan<byte> buffer, int length)
+    {
+        if (length < 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(length), length, "Packet header requires at least 2 bytes.");
+        }
+
+        if (length > buffer.Length)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(length),
+                length,
+                $"Packet length {length} exceeds written buffer capacity {buffer.Length}.");
+        }
+
+        var headerType = buffer[0];
+        if (headerType is 0xC1 or 0xC3)
+        {
+            // PROTO-4: C1/C3 frames encode length in one byte; larger frames clamp to 255 and desync framing.
+            if (length > byte.MaxValue)
+            {
+                throw new ArgumentException(
+                    $"Length {length} exceeds one-byte packet limit {byte.MaxValue}.",
+                    nameof(length));
+            }
+
+            var encodedLength = buffer[1];
+            if (encodedLength != length)
+            {
+                throw new ArgumentException(
+                    $"Encoded header length {encodedLength} does not match frame length {length}.",
+                    nameof(length));
+            }
+
+            return;
+        }
+
+        if (headerType is 0xC2 or 0xC4)
+        {
+            if (length < 3)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(length),
+                    length,
+                    "Long packet header requires at least 3 bytes.");
+            }
+
+            if (length > ushort.MaxValue)
+            {
+                throw new ArgumentException(
+                    $"Length {length} exceeds two-byte packet limit {ushort.MaxValue}.",
+                    nameof(length));
+            }
+
+            var encodedLength = (buffer[1] << 8) | buffer[2];
+            if (encodedLength != length)
+            {
+                throw new ArgumentException(
+                    $"Encoded header length {encodedLength} does not match frame length {length}.",
+                    nameof(length));
+            }
+
+            return;
+        }
+
+        throw new ArgumentException($"Unsupported packet header type 0x{headerType:X2}.", nameof(length));
+    }
+
+    private void SendPreparedFrame(PooledPacketPipeWriter writer, int length)
+    {
+        ValidateFrame(writer.WrittenBuffer, length);
+        var buffer = writer.DetachBuffer();
+        if (buffer is null)
+        {
+            return;
+        }
+
+        this.EnqueueSend(buffer, length);
     }
 
     private void ReleaseHandleIfIdle()
@@ -534,11 +623,17 @@ public sealed class ConnectionWrapper : IDisposable
     {
         private byte[]? _buffer;
         private int _written;
+        private int _reservedEnd;
+
+        public ReadOnlySpan<byte> WrittenBuffer =>
+            this._buffer is null ? ReadOnlySpan<byte>.Empty : this._buffer.AsSpan(0, this._reservedEnd);
 
         public byte[]? DetachBuffer()
         {
             var detached = this._buffer;
             this._buffer = null;
+            this._written = 0;
+            this._reservedEnd = 0;
             return detached;
         }
 
@@ -548,10 +643,30 @@ public sealed class ConnectionWrapper : IDisposable
             {
                 ArrayPool<byte>.Shared.Return(this._buffer);
                 this._buffer = null;
+                this._written = 0;
+                this._reservedEnd = 0;
             }
         }
 
-        public override void Advance(int bytes) => this._written += bytes;
+        public override void Advance(int bytes)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+            if (bytes == 0)
+            {
+                return;
+            }
+
+            if (this._buffer is null || bytes > this._buffer.Length - this._written)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(bytes),
+                    bytes,
+                    "Advance exceeds available buffer capacity.");
+            }
+
+            this._written += bytes;
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written);
+        }
 
         public override void CancelPendingFlush()
         {
@@ -566,34 +681,54 @@ public sealed class ConnectionWrapper : IDisposable
 
         public override Memory<byte> GetMemory(int sizeHint = 0)
         {
-            this.EnsureCapacity(sizeHint);
-            return this._buffer.AsMemory(this._written);
+            var buffer = this.EnsureCapacity(sizeHint);
+            var memory = buffer.AsMemory(this._written);
+            var cleared = ClearSpan(memory.Span, sizeHint);
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written + cleared);
+            return memory;
         }
 
         public override Span<byte> GetSpan(int sizeHint = 0)
         {
-            this.EnsureCapacity(sizeHint);
-            return this._buffer.AsSpan(this._written);
+            var buffer = this.EnsureCapacity(sizeHint);
+            var span = buffer.AsSpan(this._written);
+            var cleared = ClearSpan(span, sizeHint);
+            this._reservedEnd = Math.Max(this._reservedEnd, this._written + cleared);
+            return span;
         }
 
-        private void EnsureCapacity(int sizeHint)
+        private static int ClearSpan(Span<byte> span, int sizeHint)
         {
+            if (sizeHint > 0)
+            {
+                span[..sizeHint].Clear();
+                return sizeHint;
+            }
+
+            span.Clear();
+            return span.Length;
+        }
+
+        private byte[] EnsureCapacity(int sizeHint)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
             var required = Math.Max(sizeHint, 1);
             if (this._buffer is null)
             {
                 this._buffer = ArrayPool<byte>.Shared.Rent(required);
-                return;
+                return this._buffer;
             }
 
             if (this._buffer.Length - this._written >= required)
             {
-                return;
+                return this._buffer;
             }
 
             var grown = ArrayPool<byte>.Shared.Rent(Math.Max(this._buffer.Length * 2, this._written + required));
             this._buffer.AsSpan(0, this._written).CopyTo(grown);
             ArrayPool<byte>.Shared.Return(this._buffer);
             this._buffer = grown;
+            return grown;
         }
     }
 }

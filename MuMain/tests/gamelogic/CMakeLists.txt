@@ -21,6 +21,10 @@ mu_add_test(
     SOURCES PacketBoundsTests.cpp
 )
 mu_add_test(
+    NAME gamelogic_quest_request_reward_packet_tests
+    SOURCES QuestRequestRewardPacketTests.cpp
+)
+mu_add_test(
     NAME gamelogic_dispatch_lookup_contract_tests
     SOURCES DispatchLookupContractTests.cpp
 )

@@ -19,6 +19,7 @@ TIMEOUT = 12
 class Bridge:
     def __init__(self, path):
         lib = ct.CDLL(str(Path(path).resolve()))
+        self.lib = lib
         self.connect = lib.ConnectionManager_Connect
         self.connect.argtypes = [ct.c_wchar_p, ct.c_int, ct.c_ubyte, PACKET, CLOSED]
         self.connect.restype = ct.c_int
@@ -30,6 +31,20 @@ class Bridge:
             method.restype = None
         self.send.argtypes = [ct.c_int, ct.c_void_p, ct.c_int]
         self.send.restype = None
+        self.send_ping = lib.SendPing
+        self.send_ping.argtypes = [ct.c_int, ct.c_uint32, ct.c_uint16]
+        self.send_ping.restype = None
+        self.send_login = lib.ConnectionManager_SendLogin
+        self.send_login.argtypes = [ct.c_int, ct.c_wchar_p, ct.c_wchar_p, ct.c_uint32, ct.c_void_p, ct.c_void_p]
+        self.send_login.restype = None
+        self.send_walk_request = lib.SendWalkRequest
+        self.send_walk_request.argtypes = [
+            ct.c_int, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_void_p, ct.c_uint,
+        ]
+        self.send_walk_request.restype = None
+        self.send_save_key_configuration = lib.SendSaveKeyConfiguration
+        self.send_save_key_configuration.argtypes = [ct.c_int, ct.c_void_p, ct.c_uint]
+        self.send_save_key_configuration.restype = None
 
 
 @contextmanager
@@ -272,14 +287,269 @@ def send_failure_while_receive_blocked_does_not_deadlock(bridge):
         assert disconnects == [handle], disconnects
 
 
+def recv_exact(stream, size):
+    received = bytearray()
+    while len(received) < size:
+        chunk = stream.recv(size - len(received))
+        if not chunk:
+            raise ConnectionError(f"peer closed after {len(received)} of {size} bytes")
+        received.extend(chunk)
+    return bytes(received)
+
+
+def _normalize_endpoint(addr):
+    if not isinstance(addr, tuple) or len(addr) < 2 or not isinstance(addr[0], str):
+        return None
+    host = addr[0]
+    if host.startswith("::ffff:"):
+        host = host[7:]
+    return (host, addr[1])
+
+
+def _probe_socket_nodelay(fd, client_addr, server_addr):
+    with socket.fromfd(fd, socket.AF_INET6, socket.SOCK_STREAM) as dup:
+        local = _normalize_endpoint(dup.getsockname())
+        remote = _normalize_endpoint(dup.getpeername())
+        if local == client_addr and remote == server_addr:
+            return dup.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    return None
+
+
+def read_client_tcp_nodelay(stream):
+    client_addr = stream.getpeername()
+    server_addr = stream.getsockname()
+    server_fd = stream.fileno()
+    for item in Path("/proc/self/fd").iterdir():
+        try:
+            fd = int(item.name)
+            if fd == server_fd or not os.readlink(item).startswith("socket:["):
+                continue
+            nodelay = _probe_socket_nodelay(fd, client_addr, server_addr)
+            if nodelay is not None:
+                return nodelay
+        except OSError:
+            continue
+    raise RuntimeError(f"client socket for {client_addr} -> {server_addr} not found")
+
+
+def percentile(sorted_values, ratio):
+    index = min(len(sorted_values) - 1, max(0, int(round((len(sorted_values) - 1) * ratio))))
+    return sorted_values[index]
+
+
+def measure_small_packet_latency(bridge, iterations=30):
+    frame_a = b"\xc1\x06ping"
+    frame_b = b"\xc1\x06pong"
+    reply = b"\xc1\x06echo"
+    first_received = threading.Event()
+    reply_received = threading.Event()
+    server_error = []
+
+    def packet(_handle, count, address):
+        if ct.string_at(address, count) == reply:
+            reply_received.set()
+
+    def serve(stream):
+        try:
+            for _ in range(iterations + 1):
+                recv_exact(stream, len(frame_a))
+                first_received.set()
+                recv_exact(stream, len(frame_b))
+                stream.sendall(reply)
+        except Exception as exc:  # pragma: no cover - surfaced to main thread
+            server_error.append(exc)
+
+    with peer(bridge, packet, lambda *_: None) as (handle, stream):
+        nodelay = read_client_tcp_nodelay(stream)
+        stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        worker = threading.Thread(target=serve, args=(stream,))
+        worker.start()
+        samples_ms = []
+        try:
+            for step in range(iterations + 1):
+                first_received.clear()
+                reply_received.clear()
+                start_ns = time.perf_counter_ns()
+                bridge.send(handle, frame_a, len(frame_a))
+                assert first_received.wait(TIMEOUT), "server did not receive first small frame"
+                bridge.send(handle, frame_b, len(frame_b))
+                assert reply_received.wait(TIMEOUT), "client did not receive echoed frame"
+                elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+                if step > 0:
+                    samples_ms.append(elapsed_ms)
+        finally:
+            worker.join(TIMEOUT)
+        assert not worker.is_alive() and not server_error, server_error
+
+    samples_ms.sort()
+    return (
+        nodelay,
+        percentile(samples_ms, 0.50),
+        percentile(samples_ms, 0.95),
+        percentile(samples_ms, 0.99),
+    )
+
+
+def tcp_nodelay_and_latency(bridge, iterations=30):
+    nodelay, p50_ms, p95_ms, p99_ms = measure_small_packet_latency(bridge, iterations=iterations)
+    assert nodelay != 0, f"expected TCP_NODELAY enabled on client socket, got {nodelay}"
+    return nodelay, p50_ms, p95_ms, p99_ms
+
+
+def zero_padded_typed_sends(bridge):
+    taint_frame = b"\xc2\x10\x00" + (b"\xa5" * 4093)
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        for _ in range(8):
+            bridge.send(handle, taint_frame, len(taint_frame))
+            assert recv_exact(stream, len(taint_frame)) == taint_frame
+
+    expected_ping = b"\xc3\x0c\x0e\x00" + struct.pack("<IH", 0x11223344, 0x5566) + b"\x00\x00"
+    version = b"10404"
+    serial = b"0123456789abcdef"
+
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        bridge.send_ping(handle, 0x11223344, 0x5566)
+        ping_wire = recv_exact(stream, len(expected_ping))
+        assert ping_wire == expected_ping, f"Ping leaked non-zero padding: {ping_wire.hex()}"
+
+        bridge.send_login(handle, "alice", "secret", 0x01020304, version, serial)
+        login_wire = recv_exact(stream, 60)
+        assert login_wire[:4] == b"\xc3\x3c\xf1\x01", login_wire[:4].hex()
+        assert login_wire[34:38] == struct.pack(">I", 0x01020304), login_wire[34:38].hex()
+        assert login_wire[38:43] == version, login_wire[38:43]
+        assert login_wire[43:59] == serial, login_wire[43:59]
+        assert login_wire[59:60] == b"\x00", f"Login leaked non-zero tail byte: {login_wire[59:60].hex()}"
+
+
+def recv_framed_packet(stream):
+    header = bytearray()
+    while len(header) < 2:
+        chunk = stream.recv(2 - len(header))
+        assert chunk, "unexpected EOF reading packet header"
+        header.extend(chunk)
+    if header[0] in (0xC1, 0xC3):
+        size = header[1]
+    else:
+        third = stream.recv(1)
+        assert third, "unexpected EOF reading extended header"
+        header.extend(third)
+        size = (header[1] << 8) | header[2]
+    while len(header) < size:
+        chunk = stream.recv(size - len(header))
+        assert chunk, "unexpected EOF reading packet payload"
+        header.extend(chunk)
+    return bytes(header)
+
+
+def typed_exports_wire_format(bridge):
+    lib = bridge.lib
+    send_keep_alive = lib.SendKeepAlive
+    send_keep_alive.argtypes = [ct.c_int]
+    send_checksum = lib.SendChecksumResponse
+    send_checksum.argtypes = [ct.c_int, ct.c_uint32]
+    send_ping = lib.SendPing
+    send_ping.argtypes = [ct.c_int, ct.c_uint32, ct.c_uint16]
+    send_walk = lib.SendWalkRequest
+    send_walk.argtypes = [ct.c_int, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_void_p, ct.c_uint32]
+    send_login = lib.ConnectionManager_SendLogin
+    send_login.argtypes = [ct.c_int, ct.c_wchar_p, ct.c_wchar_p, ct.c_uint32, ct.c_void_p, ct.c_void_p]
+    send_auth_ext = lib.ConnectionManager_SendAuthenticateExt
+    send_auth_ext.argtypes = [ct.c_int, ct.c_uint16, ct.c_uint32]
+    send_chat_ext = lib.ConnectionManager_SendChatMessageExt
+    send_chat_ext.argtypes = [ct.c_int, ct.c_ubyte, ct.c_wchar_p]
+
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        send_keep_alive(handle)
+        keep_alive = recv_framed_packet(stream)
+        assert len(keep_alive) == 3 and keep_alive[0] == 0xC1, keep_alive.hex()
+
+        send_checksum(handle, 0x12345678)
+        checksum = recv_framed_packet(stream)
+        assert len(checksum) == 8 and checksum[0] == 0xC3, checksum.hex()
+
+        send_ping(handle, 0xCAFEBABE, 420)
+        ping = recv_framed_packet(stream)
+        assert len(ping) == 12 and ping[0] == 0xC3, ping.hex()
+
+        steps = (ct.c_ubyte * 4)(0x12, 0x34, 0x56, 0x78)
+        send_walk(handle, 120, 130, 5, 3, ct.addressof(steps), 4)
+        walk = recv_framed_packet(stream)
+        assert len(walk) == 10 and walk[0] == 0xC1 and walk[-4:] == bytes(steps), walk.hex()
+
+        ver = (ct.c_ubyte * 5)(*b"10404")
+        ser = (ct.c_ubyte * 16)(*b"0123456789abcdef")
+        send_login(handle, "player1", "secret99", 987654, ct.addressof(ver), ct.addressof(ser))
+        login = recv_framed_packet(stream)
+        assert len(login) == 60 and login[0] == 0xC3 and b"104040123456789abcdef" in login, login.hex()
+
+        send_auth_ext(handle, 1234, 567890)
+        auth = recv_framed_packet(stream)
+        assert len(auth) == 16 and auth[0] == 0xC1, auth.hex()
+
+        send_chat_ext(handle, 3, "Party up!")
+        chat = recv_framed_packet(stream)
+        assert len(chat) == 14 and chat[0] == 0xC1, chat.hex()
+
+
+def oversized_c1_rejected_preserves_stream(bridge):
+    disconnects = []
+    with peer(bridge, lambda *_: None, disconnects.append) as (handle, stream):
+        max_directions = bytes(index & 0xFF for index in range(249))
+        bridge.send_walk_request(handle, 12, 34, 5, 6, max_directions, len(max_directions))
+        boundary_frame = recv_exact(stream, 255)
+        assert boundary_frame[:3] == b"\xc1\xff\xd4", boundary_frame[:6]
+        assert boundary_frame[6:] == max_directions
+
+        oversized_256 = bytes(250)
+        oversized_306 = bytes(300)
+        oversized_keys = bytes(260)
+        bridge.send_walk_request(handle, 1, 2, 3, 4, oversized_256, len(oversized_256))
+        bridge.send_walk_request(handle, 1, 2, 3, 4, oversized_306, len(oversized_306))
+        bridge.send_save_key_configuration(handle, oversized_keys, len(oversized_keys))
+
+        stream.settimeout(0.15)
+        try:
+            unexpected = stream.recv(1)
+        except TimeoutError:
+            unexpected = b""
+        finally:
+            stream.settimeout(TIMEOUT)
+        assert unexpected == b"", f"oversized C1 emitted unexpected bytes: {unexpected!r}"
+
+        valid_directions = b"\x12\x34\x56\x78"
+        bridge.send_walk_request(handle, 99, 88, 4, 2, valid_directions, len(valid_directions))
+        valid_c2 = b"\xc2\x00\x06xyz"
+        bridge.send(handle, valid_c2, len(valid_c2))
+
+        followup = recv_exact(stream, 10 + len(valid_c2))
+        assert followup[:3] == b"\xc1\x0a\xd4", followup[:10]
+        assert followup[3:6] == bytes([99, 88, (2 << 4) | 4]), followup[:10]
+        assert followup[6:10] == valid_directions, followup[:10]
+        assert followup[10:] == valid_c2, followup[10:]
+        assert disconnects == [], disconnects
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--latency-bench":
+        bridge = Bridge(sys.argv[2])
+        iters = int(sys.argv[3]) if len(sys.argv) >= 4 else 30
+        nodelay, p50_ms, p95_ms, p99_ms = measure_small_packet_latency(bridge, iterations=iters)
+        print(f"BENCH: TCP_NODELAY={nodelay}; p50={p50_ms:.3f}ms; p95={p95_ms:.3f}ms; p99={p99_ms:.3f}ms")
+        sys.exit(0)
+
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
     callback_fence(bridge)
     local_send_failure_notifies_once(bridge)
     transport_send_failure_notifies_once(bridge)
     send_failure_while_receive_blocked_does_not_deadlock(bridge)
+    oversized_c1_rejected_preserves_stream(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
+    nodelay, p50_ms, p95_ms, p99_ms = tcp_nodelay_and_latency(bridge)
+    zero_padded_typed_sends(bridge)
+    typed_exports_wire_format(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"full-queue send failure deadlock-free; {size} ordered bytes; deadline {elapsed:.2f}s")
+          f"full-queue send failure deadlock-free; oversized C1 rejected cleanly; {size} ordered bytes; "
+          f"deadline {elapsed:.2f}s; TCP_NODELAY={nodelay}; rtt p50={p50_ms:.3f}ms p95={p95_ms:.3f}ms "
+          f"p99={p99_ms:.3f}ms; zero-padded typed sends; typed exports")

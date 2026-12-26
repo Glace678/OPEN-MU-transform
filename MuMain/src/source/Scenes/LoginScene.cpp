@@ -24,6 +24,8 @@
 #include "UI/Legacy/UIMng.h"
 #include "Core/Input/Input.h"
 #include "Core/Input/VirtualGamepadOfflineAcceptance.h"
+#include "Network/Reconnect/ReconnectManager.h"
+#include "Network/Reconnect/ReconnectTransition.h"
 #include "Network/Server/WSclient.h"
 #include "Core/Utilities/Log/muConsoleDebug.h"
 #include "I18N/All.h"
@@ -350,9 +352,17 @@ void CreateLogInScene()
 
     CUIMng::Instance().CreateLoginScene();
 
-    CurrentProtocolState = REQUEST_JOIN_SERVER;
-    if (!Core::Input::IsVirtualGamepadOfflineLoginAcceptance())
+    const bool isReconnectActive = ReconnectManager::Instance().IsActive();
+    if (Network::Reconnect::ShouldResetLoginProtocolState(isReconnectActive))
+    {
+        CurrentProtocolState = REQUEST_JOIN_SERVER;
+    }
+
+    if (Network::Reconnect::ShouldAutoConnectLoginScene(Core::Input::IsVirtualGamepadOfflineLoginAcceptance(),
+                                                        isReconnectActive))
+    {
         CreateSocket(szServerIpAddress, g_ServerPort);
+    }
 
     GuildInputEnable = false;
     TabInputEnable   = false;

@@ -3,6 +3,7 @@
 #include "Network/Server/PacketFrameView.h"
 #include "Network/Server/PacketRoutes.h"
 #include "Network/Server/PacketRouteBounds.h"
+#include "Network/Server/PacketSpanGuard.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -113,11 +114,68 @@ bool CheckEnvelope()
            parsedWide.error == FrameError::None && parsedWide.encrypted && !parsedWide.shortHeader &&
            parsedWide.head == 0xF1 && parsedWide.sub == 1;
 }
+
+bool CheckCheckedWholeHeadSubspanGuards()
+{
+    using namespace Network::Server;
+    constexpr std::size_t moveFixedBytes = 10;
+    constexpr std::size_t movePathOffset = 9;
+    constexpr std::size_t maxPathSteps = 15;
+    constexpr std::size_t muHelperPayloadBytes = 245;
+
+    if (Routing::Resolve(0xD4, 0, 0) != Routes::Action::ReceiveMoveCharacter ||
+        Routing::Resolve(0xAE, 0, 0) != Routes::Action::ReceiveMuHelperConfigurationData ||
+        RouteBounds::Minimum(Routes::Action::ReceiveMoveCharacter) != 0 ||
+        RouteBounds::Minimum(Routes::Action::ReceiveMuHelperConfigurationData) != 0)
+    {
+        return false;
+    }
+
+    constexpr std::array<std::uint8_t, 3> shortMove{0xC1, 0x03, 0xD4};
+    constexpr std::array<std::uint8_t, 7> truncatedMove{0xC1, 0x07, 0xD4, 0x00, 0x01, 10, 20};
+    constexpr std::array<std::uint8_t, 3> truncatedHelper{0xC1, 0x03, 0xAE};
+    constexpr std::array<std::uint8_t, 4> emptyHelper{0xC2, 0x00, 0x04, 0xAE};
+    const auto shortMoveEnv = InspectEnvelope(shortMove);
+    const auto moveEnv = InspectEnvelope(truncatedMove);
+    const auto helperEnv = InspectEnvelope(truncatedHelper);
+    const auto emptyHelperEnv = InspectEnvelope(emptyHelper);
+    if (shortMoveEnv.error != FrameError::MissingPayload || shortMoveEnv.minimum != 7 ||
+        moveEnv.error != FrameError::None || moveEnv.bytes.size() != 7 || moveEnv.head != 0xD4 ||
+        helperEnv.error != FrameError::None || helperEnv.bytes.size() != 3 || helperEnv.head != 0xAE ||
+        emptyHelperEnv.error != FrameError::None || emptyHelperEnv.bytes.size() != 4 || emptyHelperEnv.head != 0xAE)
+    {
+        return false;
+    }
+
+    if (SliceMoveCharacterPacket(shortMove, moveFixedBytes, movePathOffset, maxPathSteps).has_value() ||
+        SliceMoveCharacterPacket(moveEnv.bytes, moveFixedBytes, movePathOffset, maxPathSteps).has_value() ||
+        SliceMuHelperConfigurationPayload(helperEnv.bytes, muHelperPayloadBytes).has_value() ||
+        SliceMuHelperConfigurationPayload(emptyHelperEnv.bytes, muHelperPayloadBytes).has_value())
+    {
+        return false;
+    }
+
+    constexpr std::array<std::uint8_t, 10> validMove{0xC1, 0x0A, 0xD4, 0x00, 0x01, 10, 20, 11, 21, 0x00};
+    const auto validMoveEnv = InspectEnvelope(validMove);
+    std::array<std::uint8_t, 4 + muHelperPayloadBytes> validHelper{};
+    validHelper[0] = 0xC2;
+    validHelper[1] = static_cast<std::uint8_t>(validHelper.size() >> 8);
+    validHelper[2] = static_cast<std::uint8_t>(validHelper.size() & 0xFFu);
+    validHelper[3] = 0xAE;
+    const auto validHelperEnv = InspectEnvelope(validHelper);
+    const auto moveSlice =
+        SliceMoveCharacterPacket(validMoveEnv.bytes, moveFixedBytes, movePathOffset, maxPathSteps);
+    const auto helperSlice = SliceMuHelperConfigurationPayload(validHelperEnv.bytes, muHelperPayloadBytes);
+    return validMoveEnv.error == FrameError::None && moveSlice.has_value() && moveSlice->size() == moveFixedBytes &&
+           validHelperEnv.error == FrameError::None && helperSlice.has_value() &&
+           helperSlice->size() == muHelperPayloadBytes;
+}
 }
 
 int main()
 {
-    if (!CheckDestinations() || !CheckMinimums() || !CheckRoutePayloadCoverage() || !CheckEnvelope())
+    if (!CheckDestinations() || !CheckMinimums() || !CheckRoutePayloadCoverage() || !CheckEnvelope() ||
+        !CheckCheckedWholeHeadSubspanGuards())
         return 1;
     std::printf("%zu legacy registrations; 131072 dispatch and minimum-size comparisons each: PASS\n",
                 std::size(ReferenceRows));

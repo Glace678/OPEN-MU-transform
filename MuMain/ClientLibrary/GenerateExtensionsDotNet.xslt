@@ -100,13 +100,40 @@ public unsafe partial class ConnectionManager
         try</xsl:text>
     <xsl:text>
         {
-            connection.CreateAndSend(pipeWriter =&gt;
-            {
+            connection.CreateAndSend(</xsl:text>
+    <xsl:choose>
+      <xsl:when test="count(pd:Fields/pd:Field) = 0">
+        <xsl:text>static pipeWriter =&gt;</xsl:text>
+      </xsl:when>
+      <xsl:when test="count(pd:Fields/pd:Field) = 1 and not(pd:Fields/pd:Field/pd:Type = 'Binary')">
+        <xsl:text>ValueTuple.Create(@</xsl:text>
+        <xsl:for-each select="pd:Fields/pd:Field">
+          <xsl:call-template name="LowerCaseName" />
+        </xsl:for-each>
+        <xsl:text>), static (pipeWriter, state) =&gt;</xsl:text>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:text>(</xsl:text>
+        <xsl:apply-templates select="pd:Fields/pd:Field" mode="state" />
+        <xsl:text>), static (pipeWriter, state) =&gt;</xsl:text>
+      </xsl:otherwise>
+    </xsl:choose>
+    <xsl:text>
+            {</xsl:text>
+    <xsl:if test="pd:Name = 'PublicChatMessage' or pd:Name = 'WhisperMessage'">
+      <xsl:text>
+                var messageText = LimitChatMessage(NativeInterop.PtrToWideString(state.@message)!);</xsl:text>
+    </xsl:if>
+    <xsl:text>
                 var length = </xsl:text>
     <xsl:choose>
       <xsl:when test="pd:Length">
         <xsl:apply-templates select="pd:Name" />
         <xsl:text>Ref.Length</xsl:text>
+      </xsl:when>
+      <xsl:when test="pd:Name = 'PublicChatMessage' or pd:Name = 'WhisperMessage'">
+        <xsl:apply-templates select="pd:Name" />
+        <xsl:text>Ref.GetRequiredSize(Encoding.UTF8.GetByteCount(messageText))</xsl:text>
       </xsl:when>
       <xsl:when test="not(pd:Length)">
         <xsl:apply-templates select="pd:Name" />
@@ -137,15 +164,44 @@ public unsafe partial class ConnectionManager
     }</xsl:text>
   </xsl:template>
 
+  <xsl:template match="pd:Field" mode="state">
+    <xsl:if test="position() > 1">
+      <xsl:text>, </xsl:text>
+    </xsl:if>
+    <xsl:choose>
+      <xsl:when test="pd:Type = 'Binary'">
+        <xsl:text>@</xsl:text>
+        <xsl:call-template name="LowerCaseName" />
+        <xsl:text>: (nint)@</xsl:text>
+        <xsl:call-template name="LowerCaseName" />
+        <xsl:text>, </xsl:text>
+        <xsl:call-template name="LowerCaseName" />
+        <xsl:text>ByteLength</xsl:text>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:text>@</xsl:text>
+        <xsl:call-template name="LowerCaseName" />
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+
   <xsl:template match="pd:Field[(pd:Type = 'Binary')]" mode="length">
-	  <xsl:text>(int)</xsl:text>
+	  <xsl:text>(int)state.</xsl:text>
     <xsl:call-template name="LowerCaseName" />
     <xsl:text>ByteLength</xsl:text>
   </xsl:template>
 
 	<xsl:template match="pd:Field[(pd:Type = 'String')]" mode="length">
-		<xsl:text>Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(@</xsl:text>
-		<xsl:call-template name="LowerCaseName" />
+		<xsl:text>Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(</xsl:text>
+		<xsl:choose>
+			<xsl:when test="count(../pd:Field) = 1 and not(../pd:Field/pd:Type = 'Binary')">
+				<xsl:text>state.Item1</xsl:text>
+			</xsl:when>
+			<xsl:otherwise>
+				<xsl:text>state.@</xsl:text>
+				<xsl:call-template name="LowerCaseName" />
+			</xsl:otherwise>
+		</xsl:choose>
 		<xsl:text>)!)</xsl:text>
 	</xsl:template>
 
@@ -218,11 +274,12 @@ public unsafe partial class ConnectionManager
   </xsl:template>
 
   <xsl:template match="pd:Field" mode="assignment">
+    <xsl:variable name="isSingleScalar" select="count(../pd:Field) = 1 and not(../pd:Field/pd:Type = 'Binary')" />
     <xsl:choose>
       <xsl:when test="pd:Type='Binary'">
-        <xsl:text>                CopyBinaryField(@</xsl:text>
+        <xsl:text>                CopyBinaryField((byte*)state.@</xsl:text>
         <xsl:call-template name="LowerCaseName" />
-        <xsl:text>, </xsl:text>
+        <xsl:text>, state.</xsl:text>
         <xsl:call-template name="LowerCaseName" />
         <xsl:text>ByteLength, packet.</xsl:text>
         <xsl:value-of select="pd:Name"/>
@@ -231,23 +288,52 @@ public unsafe partial class ConnectionManager
       <xsl:when test="pd:Type='Boolean'">
         <xsl:text>                packet.</xsl:text>
         <xsl:value-of select="pd:Name"/>
-        <xsl:text> = @</xsl:text>
-        <xsl:call-template name="LowerCaseName" />
+        <xsl:text> = </xsl:text>
+        <xsl:choose>
+          <xsl:when test="$isSingleScalar">
+            <xsl:text>state.Item1</xsl:text>
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:text>state.@</xsl:text>
+            <xsl:call-template name="LowerCaseName" />
+          </xsl:otherwise>
+        </xsl:choose>
         <xsl:text> == 1;</xsl:text>
+      </xsl:when>
+      <xsl:when test="pd:Type='String' and pd:Name='Message' and (../../pd:Name = 'PublicChatMessage' or ../../pd:Name = 'WhisperMessage')">
+        <xsl:text>                packet.</xsl:text>
+        <xsl:value-of select="pd:Name"/>
+        <xsl:text> = messageText;</xsl:text>
       </xsl:when>
       <xsl:when test="pd:Type='String'">
         <xsl:text>                packet.</xsl:text>
         <xsl:value-of select="pd:Name"/>
-        <xsl:text> = NativeInterop.PtrToWideString(@</xsl:text>
-        <xsl:call-template name="LowerCaseName" />
+        <xsl:text> = NativeInterop.PtrToWideString(</xsl:text>
+        <xsl:choose>
+          <xsl:when test="$isSingleScalar">
+            <xsl:text>state.Item1</xsl:text>
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:text>state.@</xsl:text>
+            <xsl:call-template name="LowerCaseName" />
+          </xsl:otherwise>
+        </xsl:choose>
         <xsl:text>);</xsl:text>
       </xsl:when>
 
       <xsl:otherwise>
         <xsl:text>                packet.</xsl:text>
         <xsl:value-of select="pd:Name"/>
-        <xsl:text> = @</xsl:text>
-        <xsl:call-template name="LowerCaseName" />
+        <xsl:text> = </xsl:text>
+        <xsl:choose>
+          <xsl:when test="$isSingleScalar">
+            <xsl:text>state.Item1</xsl:text>
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:text>state.@</xsl:text>
+            <xsl:call-template name="LowerCaseName" />
+          </xsl:otherwise>
+        </xsl:choose>
         <xsl:text>;</xsl:text>
       </xsl:otherwise>
     </xsl:choose>
@@ -286,6 +372,7 @@ public unsafe partial class ConnectionManager
   </xsl:template>
 
   <xsl:template match="text()" mode="params"></xsl:template>
+  <xsl:template match="text()" mode="state"></xsl:template>
   <xsl:template match="text()" mode="listparams"></xsl:template>
   <xsl:template match="text()" mode="paramdoc"></xsl:template>
   <xsl:template match="text()" mode="assignment"></xsl:template>

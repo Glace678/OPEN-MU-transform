@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "EventReferenceTiming.h"
 
 class BMD;
@@ -27,7 +29,7 @@ public:
 public:
     bool IsHolyItemPickState();
     bool IsPartyMember(DWORD selectcharacterindex);
-    void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer);
+    void ReceiveCursedTempleInfo(std::span<const BYTE> ReceiveBuffer);
     void ReceiveCursedTempleState(const eCursedTempleState state);
 
 public:

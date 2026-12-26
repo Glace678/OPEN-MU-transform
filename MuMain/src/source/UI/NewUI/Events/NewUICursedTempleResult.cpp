@@ -20,6 +20,7 @@
 #include "GameLogic/Skills/SkillManager.h"
 #include "Character/CharacterManager.h"
 #include "UI/NewUI/NewUISystem.h"
+#include "Network/Server/PacketWireAdapters.h"
 
 using namespace SEASON3B;
 
@@ -350,74 +351,43 @@ bool SEASON3B::CNewUICursedTempleResult::Render()
     return true;
 }
 
-void SEASON3B::CNewUICursedTempleResult::ReceiveCursedTempleGameResult(const BYTE* ReceiveBuffer)
+void SEASON3B::CNewUICursedTempleResult::ReceiveCursedTempleGameResult(std::span<const BYTE> ReceiveBuffer)
 {
-    if (ReceiveBuffer == nullptr)
+    const auto result = Network::Server::Wire::ReadTempleResult(ReceiveBuffer);
+    if (!result)
         return;
 
-    const int packetSize =
-        (ReceiveBuffer[0] == 0xC1 || ReceiveBuffer[0] == 0xC3)
-            ? static_cast<int>(ReceiveBuffer[1])
-            : ((static_cast<int>(ReceiveBuffer[1]) << 8) | static_cast<int>(ReceiveBuffer[2]));
-    if (packetSize < static_cast<int>(sizeof(PMSG_CURSED_TEMPLE_RESULT)))
-        return;
-
-    auto data = (LPPMSG_CURSED_TEMPLE_RESULT)ReceiveBuffer;
-
-    int alliedPoint   = data->btAlliedPoint;
-    int illusionPoint = data->btIllusionPoint;
-    int userCount     = data->btUserCount;
+    const int alliedPoint   = result->header.btAlliedPoint;
+    const int illusionPoint = result->header.btIllusionPoint;
 
     if (m_MyTeam == SEASON3A::eTeam_Allied)
     {
-        if (illusionPoint < alliedPoint)
-            m_WinState = 1;
-        else
-            m_WinState = 2;
-
-        if (2 > alliedPoint)
-            m_WinState = 2;
+        m_WinState = (illusionPoint < alliedPoint && alliedPoint >= 2) ? 1 : 2;
     }
     else
     {
-        if (alliedPoint < illusionPoint)
-            m_WinState = 1;
-        else
-            m_WinState = 2;
-
-        if (2 > illusionPoint)
-            m_WinState = 2;
+        m_WinState = (alliedPoint < illusionPoint && illusionPoint >= 2) ? 1 : 2;
     }
 
-    int Offset = sizeof(PMSG_CURSED_TEMPLE_RESULT);
-
-    for (int i = 0; i < userCount; i++)
+    for (const auto& entry : result->Players())
     {
-        if (Offset + static_cast<int>(sizeof(PMSG_CURSED_TEMPLE_USER_ADD_EXP)) > packetSize)
-            break;
-
-        auto data2 = (LPPMSG_CURSED_TEMPLE_USER_ADD_EXP)(ReceiveBuffer + Offset);
-
         CursedTempleGameResult TempData{};
-        CMultiLanguage::ConvertFromUtf8(TempData.s_characterId, data2->GameId, MAX_USERNAME_SIZE);
+        CMultiLanguage::ConvertFromUtf8(TempData.s_characterId, entry.GameId, MAX_USERNAME_SIZE);
 
-        TempData.s_mapnumber = (short)data2->byMapNumber;
-
-        TempData.s_team   = static_cast<SEASON3A::eCursedTempleTeam>(data2->btTeam);
-        TempData.s_class  = gCharacterManager.ChangeServerClassTypeToClientClassType(data2->btClass);
-        TempData.s_addexp = data2->nAddExp;
+        TempData.s_mapnumber = static_cast<short>(entry.byMapNumber);
+        TempData.s_team      = static_cast<SEASON3A::eCursedTempleTeam>(entry.btTeam);
+        TempData.s_class     = gCharacterManager.ChangeServerClassTypeToClientClassType(entry.btClass);
+        TempData.s_addexp    = static_cast<DWORD>(entry.nAddExp);
 
         if (TempData.s_team == SEASON3A::eTeam_Allied)
         {
-            TempData.s_point = alliedPoint;
+            TempData.s_point = static_cast<BYTE>(alliedPoint);
             m_AlliedTeamGameResult.push_back(TempData);
         }
         else
         {
-            TempData.s_point = illusionPoint;
+            TempData.s_point = static_cast<BYTE>(illusionPoint);
             m_IllusionTeamGameResult.push_back(TempData);
         }
-
-        Offset += sizeof(PMSG_CURSED_TEMPLE_USER_ADD_EXP);
     }
 }

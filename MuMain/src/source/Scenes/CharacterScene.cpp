@@ -75,6 +75,7 @@ void StartGame()
             CharacterAttribute->Class = CharactersClient[SelectedHero].Class;
             CharacterAttribute->Skin  = CharactersClient[SelectedHero].Skin;
             ::wcscpy_s(CharacterAttribute->Name, MAX_USERNAME_SIZE + 1, CharactersClient[SelectedHero].ID);
+            g_csMapServer.SetHeroID(CharactersClient[SelectedHero].ID);
 
             ::ReleaseCharacterSceneData();
             InitLoading = false;
@@ -332,8 +333,6 @@ static void RenderSelectedCharacterEffects()
     Vector(0.15f, 0.15f, 0.15f, o->Light);
     CreateParticleFpsChecked(BITMAP_EFFECT, o->Position, o->Angle, o->Light, 4);
     CreateParticleFpsChecked(BITMAP_EFFECT, o->Position, o->Angle, o->Light, 5);
-
-    g_csMapServer.SetHeroID((wchar_t*)CharactersClient[SelectedHero].ID);
 }
 
 /**

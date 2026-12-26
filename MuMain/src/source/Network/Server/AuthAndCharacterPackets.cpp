@@ -2,6 +2,7 @@
 // 契约：只在主线程消费已校验的消息，保持既有处理顺序。
 #include "stdafx.h"
 #include "Network/Server/PacketFeedback.h"
+#include "Network/Server/PacketSpanGuard.h"
 #include "Network/Server/CastleSiegePackets.h"
 #include "Network/Server/GuildPackets.h"
 #include <algorithm>
@@ -1371,10 +1372,18 @@ void Receive_Master_SetSkillList(std::span<const BYTE> ReceiveBuffer)
 
 void ReceiveMuHelperConfigurationData(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pMuHelperData = safe_cast<PRECEIVE_MUHELPER_DATA>(ReceiveBuffer.subspan(4));
+    constexpr std::size_t payloadSize = sizeof(PRECEIVE_MUHELPER_DATA);
+    const auto            payloadSpan = Network::Server::SliceMuHelperConfigurationPayload(ReceiveBuffer, payloadSize);
+    if (!payloadSpan.has_value())
+    {
+        LogSafeCastSizeMismatch("ReceiveMuHelperConfigurationData", ReceiveBuffer.size(),
+                                Network::Server::MuHelperConfigHeaderBytes + payloadSize);
+        return;
+    }
+
+    auto pMuHelperData = safe_cast<PRECEIVE_MUHELPER_DATA>(*payloadSpan, "ReceiveMuHelperConfigurationData");
     if (pMuHelperData == nullptr)
     {
-        assert(false);
         return;
     }
 

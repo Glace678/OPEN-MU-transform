@@ -13,6 +13,13 @@
 
 namespace Network
 {
+enum class IncomingSessionState : std::uint8_t
+{
+    Open,
+    HalfClosed,
+    Closed,
+};
+
 struct IncomingPacketQueue::Session
 {
     struct Slot
@@ -54,11 +61,11 @@ struct IncomingPacketQueue::Session
     };
 
     explicit Session(std::int32_t h) : handle(h) {}
-    const std::int32_t         handle;
-    std::atomic<bool>          active{true};
-    std::array<Slot, Capacity> slots;
-    std::size_t                head = 0, count = 0, bytes = 0;
-    bool                       draining = false;
+    const std::int32_t                handle;
+    std::atomic<IncomingSessionState> state{IncomingSessionState::Open};
+    std::array<Slot, Capacity>        slots;
+    std::size_t                       head = 0, count = 0, bytes = 0;
+    bool                              draining = false;
 };
 
 IncomingPacketQueue& IncomingPacketQueue::Instance()
@@ -76,7 +83,30 @@ void IncomingPacketQueue::Open(std::int32_t handle)
         std::lock_guard lock(m_mutex);
         m_current.swap(next);
         if (next)
-            next->active.store(false, std::memory_order_release);
+            next->state.store(IncomingSessionState::Closed, std::memory_order_release);
+        shouldNotify = m_waitingProducers > 0;
+    }
+    if (shouldNotify)
+        m_space.notify_all();
+}
+
+void IncomingPacketQueue::HalfClose(std::int32_t handle)
+{
+    std::shared_ptr<Session> drained;
+    bool                     shouldNotify = false;
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_current || m_current->handle != handle)
+            return;
+        if (m_current->count == 0 && !m_current->draining)
+        {
+            drained.swap(m_current);
+            drained->state.store(IncomingSessionState::Closed, std::memory_order_release);
+        }
+        else if (m_current->state.load(std::memory_order_relaxed) == IncomingSessionState::Open)
+        {
+            m_current->state.store(IncomingSessionState::HalfClosed, std::memory_order_release);
+        }
         shouldNotify = m_waitingProducers > 0;
     }
     if (shouldNotify)
@@ -92,11 +122,17 @@ void IncomingPacketQueue::Close(std::int32_t handle)
         if (!m_current || m_current->handle != handle)
             return;
         old.swap(m_current);
-        old->active.store(false, std::memory_order_release);
+        old->state.store(IncomingSessionState::Closed, std::memory_order_release);
         shouldNotify = m_waitingProducers > 0;
     }
     if (shouldNotify)
         m_space.notify_all();
+}
+
+bool IncomingPacketQueue::HasPending(std::int32_t handle)
+{
+    std::lock_guard lock(m_mutex);
+    return m_current && m_current->handle == handle && (m_current->count > 0 || m_current->draining);
 }
 
 void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size)
@@ -106,8 +142,9 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
 
     std::unique_lock lock(m_mutex);
     const auto       bytes = static_cast<std::size_t>(size);
-    const auto       canPush = [&] {
+    const auto canPush = [&] {
         return !m_current || m_current->handle != handle ||
+               m_current->state.load(std::memory_order_acquire) != IncomingSessionState::Open ||
                (m_current->count < Capacity && m_current->bytes + bytes <= ByteLimit);
     };
     if (!canPush())
@@ -116,7 +153,8 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
         m_space.wait(lock, canPush);
         --m_waitingProducers;
     }
-    if (!m_current || m_current->handle != handle)
+    if (!m_current || m_current->handle != handle ||
+        m_current->state.load(std::memory_order_acquire) != IncomingSessionState::Open)
         return;
 
     auto&      session = *m_current;
@@ -127,6 +165,43 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
     slot.size = size;
     session.bytes += bytes;
     ++session.count;
+}
+
+void IncomingPacketQueue::ReleaseDrainedSlots(const std::shared_ptr<Session>& current, std::size_t& releaseHead,
+                                              std::size_t& pendingUsed, std::size_t& pendingBytes, bool finishDraining)
+{
+    if (pendingUsed == 0 && !finishDraining)
+        return;
+    for (std::size_t i = 0; i < pendingUsed; ++i)
+        current->slots[(releaseHead + i) % Capacity].Release();
+
+    bool                     shouldNotify = false;
+    std::shared_ptr<Session> retired;
+    {
+        std::lock_guard lock(m_mutex);
+        current->head = (releaseHead + pendingUsed) % Capacity;
+        current->count -= pendingUsed;
+        current->bytes -= pendingBytes;
+        if (finishDraining)
+        {
+            current->draining = false;
+            const bool halfClosedEmpty =
+                current->state.load(std::memory_order_acquire) == IncomingSessionState::HalfClosed &&
+                current->count == 0;
+            if (halfClosedEmpty)
+            {
+                current->state.store(IncomingSessionState::Closed, std::memory_order_release);
+                if (m_current == current)
+                    retired.swap(m_current);
+            }
+        }
+        shouldNotify = m_waitingProducers > 0;
+    }
+    releaseHead = (releaseHead + pendingUsed) % Capacity;
+    pendingUsed = 0;
+    pendingBytes = 0;
+    if (shouldNotify)
+        m_space.notify_all();
 }
 
 std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, std::chrono::microseconds budget)
@@ -145,37 +220,14 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
         head = current->head;
     }
 
-    std::size_t totalUsed = 0, pendingUsed = 0, pendingBytes = 0, releaseHead = head;
-    const auto  releasePending = [&](bool finishDraining) {
-        if (pendingUsed == 0 && !finishDraining)
-            return;
-        for (std::size_t i = 0; i < pendingUsed; ++i)
-            current->slots[(releaseHead + i) % Capacity].Release();
-
-        bool shouldNotify = false;
-        {
-            std::lock_guard lock(m_mutex);
-            current->head = (releaseHead + pendingUsed) % Capacity;
-            current->count -= pendingUsed;
-            current->bytes -= pendingBytes;
-            if (finishDraining)
-                current->draining = false;
-            shouldNotify = m_waitingProducers > 0;
-        }
-        releaseHead = (releaseHead + pendingUsed) % Capacity;
-        pendingUsed = 0;
-        pendingBytes = 0;
-        if (shouldNotify)
-            m_space.notify_all();
-    };
-
+    std::size_t        totalUsed = 0, pendingUsed = 0, pendingBytes = 0, releaseHead = head;
     constexpr auto     shortBudget = std::chrono::microseconds(250);
     constexpr unsigned clockSampleMask = 7u;
     const bool         sampleEveryPacket = budget < shortBudget;
     const auto         deadline = std::chrono::steady_clock::now() + budget;
     try
     {
-        while (totalUsed < available && current->active.load(std::memory_order_acquire))
+        while (totalUsed < available && current->state.load(std::memory_order_acquire) != IncomingSessionState::Closed)
         {
             const auto& slot = current->slots[(head + totalUsed) % Capacity];
             ++totalUsed;
@@ -184,7 +236,7 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
             process(slot.Data(), slot.size);
 
             if (pendingUsed >= ReleaseSubBatch)
-                releasePending(false);
+                ReleaseDrainedSlots(current, releaseHead, pendingUsed, pendingBytes, false);
 
             const bool shouldReadClock = sampleEveryPacket || (totalUsed & clockSampleMask) == 0;
             if (shouldReadClock && std::chrono::steady_clock::now() >= deadline)
@@ -193,10 +245,10 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
     }
     catch (...)
     {
-        releasePending(true);
+        ReleaseDrainedSlots(current, releaseHead, pendingUsed, pendingBytes, true);
         throw;
     }
-    releasePending(true);
+    ReleaseDrainedSlots(current, releaseHead, pendingUsed, pendingBytes, true);
     return totalUsed;
 }
 }
