@@ -197,7 +197,12 @@ public partial class Player
         var changed = false;
         lock (this._moneyLock)
         {
-            var currentMoney = this.SelectedCharacter?.Inventory?.Money ?? 0;
+            if (this.SelectedCharacter is null)
+            {
+                return false;
+            }
+
+            var currentMoney = this.SelectedCharacter.Inventory?.Money ?? 0;
             var maxMoney = this.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
             var newTotal = (long)currentMoney + value;
             if (newTotal < 0 || newTotal > maxMoney)
@@ -208,11 +213,6 @@ public partial class Player
             if (value == 0)
             {
                 return true;
-            }
-
-            if (this.SelectedCharacter is null)
-            {
-                return false;
             }
 
             this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
@@ -247,7 +247,12 @@ public partial class Player
         var changed = false;
         lock (this._moneyLock)
         {
-            var currentMoney = this.SelectedCharacter?.Inventory?.Money ?? 0;
+            if (this.SelectedCharacter is null)
+            {
+                return false;
+            }
+
+            var currentMoney = this.SelectedCharacter.Inventory?.Money ?? 0;
             var newTotal = (long)currentMoney - value;
             if (newTotal < 0)
             {
@@ -257,11 +262,6 @@ public partial class Player
             if (value == 0)
             {
                 return true;
-            }
-
-            if (this.SelectedCharacter is null)
-            {
-                return false;
             }
 
             this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
