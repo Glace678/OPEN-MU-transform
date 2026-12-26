@@ -180,6 +180,20 @@ const DWORD BuffTimeControl::GetBuffTime(DWORD type)
     return 0;
 }
 
+int64_t BuffTimeControl::GetBuffRemainingSeconds(eBuffState bufftype) const
+{
+    int64_t remainingSeconds = -1;
+    for (const auto& entry : m_BuffTimeList)
+    {
+        if (entry.second.s_BuffType == bufftype)
+        {
+            const float secondsFloat = entry.second.s_CurBuffTime * 0.001f;
+            remainingSeconds         = static_cast<int64_t>(static_cast<DWORD>(secondsFloat));
+        }
+    }
+    return remainingSeconds;
+}
+
 void BuffTimeControl::GetStringTime(DWORD time, std::wstring& timeText, bool isSecond)
 {
     wchar_t buffer[100];

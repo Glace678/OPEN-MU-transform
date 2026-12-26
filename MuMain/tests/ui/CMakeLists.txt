@@ -81,6 +81,7 @@ if(ENABLE_FRAMEBUFFER_CAPTURE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 mu_add_test(NAME indexed_inventory_grid_tests SOURCES IndexedInventoryGridTests.cpp)
+mu_add_test(NAME buff_window_cache_tests SOURCES BuffWindowCacheTests.cpp)
 mu_add_test(NAME newui_cached_geometry_tests SOURCES
     NewUiCachedGeometryTests.cpp
     ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/HUD/ChatRowLayoutCache.cpp
