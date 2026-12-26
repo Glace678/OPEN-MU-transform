@@ -262,6 +262,7 @@ public static class StoryDirector
             LastEdition = world.Edition,
             BookStartKills = hero.Kills,
             Seals = hero.Seals,
+            PendingRewardSeals = hero.PendingRewardSeals,
             LastCommission = hero.LastCommission,
             Kills = hero.Kills,
             LastSample = hero.LastSample,

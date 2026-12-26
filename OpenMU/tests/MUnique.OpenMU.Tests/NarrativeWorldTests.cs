@@ -2088,10 +2088,268 @@ public sealed class NarrativeWorldTests
         }
     }
 
+    [Test]
+    public async Task MidInferenceCancellationPreservesPendingRewardsAndPaysOnceOnNextTurnAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reward-cancel-" + Guid.NewGuid().ToString("N"));
+        var previousStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        var enteredRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            var worldKey = await PrepareQuestReadyForFinalRecordAsync(player, output, handler).ConfigureAwait(false);
+            var coinsBefore = player.SelectedCharacter!.Inventory!.Money;
+            var xpBefore = player.SelectedCharacter.Experience;
+            var (expectedZen, expectedXp) = ExpectedSealReward(player, 1);
+
+            StoryHost.RenderTurnOverride = async (_, _, _, _, _, _, _, ct) =>
+            {
+                enteredRender.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+                return new("unreachable");
+            };
+
+            await SendTurnAsync(player, handler, 6, "record").ConfigureAwait(false);
+            await enteredRender.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            var midState = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            var midArc = midState!.Heroes[player.SelectedCharacter.Id];
+            Assert.That(midArc.Seals, Is.EqualTo(1));
+            Assert.That(midArc.PendingRewardSeals, Is.EqualTo(1));
+            Assert.That(midArc.Assignment, Is.Null);
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore));
+
+            StoryHost.RenderTurnOverride = null;
+            await SendTurnAsync(player, handler, 7, "status").ConfigureAwait(false);
+            await ReadAsync(output, 7).ConfigureAwait(false);
+
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore + expectedZen));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore + expectedXp));
+            var afterState = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(afterState!.Heroes[player.SelectedCharacter.Id].PendingRewardSeals, Is.EqualTo(0));
+
+            await SendTurnAsync(player, handler, 8, "status").ConfigureAwait(false);
+            await ReadAsync(output, 8).ConfigureAwait(false);
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore + expectedZen));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore + expectedXp));
+        }
+        finally
+        {
+            StoryHost.RenderTurnOverride = null;
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previousStore);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task InferenceErrorPreservesPendingRewardsAndRecoversOnNextTurnAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reward-error-" + Guid.NewGuid().ToString("N"));
+        var previousStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            var worldKey = await PrepareQuestReadyForFinalRecordAsync(player, output, handler).ConfigureAwait(false);
+            var coinsBefore = player.SelectedCharacter!.Inventory!.Money;
+            var xpBefore = player.SelectedCharacter.Experience;
+            var (expectedZen, expectedXp) = ExpectedSealReward(player, 1);
+
+            StoryHost.RenderTurnOverride = (_, _, _, _, _, _, _, _)
+                => Task.FromException<ModelCluster.Performance>(new InvalidOperationException("provider outage"));
+
+            await SendTurnAsync(player, handler, 6, "record").ConfigureAwait(false);
+            await ReadAsync(output, 6).ConfigureAwait(false);
+
+            var failedState = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(failedState!.Heroes[player.SelectedCharacter.Id].Seals, Is.EqualTo(1));
+            Assert.That(failedState.Heroes[player.SelectedCharacter.Id].PendingRewardSeals, Is.EqualTo(1));
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore));
+
+            StoryHost.RenderTurnOverride = null;
+            await SendTurnAsync(player, handler, 7, "status").ConfigureAwait(false);
+            await ReadAsync(output, 7).ConfigureAwait(false);
+
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore + expectedZen));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore + expectedXp));
+            var recoveredState = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(recoveredState!.Heroes[player.SelectedCharacter.Id].PendingRewardSeals, Is.EqualTo(0));
+        }
+        finally
+        {
+            StoryHost.RenderTurnOverride = null;
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previousStore);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task AuthorizationFailureLeavesPendingRewardsAndOptimisticSettlementPreventsDoublePayAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reward-auth-" + Guid.NewGuid().ToString("N"));
+        var previousStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        var enteredRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            var worldKey = await PrepareQuestReadyForFinalRecordAsync(player, output, handler).ConfigureAwait(false);
+            var coinsBefore = player.SelectedCharacter!.Inventory!.Money;
+            var xpBefore = player.SelectedCharacter.Experience;
+
+            StoryHost.RenderTurnOverride = async (_, _, _, _, _, _, _, ct) =>
+            {
+                enteredRender.TrySetResult();
+                await releaseRender.Task.WaitAsync(ct).ConfigureAwait(false);
+                return new("Rendered after disconnect.");
+            };
+
+            await SendTurnAsync(player, handler, 6, "record").ConfigureAwait(false);
+            await enteredRender.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Mock.Get(player.Connection!).SetupGet(c => c.Connected).Returns(false);
+            releaseRender.TrySetResult();
+            await Task.Delay(300).ConfigureAwait(false);
+
+            var afterDisconnect = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(player.SelectedCharacter.Inventory.Money, Is.EqualTo(coinsBefore));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(xpBefore));
+            Assert.That(afterDisconnect!.Heroes[player.SelectedCharacter.Id].PendingRewardSeals, Is.EqualTo(1));
+
+            var payCalls = 0;
+            var first = StoryHost.SettlePendingRewardsAsync(
+                root,
+                worldKey,
+                player.SelectedCharacter.Id,
+                afterDisconnect.Edition,
+                afterDisconnect.Revision,
+                _ => { Interlocked.Increment(ref payCalls); return ValueTask.FromResult(true); },
+                CancellationToken.None);
+            var second = StoryHost.SettlePendingRewardsAsync(
+                root,
+                worldKey,
+                player.SelectedCharacter.Id,
+                afterDisconnect.Edition,
+                afterDisconnect.Revision,
+                _ => { Interlocked.Increment(ref payCalls); return ValueTask.FromResult(true); },
+                CancellationToken.None);
+            var statuses = await Task.WhenAll(first, second).ConfigureAwait(false);
+
+            Assert.That(payCalls, Is.EqualTo(1));
+            Assert.That(statuses.Count(s => s == StoryHost.SettlementStatus.Paid), Is.EqualTo(1));
+            Assert.That(statuses.Count(s => s == StoryHost.SettlementStatus.Skipped), Is.EqualTo(1));
+            var settled = await new ChronicleStore(root).ReadAsync(worldKey, CancellationToken.None)
+                .ConfigureAwait(false);
+            Assert.That(settled!.Heroes[player.SelectedCharacter.Id].PendingRewardSeals, Is.EqualTo(0));
+        }
+        finally
+        {
+            StoryHost.RenderTurnOverride = null;
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previousStore);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task LegacyChronicleSaveWithoutPendingRewardSealsLoadsWithZeroPendingAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reward-legacy-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var heroId = Guid.NewGuid();
+            var key = "legacy-world-key";
+            var path = Path.Combine(root, NarrativeText.Digest(key) + ".json");
+            var legacyJson = $$"""
+            {
+              "Revision": 4,
+              "Edition": 1,
+              "Lore": "Legacy bell lore.",
+              "GenreName": "Epic adventure",
+              "Heroes": {
+                "{{heroId}}": {
+                  "Anchor": "0:0",
+                  "Chapter": 1,
+                  "Book": 1,
+                  "Seals": 2
+                }
+              },
+              "Legacies": {},
+              "Witnesses": {},
+              "Archives": []
+            }
+            """;
+            await File.WriteAllTextAsync(path, legacyJson).ConfigureAwait(false);
+
+            var loaded = await new ChronicleStore(root).ReadAsync(key, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.Heroes[heroId].Seals, Is.EqualTo(2));
+            Assert.That(loaded.Heroes[heroId].PendingRewardSeals, Is.EqualTo(0));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private static async Task<string> PrepareQuestReadyForFinalRecordAsync(
+        RemotePlayer player,
+        PipeReader output,
+        StoryPacketHandlerPlugIn handler)
+    {
+        await player.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(player, Request(1, "start family 0")))
+            .ConfigureAwait(false);
+        await ReadAsync(output, 1).ConfigureAwait(false);
+        await SendTurnAsync(player, handler, 2, "commission").ConfigureAwait(false);
+        await ReadAsync(output, 2).ConfigureAwait(false);
+        await SendTurnAsync(player, handler, 3, "accept").ConfigureAwait(false);
+        await ReadAsync(output, 3).ConfigureAwait(false);
+        await SendTurnAsync(player, handler, 4, "inspect").ConfigureAwait(false);
+        await ReadAsync(output, 4).ConfigureAwait(false);
+        await SendTurnAsync(player, handler, 5, "listen").ConfigureAwait(false);
+        await ReadAsync(output, 5).ConfigureAwait(false);
+        return StoryCapture.World(player, "family", 0, out _)!;
+    }
+
+    private static async Task SendTurnAsync(
+        RemotePlayer player,
+        StoryPacketHandlerPlugIn handler,
+        uint id,
+        string command)
+    {
+        await Task.Delay(220).ConfigureAwait(false);
+        await player.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(player, Request(id, command)))
+            .ConfigureAwait(false);
+    }
+
+    private static (int Zen, long Xp) ExpectedSealReward(RemotePlayer player, int seals)
+    {
+        var rawLevel = (int)(player.Attributes?[MUnique.OpenMU.GameLogic.Attributes.Stats.Level] ?? 1f);
+        var level = Math.Clamp(rawLevel, 1, 400);
+        var zen = (int)Math.Clamp(level * 250L, 500L, 50_000L) * seals;
+        var xp = (long)(int)Math.Clamp(level * 120L, 200L, 25_000L) * seals;
+        return (zen, xp);
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync(ILoggerFactory? loggerFactory = null)
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
         var config = seed.GameContext.Configuration;
+        config.MaximumLevel = 400;
         Mock.Get(config.Maps.Single()).Setup(m => m.EnterGates).Returns(new List<EnterGate>());
         var init = new MapInitializer(config, new NullLogger<MapInitializer>(), NullDropGenerator.Instance, null);
         var factory = loggerFactory ?? NullLoggerFactory.Instance;

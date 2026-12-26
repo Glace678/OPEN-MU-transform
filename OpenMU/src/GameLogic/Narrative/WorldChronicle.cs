@@ -35,6 +35,7 @@ public sealed class WorldChronicle
         public int BookStartKills { get; set; }
         public int Profession { get; set; }
         public int Seals { get; set; }
+        public int PendingRewardSeals { get; set; }
         public string? LastCommission { get; set; }
         public string? Offer { get; set; }
         public Guid OfferKey { get; set; }
