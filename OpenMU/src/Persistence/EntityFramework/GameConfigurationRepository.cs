@@ -1,4 +1,4 @@
-﻿// <copyright file="GameConfigurationRepository.cs" company="MUnique">
+// <copyright file="GameConfigurationRepository.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -57,6 +57,28 @@ internal class GameConfigurationRepository : GenericRepository<GameConfiguration
         {
             await database.CloseConnectionAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <inheritdoc />
+    public override async ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new Dictionary<Guid, object>();
+        foreach (var id in ids.Distinct())
+        {
+            if (id == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } config)
+            {
+                results[id] = config;
+            }
+        }
+
+        return results;
     }
 
     /// <inheritdoc />

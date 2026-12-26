@@ -1,4 +1,4 @@
-﻿// <copyright file="AccountRepository.cs" company="MUnique">
+// <copyright file="AccountRepository.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -78,6 +78,28 @@ internal class AccountRepository : CachingGenericRepository<Account>
         {
             await context.Context.Database.CloseConnectionAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <inheritdoc />
+    public override async ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new Dictionary<Guid, object>();
+        foreach (var id in ids.Distinct())
+        {
+            if (id == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } account)
+            {
+                results[id] = account;
+            }
+        }
+
+        return results;
     }
 
     /// <summary>
