@@ -452,6 +452,7 @@ public partial class Player
 
     private async ValueTask OnDeathAsync(IAttacker? killer)
     {
+        await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
         if (!await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Dead).ConfigureAwait(false))
         {
             return;

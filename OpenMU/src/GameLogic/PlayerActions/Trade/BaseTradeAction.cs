@@ -1,4 +1,4 @@
-﻿// <copyright file="BaseTradeAction.cs" company="MUnique">
+// <copyright file="BaseTradeAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -40,7 +40,9 @@ public class BaseTradeAction
         CancelledTrades.Add(1);
         await using (var context = await trader.PlayerState.TryBeginAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false))
         {
-            if (checkState && !context.Allowed)
+            var hasStrandedTradeState = trader.PlayerState.CurrentState == PlayerState.EnteredWorld
+                && (trader.BackupInventory is not null || trader.TradingPartner is not null);
+            if (checkState && !context.Allowed && !hasStrandedTradeState)
             {
                 return;
             }
