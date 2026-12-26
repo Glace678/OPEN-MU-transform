@@ -144,24 +144,184 @@ bool atomicFile(const fs::path& dest, const Header& h, const Bytes& bytes)
     return ok;
 }
 
-Bytes ReadSharedRig(const Address& address, AssetKind kind)
+struct RigStamp
+{
+    std::uintmax_t sizeBytes = 0;
+    fs::file_time_type lastWriteTime{};
+    bool operator==(const RigStamp&) const = default;
+};
+
+struct SharedRigCacheEntry
+{
+    fs::path canonicalPath;
+    RigStamp stamp;
+    std::uint64_t fnvHash = 0;
+};
+
+struct SharedRigMeta
+{
+    fs::path path;
+    RigStamp stamp;
+    std::uint64_t sizeBytes = 0;
+    std::uint64_t fnvHash = Hash{}.value;
+    Bytes loadedBytes;
+};
+
+std::mutex sharedRigMutex;
+std::optional<SharedRigCacheEntry> sharedRigCache;
+
+fs::path CanonicalRigPath(const fs::path& path)
+{
+    std::error_code ec;
+    auto resolved = fs::canonical(path, ec);
+    if (!ec)
+        return resolved;
+    ec.clear();
+    resolved = fs::absolute(path, ec);
+    return ec ? path.lexically_normal() : resolved.lexically_normal();
+}
+
+std::optional<RigStamp> StatSharedRig(const fs::path& path)
+{
+    std::error_code ec;
+    const auto status = fs::status(path, ec);
+    if (ec || !fs::is_regular_file(status))
+        return std::nullopt;
+    const auto sizeBytes = fs::file_size(path, ec);
+    if (ec || sizeBytes == 0 || sizeBytes > MaxModel)
+        return std::nullopt;
+    const auto lastWriteTime = fs::last_write_time(path, ec);
+    if (ec)
+        return std::nullopt;
+    return RigStamp{sizeBytes, lastWriteTime};
+}
+
+fs::path FindSharedRigPath(const Address& address, AssetKind kind)
 {
     // Modular armor is animated by Player.bmd; its rest pose is part of the cache key.
     if (kind != AssetKind::Bmd)
         return {};
-
     const auto domain = *address.relative.begin();
     if (asciiLower(utf8(domain)) != "player" ||
         asciiLower(utf8(address.relative.filename())) == "player.bmd")
         return {};
+    return caseChild(address.root / domain, "Player.bmd");
+}
 
-    const auto skeleton = caseChild(address.root / domain, "Player.bmd");
+Bytes ReadStableRigFile(const fs::path& path, RigStamp& outStamp)
+{
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        const auto before = StatSharedRig(path);
+        if (!before)
+            break;
+        auto raw = loadOriginal(path, MaxModel);
+        const auto after = StatSharedRig(path);
+        if (raw && after && raw->size() == before->sizeBytes && *after == *before)
+        {
+            outStamp = *after;
+            return std::move(*raw);
+        }
+    }
+    throw std::runtime_error("unreadable shared Player skeleton");
+}
+
+SharedRigMeta ReadSharedRigMeta(const Address& address, AssetKind kind)
+{
+    const auto skeleton = FindSharedRigPath(address, kind);
     if (skeleton.empty())
         return {};
-    auto raw = loadOriginal(skeleton, MaxModel);
-    if (!raw)
+    const auto stamp = StatSharedRig(skeleton);
+    if (!stamp)
         throw std::runtime_error("unreadable shared Player skeleton");
-    return std::move(*raw);
+    const auto canonical = CanonicalRigPath(skeleton);
+    {
+        std::lock_guard guard(sharedRigMutex);
+        if (sharedRigCache && sharedRigCache->canonicalPath == canonical && sharedRigCache->stamp == *stamp)
+            return SharedRigMeta{skeleton, *stamp, stamp->sizeBytes, sharedRigCache->fnvHash, {}};
+    }
+    RigStamp stableStamp{};
+    auto raw = ReadStableRigFile(skeleton, stableStamp);
+    const auto rigHash = checksum(raw);
+    {
+        std::lock_guard guard(sharedRigMutex);
+        sharedRigCache = SharedRigCacheEntry{canonical, stableStamp, rigHash};
+    }
+    return SharedRigMeta{skeleton, stableStamp, raw.size(), rigHash, std::move(raw)};
+}
+
+Bytes LoadSharedRigBytes(SharedRigMeta& rig, bool& rigChanged)
+{
+    if (rig.path.empty())
+        return {};
+    if (!rig.loadedBytes.empty())
+    {
+        const auto currentStamp = StatSharedRig(rig.path);
+        if (currentStamp && *currentStamp == rig.stamp)
+            return std::move(rig.loadedBytes);
+    }
+    RigStamp stableStamp{};
+    auto raw = ReadStableRigFile(rig.path, stableStamp);
+    const auto rigHash = checksum(raw);
+    if (raw.size() != rig.sizeBytes || rigHash != rig.fnvHash || stableStamp != rig.stamp)
+    {
+        rigChanged = raw.size() != rig.sizeBytes || rigHash != rig.fnvHash;
+        rig.stamp = stableStamp;
+        rig.sizeBytes = raw.size();
+        rig.fnvHash = rigHash;
+        const auto canonical = CanonicalRigPath(rig.path);
+        std::lock_guard guard(sharedRigMutex);
+        sharedRigCache = SharedRigCacheEntry{canonical, stableStamp, rigHash};
+    }
+    return raw;
+}
+
+std::uint64_t ComputeCacheKey(AssetKind kind, const Address& addr, std::size_t originalSize,
+    std::uint64_t sourceHash, const SharedRigMeta& rig, const Options& options)
+{
+    // RemasterBmd ignores textureScale and maxTextureDimension; normalize them to 0 so
+    // texture quality changes never invalidate or duplicate cached BMD records.
+    const unsigned keyScale = kind == AssetKind::Bmd ? 0u : static_cast<unsigned>(options.textureScale);
+    const unsigned keyMaxDim = kind == AssetKind::Bmd ? 0u : static_cast<unsigned>(options.maxTextureDimension);
+    Hash key;
+    key.str(Algorithm);
+    key.str(asciiLower(utf8(addr.relative)));
+    key.num(static_cast<unsigned>(kind));
+    key.num(originalSize);
+    key.num(sourceHash);
+    key.num(rig.sizeBytes);
+    key.num(rig.fnvHash);
+    key.num(keyScale);
+    key.num(keyMaxDim);
+    return key.value;
+}
+
+struct RecordLocation
+{
+    std::uint64_t keyValue = 0;
+    fs::path shard;
+    fs::path record;
+};
+
+RecordLocation BuildRecordLocation(const fs::path& root, std::uint64_t keyValue)
+{
+    const auto id = hex(keyValue);
+    auto shard = root / "HDCache" / "v1" / id.substr(0, 2);
+    auto record = shard / (id + ".hdc");
+    return RecordLocation{keyValue, std::move(shard), std::move(record)};
+}
+
+std::optional<Bytes> TryReadCachedRecord(const fs::path& root, const RecordLocation& loc,
+    std::uint64_t sourceHash, std::uint64_t limit, CacheInfo* info)
+{
+    if (!cacheDirs(root, loc.shard, false))
+        return std::nullopt;
+    auto cached = readRecord(loc.record, loc.keyValue, sourceHash, limit);
+    if (!cached)
+        return std::nullopt;
+    ++hits;
+    if (info) info->hit = true;
+    return cached;
 }
 } // namespace
 
@@ -184,33 +344,29 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
             options.maxTextureDimension < 1 || options.maxTextureDimension > 4096)
             throw std::runtime_error("unsupported asset size or HD policy");
 
-        const auto external = ReadSharedRig(*addr, kind);
+        auto rig = ReadSharedRigMeta(*addr, kind);
         const auto sourceHash = checksum(original);
-        Hash key;
-        key.str(Algorithm);
-        key.str(asciiLower(utf8(addr->relative)));
-        key.num(static_cast<unsigned>(kind));
-        key.num(original.size()); key.num(sourceHash);
-        key.num(external.size()); key.num(checksum(external));
-        key.num(static_cast<unsigned>(options.textureScale));
-        key.num(static_cast<unsigned>(options.maxTextureDimension));
-        const auto id = hex(key.value);
-        const auto shard = addr->root / "HDCache" / "v1" / id.substr(0, 2);
-        const auto record = shard / (id + ".hdc");
+        auto loc = BuildRecordLocation(addr->root,
+            ComputeCacheKey(kind, *addr, original.size(), sourceHash, rig, options));
         // Cache records are atomically published. Readers do not have to wait
         // on a converter's lock or create a duplicate face/texture on a miss.
-        std::unique_lock guard(locks[key.value % locks.size()], std::defer_lock);
+        std::unique_lock guard(locks[loc.keyValue % locks.size()], std::defer_lock);
         if (options.buildOnMiss) guard.lock();
-        if (cacheDirs(addr->root, shard, false))
-        {
-            if (auto cached = readRecord(record, key.value, sourceHash, limit))
-            {
-                ++hits;
-                if (info) info->hit = true;
-                return cached;
-            }
-        }
+        if (auto cached = TryReadCachedRecord(addr->root, loc, sourceHash, limit, info))
+            return cached;
         if (!options.buildOnMiss) return {};
+
+        bool rigChanged = false;
+        const auto external = LoadSharedRigBytes(rig, rigChanged);
+        if (rigChanged)
+        {
+            loc = BuildRecordLocation(addr->root,
+                ComputeCacheKey(kind, *addr, original.size(), sourceHash, rig, options));
+            guard.unlock();
+            guard = std::unique_lock(locks[loc.keyValue % locks.size()]);
+            if (auto cached = TryReadCachedRecord(addr->root, loc, sourceHash, limit, info))
+                return cached;
+        }
         Bytes transformed;
         std::string issue;
         const auto relative = utf8(addr->relative);
@@ -223,9 +379,9 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
         ++builds;
         Header header{};
         std::copy(Magic.begin(), Magic.end(), header.begin());
-        put(header, 8, key.value); put(header, 16, transformed.size()); put(header, 24, sourceHash);
+        put(header, 8, loc.keyValue); put(header, 16, transformed.size()); put(header, 24, sourceHash);
         put(header, 32, checksum(transformed));
-        if (cacheDirs(addr->root, shard, true) && atomicFile(record, header, transformed))
+        if (cacheDirs(addr->root, loc.shard, true) && atomicFile(loc.record, header, transformed))
         {
             ++writes;
             if (info) info->stored = true;

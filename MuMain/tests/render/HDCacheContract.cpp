@@ -1,6 +1,7 @@
 #include "Render/HD/HDAssetCache.h"
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -229,9 +230,114 @@ void run()
     auto failure = ResolveAsset(AssetKind::Ozt, file, Bytes{1,2,3}, {4,4096}, &info);
     expect(!failure && !info.error.empty(), "failed transform should signal caller to use the original");
 }
+
+void putU16(Bytes& b, int n)
+{
+    b.push_back(static_cast<std::uint8_t>(n & 255));
+    b.push_back(static_cast<std::uint8_t>((n >> 8) & 255));
+}
+void putU32(Bytes& b, unsigned n)
+{
+    for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>((n >> (i * 8)) & 255));
+}
+void putF32(Bytes& b, float v) { putU32(b, std::bit_cast<unsigned>(v)); }
+void putVec3(Bytes& b, std::array<float, 3> p) { for (float x : p) putF32(b, x); }
+void putStr32(Bytes& b, std::string_view name)
+{
+    b.insert(b.end(), name.begin(), name.end());
+    b.insert(b.end(), 32 - name.size(), 0);
+}
+Bytes syntheticBmd(bool external)
+{
+    Bytes b{'B','M','D',10};
+    putStr32(b, external ? "armor_contract" : "player_contract");
+    putU16(b, 1); putU16(b, external ? 0 : 2); putU16(b, external ? 0 : 1);
+    const std::array<std::array<float, 3>, 5> points{{{0,0,0},{2,0,0},{2,2,0.2f},{0,2,0},{0,1,2}}};
+    const std::array<std::array<float, 3>, 5> normals{
+        {{0.15f,0.12f,0.98f},{-0.2f,0,0.98f},{-0.15f,-0.12f,0.98f},{0,-0.2f,0.98f},{0,0,1}}};
+    putU16(b, 5); putU16(b, 5); putU16(b, 5); putU16(b, 3); putU16(b, 0);
+    for (int i = 0; i < 5; ++i) { putU16(b, i == 4); putU16(b, 0xa2ce); putVec3(b, points[i]); }
+    for (int i = 0; i < 5; ++i) { putU16(b, i == 4); putU16(b, 0x9832); putVec3(b, normals[i]); putU16(b, i); putU16(b, 0x87ef); }
+    for (int i = 0; i < 5; ++i) { putF32(b, points[i][0] / 2); putF32(b, points[i][1] / 2); }
+    const std::array<std::array<int, 3>, 3> faces{{{0,1,2},{0,2,3},{0,3,4}}};
+    for (int i = 0; i < 3; ++i)
+    {
+        b.push_back(3); b.push_back(211);
+        for (int j = 0; j < 3; ++j) { for (int k = 0; k < 3; ++k) putU16(b, faces[i][k]); putU16(b, 0x1234); }
+        b.insert(b.end(), 38, 0x41);
+    }
+    putStr32(b, "fixture.jpg");
+    if (!external)
+    {
+        putU16(b, 2); b.push_back(1);
+        putVec3(b, {2,3,4}); putVec3(b, {5,6,7});
+        for (int i = 0; i < 2; ++i)
+        {
+            b.push_back(0); putStr32(b, i ? "joint" : "root"); putU16(b, i ? 0 : -1);
+            putVec3(b, i ? std::array<float, 3>{0,0,0} : std::array<float, 3>{7,-9,5});
+            putVec3(b, {2,-2,3});
+            putVec3(b, i ? std::array<float, 3>{0,0,0} : std::array<float, 3>{0.4f,0.2f,0.6f});
+            putVec3(b, i ? std::array<float, 3>{2.0f,1.2f,0.6f} : std::array<float, 3>{1,2,3});
+        }
+        b.insert(b.end(), {0x19, 0x29, 0x39, 0x49});
+    }
+    return b;
+}
+int countHdcRecords(const fs::path& dataRoot)
+{
+    int count = 0;
+    for (const auto& e : fs::recursive_directory_iterator(dataRoot / "HDCache"))
+        if (e.is_regular_file() && e.path().extension() == ".hdc") ++count;
+    return count;
+}
+void runBmdRigCache()
+{
+    Temp tmp;
+    const auto data = tmp.path / "Data";
+    fs::create_directories(data / "Player");
+    const auto rigPath = data / "Player" / "Player.bmd";
+    const auto armorPath = data / "Player" / "ArmorTest.bmd";
+    auto rig = syntheticBmd(false);
+    const auto armor = syntheticBmd(true);
+    put(rigPath, rig);
+    put(armorPath, armor);
+
+    CacheInfo info;
+    const auto first = ResolveAsset(AssetKind::Bmd, armorPath, armor, {4, 4096, true}, &info);
+    expect(first && !first->empty() && !info.hit && info.stored, "initial Player BMD build should store");
+    expect(countHdcRecords(data) == 1, "expected exactly one BMD cache record after initial build");
+
+    // Changing texture policy must hit the exact same BMD .hdc record without rebuilding.
+    const auto samePolicy = ResolveAsset(AssetKind::Bmd, armorPath, armor, {2, 2048, true}, &info);
+    expect(samePolicy && *samePolicy == *first && info.hit && !info.stored,
+           "BMD cache key must ignore textureScale and maxTextureDimension");
+    expect(countHdcRecords(data) == 1, "texture policy change must not duplicate BMD .hdc records");
+
+    const auto readOnlyHit = ResolveAsset(AssetKind::Bmd, armorPath, armor, {2, 2048, false}, &info);
+    expect(readOnlyHit && *readOnlyHit == *first && info.hit && !info.stored,
+           "foreground read-only probe should hit normalized BMD record");
+
+    // Modifying Player.bmd with the same size + bumped mtime must invalidate cached rig metadata.
+    const auto originalMtime = fs::last_write_time(rigPath);
+    rig.back() ^= 0xff;
+    put(rigPath, rig);
+    fs::last_write_time(rigPath, originalMtime + std::chrono::seconds(2));
+    const auto afterMtime = ResolveAsset(AssetKind::Bmd, armorPath, armor, {4, 4096, true}, &info);
+    expect(afterMtime && !info.hit && info.stored, "same-size Player.bmd mtime change must invalidate rig cache");
+    expect(countHdcRecords(data) == 2, "modified Player.bmd should write a new .hdc record");
+
+    // Modifying Player.bmd with a different size (even with identical mtime) must also invalidate.
+    const auto bumpedMtime = fs::last_write_time(rigPath);
+    rig.push_back(0x77);
+    put(rigPath, rig);
+    fs::last_write_time(rigPath, bumpedMtime);
+    const auto afterSize = ResolveAsset(AssetKind::Bmd, armorPath, armor, {4, 4096, true}, &info);
+    expect(afterSize && !info.hit && info.stored, "Player.bmd size change must invalidate rig cache even on coarse mtime");
+    expect(countHdcRecords(data) == 3, "size-changed Player.bmd should write a new .hdc record");
+}
 }
 int main()
 {
-    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
+    try { run(); runArt(); runBmdRigCache(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
