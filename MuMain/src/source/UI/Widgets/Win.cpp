@@ -6,6 +6,18 @@
 #include "UI/Widgets/Win.h"
 #include "Core/Input/Input.h"
 #include "UI/Widgets/Button.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+constexpr int MoveStripArtHeight = 26;
+
+int ScaleStripHeightPx(int artHeightPx)
+{
+    return (std::max)(1, static_cast<int>(std::lround(artHeightPx * CSprite::ResolutionScaleY())));
+}
+}  // namespace
 
 CWin::CWin() : m_psprBg(NULL) {}
 
@@ -119,10 +131,13 @@ bool CWin::CursorInWin(int nArea)
             break;
 
         case WA_MOVE:
-            ::SetRect(&rc, m_ptPos.x, m_ptPos.y, m_ptPos.x + m_Size.cx, m_ptPos.y + 26);
+        {
+            const int moveStripPx = ScaleStripHeightPx(MoveStripArtHeight);
+            ::SetRect(&rc, m_ptPos.x, m_ptPos.y, m_ptPos.x + m_Size.cx, m_ptPos.y + moveStripPx);
             if (::PtInRect(&rc, rInput.GetCursorPos()))
                 return true;
             break;
+        }
         case WA_BUTTON:
             position = m_BtnList.GetHeadPosition();
             while (position)

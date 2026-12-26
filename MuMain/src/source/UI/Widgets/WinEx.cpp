@@ -8,8 +8,21 @@
 #include "Core/Input/Input.h"
 #include "UI/Widgets/Button.h"
 #include "Core/Utilities/UsefulDef.h"
+#include <algorithm>
+#include <cmath>
 
 #define WE_CENTER_SPR_POS 3
+
+namespace
+{
+constexpr int ExtendDownStripArtHeight = 5;
+constexpr int ExtendUpStripArtHeight   = 4;
+
+int ScaleStripHeightPx(int artHeightPx)
+{
+    return (std::max)(1, static_cast<int>(std::lround(artHeightPx * CSprite::ResolutionScaleY())));
+}
+}  // namespace
 
 CWinEx::CWinEx() {}
 
@@ -122,7 +135,7 @@ int CWinEx::SetLine(int nLine)
 
 void CWinEx::SetSize(int nHeight)
 {
-    const int sideHeight = GetSideTextureHeight();
+    const int sideHeight = GetSideDeviceHeight();
     if (sideHeight <= 0)
         return;
     int nLine =
@@ -142,17 +155,24 @@ bool CWinEx::CursorInWin(int nArea)
     switch (nArea)
     {
         case WA_EXTEND_DN:
-            ::SetRect(&rc, CWin::m_ptPos.x, CWin::m_ptPos.y + CWin::m_Size.cy - 5, CWin::m_ptPos.x + CWin::m_Size.cx,
-                      CWin::m_ptPos.y + CWin::m_Size.cy);
+        {
+            const int extendDownStripPx = ScaleStripHeightPx(ExtendDownStripArtHeight);
+            ::SetRect(&rc, CWin::m_ptPos.x, CWin::m_ptPos.y + CWin::m_Size.cy - extendDownStripPx,
+                      CWin::m_ptPos.x + CWin::m_Size.cx, CWin::m_ptPos.y + CWin::m_Size.cy);
             if (::PtInRect(&rc, rInput.GetCursorPos()))
                 return true;
             break;
+        }
 
         case WA_EXTEND_UP:
-            ::SetRect(&rc, CWin::m_ptPos.x, CWin::m_ptPos.y, CWin::m_ptPos.x + CWin::m_Size.cx, CWin::m_ptPos.y + 4);
+        {
+            const int extendUpStripPx = ScaleStripHeightPx(ExtendUpStripArtHeight);
+            ::SetRect(&rc, CWin::m_ptPos.x, CWin::m_ptPos.y, CWin::m_ptPos.x + CWin::m_Size.cx,
+                      CWin::m_ptPos.y + extendUpStripPx);
             if (::PtInRect(&rc, rInput.GetCursorPos()))
                 return true;
             break;
+        }
     }
 
     return CWin::CursorInWin(nArea);
@@ -170,7 +190,7 @@ void CWinEx::Show(bool bShow)
 
 void CWinEx::CheckAdditionalState()
 {
-    const int sideHeight = GetSideTextureHeight();
+    const int sideHeight = GetSideDeviceHeight();
     if (sideHeight <= 0)
         return;
     CInput& rInput = CInput::Instance();
@@ -229,4 +249,12 @@ void CWinEx::Render()
 int CWinEx::GetSideTextureHeight() const
 {
     return CWin::m_psprBg != nullptr ? CWin::m_psprBg[WE_BG_LEFT].GetTexHeight() : 0;
+}
+
+int CWinEx::GetSideDeviceHeight() const
+{
+    const int texHeight = GetSideTextureHeight();
+    if (texHeight <= 0)
+        return 0;
+    return (std::max)(1, static_cast<int>(std::lround(texHeight * CSprite::ResolutionScaleY())));
 }
