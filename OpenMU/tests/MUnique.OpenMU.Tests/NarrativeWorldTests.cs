@@ -573,6 +573,130 @@ public sealed class NarrativeWorldTests
         Assert.That(worldElement.GetProperty("Lore").GetString(), Is.EqualTo(expectedLore));
     }
 
+    [Test]
+    public void SeedRekeysClassicWitnessDigestsAndRestoresRecall()
+    {
+        var blueprint = new WorldChronicle().EnsureBlueprint();
+        var hero = Guid.NewGuid();
+        var heroPrefix = hero.ToString("N");
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var legacyHanzo = heroPrefix + "/npc:0:1:251:120:130:0";
+        var canonicalHanzo = heroPrefix + "/" + WorldBlueprint.KeyFor(251);
+        var legacyEmpty = heroPrefix + "/npc:0:1:245:10:20:0";
+        var canonicalEmpty = heroPrefix + "/" + WorldBlueprint.KeyFor(245);
+        var nonClassicKey = heroPrefix + "/npc:0:1:999999:10:20:0";
+        var customKey = heroPrefix + "/custom:wanderer";
+        const string malformedKey = "no-slash-legacy-key";
+
+        var network = new WitnessNetwork { RosterVersion = 1 };
+        var digestId = Guid.NewGuid();
+        network.Digests[legacyHanzo] = [new(digestId, now.AddHours(-2), now.AddHours(-1), ["Swore to return the tenth jade seal"])];
+        network.Digests[legacyEmpty] = [];
+        network.Digests[nonClassicKey] = [new(Guid.NewGuid(), now.AddHours(-2), now.AddHours(-1), ["Custom merchant note"])];
+        network.Digests[customKey] = [new(Guid.NewGuid(), now.AddHours(-2), now.AddHours(-1), ["Wanderer secret"])];
+        network.Digests[malformedKey] = [new(Guid.NewGuid(), now.AddHours(-2), now.AddHours(-1), ["Malformed entry"])];
+
+        network.Seed(blueprint);
+
+        Assert.That(network.RosterVersion, Is.EqualTo(2));
+        Assert.That(network.Digests.ContainsKey(legacyHanzo), Is.False);
+        Assert.That(network.Digests.ContainsKey(canonicalHanzo), Is.True);
+        Assert.That(network.Digests[canonicalHanzo].Single().Id, Is.EqualTo(digestId));
+        Assert.That(network.Digests.ContainsKey(legacyEmpty), Is.False);
+        Assert.That(network.Digests[canonicalEmpty], Is.Empty);
+        Assert.That(network.Digests.ContainsKey(nonClassicKey), Is.True);
+        Assert.That(network.Digests.ContainsKey(customKey), Is.True);
+        Assert.That(network.Digests.ContainsKey(malformedKey), Is.True);
+
+        var speaker = new StorySpeaker(WorldBlueprint.KeyFor(251), "Hanzo", "skeptic");
+        var site = new StoryView("house", hero, true, "0:0", "Lorencia", [], [speaker], 10, "en", now, new());
+        var memories = network.Recall(site, speaker);
+        Assert.That(memories.Any(m => m.Contains("Swore to return the tenth jade seal", StringComparison.Ordinal)), Is.True);
+    }
+
+    [Test]
+    public void SeedMergesCollidingDigestsDeduplicatesOrdersAndCapsAtSixStages()
+    {
+        var blueprint = new WorldChronicle().EnsureBlueprint();
+        var hero = Guid.NewGuid();
+        var heroPrefix = hero.ToString("N");
+        var start = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+        var canonicalKey = heroPrefix + "/" + WorldBlueprint.KeyFor(251);
+        var legacyA = heroPrefix + "/npc:0:1:251:10:20:0";
+        var legacyB = heroPrefix + "/npc:0:2:251:11:21:0";
+
+        WitnessNetwork.Digest Stage(int index, Guid? id = null) =>
+            new(id ?? Guid.NewGuid(), start.AddMinutes(index * 10), start.AddMinutes(index * 10 + 5), [$"fact-{index}-a", $"fact-{index}-b"]);
+
+        var sharedId = Guid.NewGuid();
+        var s0 = Stage(0);
+        var s1 = Stage(1);
+        var s2 = Stage(2);
+        var s3 = Stage(3, sharedId);
+        var s4 = Stage(4);
+        var s5 = Stage(5);
+        var s6 = Stage(6);
+        var s7 = Stage(7);
+
+        var network = new WitnessNetwork { RosterVersion = 1 };
+        network.Digests[canonicalKey] = [s6, s3, s1];
+        network.Digests[legacyA] = [s7, Stage(3, sharedId), s0];
+        network.Digests[legacyB] = [s5, s2, s4];
+
+        network.Seed(blueprint);
+
+        Assert.That(network.Digests.ContainsKey(legacyA), Is.False);
+        Assert.That(network.Digests.ContainsKey(legacyB), Is.False);
+        var merged = network.Digests[canonicalKey];
+        Assert.That(merged, Has.Count.EqualTo(6));
+        Assert.That(merged.Select(d => d.Id).Distinct().Count(), Is.EqualTo(6));
+        Assert.That(merged[0].Start, Is.EqualTo(s0.Start));
+        Assert.That(merged[0].End, Is.EqualTo(s2.End));
+        Assert.That(merged[0].Facts, Is.EqualTo(new[] { "fact-0-a", "fact-2-a", "fact-2-b" }));
+        Assert.That(merged.Skip(1).Select(d => d.Id), Is.EqualTo(new[] { s3.Id, s4.Id, s5.Id, s6.Id, s7.Id }));
+    }
+
+    [Test]
+    public void SeedFreesMigratedLegacySlotsUnderDigestCapAndSkipsV2Saves()
+    {
+        var blueprint = new WorldChronicle().EnsureBlueprint();
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        var hero = Guid.NewGuid();
+        var heroPrefix = hero.ToString("N");
+        var canonicalKey = heroPrefix + "/" + WorldBlueprint.KeyFor(251);
+        var legacyKey = heroPrefix + "/npc:0:1:251:10:20:0";
+
+        var network = new WitnessNetwork { RosterVersion = 1 };
+        network.Digests[canonicalKey] = [new(Guid.NewGuid(), now.AddMinutes(10), now.AddMinutes(15), ["canonical-fact"])];
+        network.Digests[legacyKey] = [new(Guid.NewGuid(), now.AddMinutes(1), now.AddMinutes(5), ["legacy-fact"])];
+        for (int i = 0; i < 382; i++)
+        {
+            var fillerKey = Guid.NewGuid().ToString("N") + "/" + WorldBlueprint.KeyFor(245);
+            network.Digests[fillerKey] = [new(Guid.NewGuid(), now.AddMinutes(100 + i), now.AddMinutes(101 + i), [$"filler-{i}"])];
+        }
+
+        Assert.That(network.Digests, Has.Count.EqualTo(384));
+        network.Seed(blueprint);
+
+        Assert.That(network.Digests, Has.Count.EqualTo(383));
+        Assert.That(network.Digests.ContainsKey(legacyKey), Is.False);
+
+        var newHero = Guid.NewGuid();
+        var speaker = new StorySpeaker(WorldBlueprint.KeyFor(251), "Hanzo", "skeptic");
+        var site = new StoryView("house", newHero, true, "0:0", "Lorencia", [], [speaker], 10, "en", now.AddHours(10), new());
+        for (int i = 0; i < 13; i++)
+            network.WriteLetter(site with { Now = site.Now.AddMinutes(i) }, speaker, $"letter-{i}");
+
+        Assert.That(network.Digests, Has.Count.EqualTo(384));
+        Assert.That(network.Digests.ContainsKey(canonicalKey), Is.True, "Freed legacy slot prevented evicting the hero's canonical digest");
+
+        var v2Network = new WitnessNetwork { RosterVersion = 2 };
+        v2Network.Digests[legacyKey] = [new(Guid.NewGuid(), now, now.AddMinutes(1), ["untouched-v2"])];
+        v2Network.Seed(blueprint);
+        Assert.That(v2Network.Digests.ContainsKey(legacyKey), Is.True);
+        Assert.That(v2Network.Digests.ContainsKey(canonicalKey), Is.False);
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
