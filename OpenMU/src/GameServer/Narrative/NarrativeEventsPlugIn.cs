@@ -27,16 +27,38 @@ public sealed class NarrativeEventsPlugIn : IAttackableGotKilledPlugIn, IPlayerS
 
     public ValueTask AttackableGotKilledAsync(IAttackable killed, IAttacker? killer)
     {
-        if (killed is Monster { IsSummonedMonster:false } m && killer is RemotePlayer winner
-            && winner.SelectedCharacter is { } hero &&
-            StorySession.Find(winner,out var s) && s!.Battle(hero.Id,m.Definition.Number,StoryCapture.MapKey(
-                m.CurrentMap.Definition),true,Classify(m)))
-            StoryCue.Arm(winner,s,hero.Id);
-        if (killed is RemotePlayer victim && killer is Monster { IsSummonedMonster:false } monster
-            && victim.SelectedCharacter is { } fallen &&
-            StorySession.Find(victim,out var session) && session!.Battle(fallen.Id,monster.Definition.Number,
-                StoryCapture.MapKey(monster.CurrentMap.Definition),false,Classify(monster)))
-            StoryCue.Arm(victim,session,fallen.Id);
+        if (killed is Monster { IsSummonedMonster: false } m
+            && killer is RemotePlayer winner
+            && winner.SelectedCharacter is { } hero
+            && StorySession.Find(winner, out var s)
+            && s!.Battle(
+                hero.Id,
+                m.Definition.Number,
+                StoryCapture.MapKey(m.CurrentMap.Definition),
+                true,
+                Classify(m),
+                out var winCueToken,
+                out var winCueGeneration))
+        {
+            StoryCue.Arm(winner, s, hero.Id, winCueToken, winCueGeneration);
+        }
+
+        if (killed is RemotePlayer victim
+            && killer is Monster { IsSummonedMonster: false } monster
+            && victim.SelectedCharacter is { } fallen
+            && StorySession.Find(victim, out var session)
+            && session!.Battle(
+                fallen.Id,
+                monster.Definition.Number,
+                StoryCapture.MapKey(monster.CurrentMap.Definition),
+                false,
+                Classify(monster),
+                out var fallCueToken,
+                out var fallCueGeneration))
+        {
+            StoryCue.Arm(victim, session, fallen.Id, fallCueToken, fallCueGeneration);
+        }
+
         return ValueTask.CompletedTask;
     }
 

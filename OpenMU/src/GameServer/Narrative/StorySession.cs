@@ -16,62 +16,138 @@ using MUnique.OpenMU.GameLogic.Narrative;
 internal sealed class StorySession
 {
     private static readonly ConditionalWeakTable<Player, StorySession> Slots = new();
+    private static readonly Func<long> DefaultClock = static () => Environment.TickCount64;
     private readonly object _sync = new();
+    private readonly Func<long> _clock;
     private Guid _hero;
     private int _kills;
     private readonly CombatMark?[] _marks = new CombatMark?[24];
-    private readonly (int Id, int Count, bool Hostile)[] _contacts = new (int,int,bool)[8];
+    private readonly (int Id, int Count, bool Hostile)[] _contacts = new (int, int, bool)[8];
     private int _sequence, _head, _covered, _contactHead;
     private long _lastInterjection = long.MinValue / 2;
-    internal string? Language { get; set; }
-    internal bool NativePanel { get; set; }
+    private string? _language;
+    private bool _nativePanel;
     private Guid _epoch;
     private CancellationTokenSource? _active;
     private uint _lastId;
-    private long _lastStart;
-    private long _lastHit, _lastCue;
+    private long _lastStart = long.MinValue / 2;
+    private long _lastHit;
+    private long _lastCue = long.MinValue / 2;
     private bool _armed, _audience;
+    private long _cueGeneration;
+    private CancellationTokenSource? _cueCts;
     private long _lastStage = long.MinValue / 2, _lastHeard = long.MinValue / 2;
-    internal string Scope { get; set; } = "family";
-    internal int Slot { get; set; }
-    internal bool Online { get; set; }
-    internal bool Enabled { get; private set; }
+    private string _scope = "family";
+    private int _slot;
+    private bool _online;
+    private bool _enabled;
+
+    internal StorySession(Func<long>? clock = null)
+    {
+        this._clock = clock ?? DefaultClock;
+    }
+
+    internal string? Language
+    {
+        get { lock (this._sync) return this._language; }
+        set { lock (this._sync) this._language = value; }
+    }
+
+    internal bool NativePanel
+    {
+        get { lock (this._sync) return this._nativePanel; }
+        set { lock (this._sync) this._nativePanel = value; }
+    }
+
+    internal string Scope
+    {
+        get { lock (this._sync) return this._scope; }
+        set { lock (this._sync) this._scope = value; }
+    }
+
+    internal int Slot
+    {
+        get { lock (this._sync) return this._slot; }
+        set { lock (this._sync) this._slot = value; }
+    }
+
+    internal bool Online
+    {
+        get { lock (this._sync) return this._online; }
+        set { lock (this._sync) this._online = value; }
+    }
+
+    internal bool Enabled
+    {
+        get { lock (this._sync) return this._enabled; }
+        private set { lock (this._sync) this._enabled = value; }
+    }
 
     internal static StorySession For(Player p) => Slots.GetValue(p, _ => new());
     internal static bool Find(Player p, out StorySession? s) => Slots.TryGetValue(p, out s);
 
     internal void Select(Guid hero, string scope, int slot)
     {
+        CancellationTokenSource? cueToCancel;
         lock (this._sync)
         {
-            if (this._hero != hero || this.Scope != scope || this.Slot != slot || !this.Enabled)
+            cueToCancel = this.CancelCueLocked();
+            if (this._hero != hero || this._scope != scope || this._slot != slot || !this._enabled)
             {
-                this.ClearBattle(); this._epoch = Guid.NewGuid(); this.Online = false; this._audience = false;
+                this.ClearBattle();
+                this._epoch = Guid.NewGuid();
+                this._online = false;
+                this._audience = false;
             }
-            this._hero = hero; this.Scope = scope; this.Slot = slot; this.Enabled = true;
+
+            this._hero = hero;
+            this._scope = scope;
+            this._slot = slot;
+            this._enabled = true;
         }
+
+        CancelAndDispose(cueToCancel);
     }
 
     internal void Reset(bool leave)
     {
+        CancellationTokenSource? cueToCancel;
         lock (this._sync)
         {
             this._active?.Cancel();
             this._active = null;
-            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this.ClearBattle(
-                ); this._hero = default; this.Language=null; this.NativePanel=false; }
+            cueToCancel = this.CancelCueLocked();
+            if (leave)
+            {
+                this._audience = false;
+                this._enabled = false;
+                this._online = false;
+                this.ClearBattle();
+                this._hero = default;
+                this._language = null;
+                this._nativePanel = false;
+            }
+        }
+
+        CancelAndDispose(cueToCancel);
+    }
+
+    internal bool Hears(Guid hero)
+    {
+        lock (this._sync)
+        {
+            return this._enabled && this._audience && hero == this._hero && this._scope != "family";
         }
     }
 
-    internal bool Hears(Guid hero) { lock (this._sync) return this.Enabled && this._audience && hero == this._hero
-        && this.Scope != "family"; }
     internal void SetAudience(bool on) { lock (this._sync) this._audience = on; }
+
     internal bool TryStage(Guid hero, bool receive)
     {
         lock (this._sync)
         {
-            if (!this.Enabled || !this._audience || hero != this._hero || this.Scope == "family") return false;
-            var now = Environment.TickCount64;
+            if (!this._enabled || !this._audience || hero != this._hero || this._scope == "family") return false;
+            var now = this._clock();
             ref long last = ref (receive ? ref this._lastHeard : ref this._lastStage);
             if (now - last < (receive ? 8000 : 30000)) return false;
             last = now;
@@ -82,33 +158,55 @@ internal sealed class StorySession
     private void ClearBattle()
     {
         this._kills = this._sequence = this._head = this._covered = this._contactHead = 0;
-        Array.Clear(this._marks); Array.Clear(this._contacts);
+        Array.Clear(this._marks);
+        Array.Clear(this._contacts);
     }
 
-    internal bool Battle(Guid who,int id,string site,bool won,bool strong)
+    internal bool Battle(Guid who, int id, string site, bool won, bool strong)
+        => this.Battle(who, id, site, won, strong, out _, out _);
+
+    internal bool Battle(
+        Guid who,
+        int id,
+        string site,
+        bool won,
+        bool strong,
+        out CancellationToken cueToken,
+        out long cueGeneration)
     {
+        cueToken = default;
+        cueGeneration = 0;
         lock (this._sync)
         {
-            if (!this.Enabled || this._hero != who) return false;
+            if (!this._enabled || this._hero != who) return false;
             if (won && this._kills < int.MaxValue) this._kills++;
-            int i=0;
-            while (i<this._contacts.Length && (this._contacts[i].Id!=id || this._contacts[i].Count==0)) i++;
-            if (i == this._contacts.Length) { i=this._contactHead++ & 7; this._contacts[i]=(id,0,false); }
+            int i = 0;
+            while (i < this._contacts.Length && (this._contacts[i].Id != id || this._contacts[i].Count == 0)) i++;
+            if (i == this._contacts.Length) { i = this._contactHead++ & 7; this._contacts[i] = (id, 0, false); }
             var c = this._contacts[i];
             var count = c.Count >= 180 ? 1 : c.Count + 1;
             var mark = GetCombatMark(won, strong, c.Hostile, count);
-            this._contacts[i] = (id,count,mark is CombatMarkKind.Defeat or CombatMarkKind.HostileClash);
+            this._contacts[i] = (id, count, mark is CombatMarkKind.Defeat or CombatMarkKind.HostileClash);
             if (mark is { } m)
             {
-                this._marks[this._head] = new(++this._sequence,id,site,m,strong);
-                this._head = (this._head+1)%this._marks.Length;
-                this._covered = Math.Min(this._marks.Length,this._covered+1);
+                this._marks[this._head] = new(++this._sequence, id, site, m, strong);
+                this._head = (this._head + 1) % this._marks.Length;
+                this._covered = Math.Min(this._marks.Length, this._covered + 1);
             }
 
-            this._lastHit = Environment.TickCount64;
-            if (this._armed || this._lastHit-this._lastCue < 30000 || (mark == null
-                && this._kills%3 != 0)) return false;
-            return this._armed = true;
+            this._lastHit = this._clock();
+            if (this._armed || this._lastHit - this._lastCue < 30000 || (mark == null && this._kills % 3 != 0))
+            {
+                return false;
+            }
+
+            var cueCts = new CancellationTokenSource();
+            this._cueGeneration++;
+            this._cueCts = cueCts;
+            this._armed = true;
+            cueToken = cueCts.Token;
+            cueGeneration = this._cueGeneration;
+            return true;
         }
     }
 
@@ -116,27 +214,43 @@ internal sealed class StorySession
     {
         lock (this._sync)
         {
-            var now=Environment.TickCount64;
-            if (now-this._lastInterjection<14000) return false;
-            this._lastInterjection=now;
+            var now = this._clock();
+            if (now - this._lastInterjection < 14000) return false;
+            this._lastInterjection = now;
             return true;
         }
     }
 
-    internal bool Quiet { get { lock (this._sync) return Environment.TickCount64 - this._lastHit >= 2800; } }
+    internal bool Quiet { get { lock (this._sync) return this._clock() - this._lastHit >= 2800; } }
 
     internal CancellationTokenSource? BeginCue(Guid hero, out uint id)
     {
         lock (this._sync)
         {
             id = this._lastId;
-            if (id == 0 || this._hero != hero || !this.Enabled || this._active != null || !this.Quiet) return null;
-            this._lastCue = Environment.TickCount64;
+            if (id == 0 || this._hero != hero || !this._enabled || this._active != null || !this.Quiet) return null;
+            this._lastCue = this._clock();
             return this._active = new();
         }
     }
 
-    internal void Disarm() { lock (this._sync) this._armed = false; }
+    internal void Disarm(long generation)
+    {
+        CancellationTokenSource? cueToDispose = null;
+        lock (this._sync)
+        {
+            if (generation != this._cueGeneration)
+            {
+                return;
+            }
+
+            this._armed = false;
+            cueToDispose = this._cueCts;
+            this._cueCts = null;
+        }
+
+        cueToDispose?.Dispose();
+    }
 
     internal CombatSample Sample()
     {
@@ -144,8 +258,8 @@ internal sealed class StorySession
         {
             var marks = new CombatMark[this._covered];
             var start = (this._head - this._covered + this._marks.Length) % this._marks.Length;
-            for (var i = 0; i < marks.Length; i++) marks[i] = this._marks[(start+i)%this._marks.Length]!;
-            return new(this._kills,Epoch:this._epoch,Marks:marks);
+            for (var i = 0; i < marks.Length; i++) marks[i] = this._marks[(start + i) % this._marks.Length]!;
+            return new(this._kills, Epoch: this._epoch, Marks: marks);
         }
     }
 
@@ -154,9 +268,10 @@ internal sealed class StorySession
         lock (this._sync)
         {
             if (this._lastId != 0 && unchecked((int)(id - this._lastId)) <= 0) return null;
-            var now = Environment.TickCount64;
+            var now = this._clock();
             if (!immediate && now - this._lastStart < 200) return null;
-            this._lastId = id; this._lastStart = now;
+            this._lastId = id;
+            this._lastStart = now;
             this._active?.Cancel();
             return this._active = new();
         }
@@ -168,6 +283,35 @@ internal sealed class StorySession
         {
             if (ReferenceEquals(this._active, request)) this._active = null;
             request.Dispose();
+        }
+    }
+
+    private CancellationTokenSource? CancelCueLocked()
+    {
+        this._armed = false;
+        this._cueGeneration++;
+        var previous = this._cueCts;
+        this._cueCts = null;
+        return previous;
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            cts.Dispose();
         }
     }
 
