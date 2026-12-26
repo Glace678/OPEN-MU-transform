@@ -10,6 +10,7 @@
 #include "Core/Input/KeyState.h"
 #include "Core/Input/GamepadService.h"
 #include "Core/Input/MobileGestureMapper.h"
+#include "Core/Input/WindowInputScale.h"
 #include "UI/Items/Touch/InventoryTouchAdapter.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"
 #include "UI/ControllerKeyboard/ControllerShortcuts.h"
@@ -151,8 +152,12 @@ HGLRC     g_hRC   = nullptr;
 // SDL owns the window and GL context (issue #442). The native HWND is bridged
 // into g_hWnd so the remaining Win32 code (IME, DirectSound, cursor, the legacy
 // EDIT-control text boxes) keeps working until those are migrated.
-static SDL_Window*                      g_sdlWindow    = nullptr;
-static SDL_GLContext                    g_sdlGLContext = nullptr;
+static SDL_Window*                      g_sdlWindow           = nullptr;
+static SDL_GLContext                    g_sdlGLContext        = nullptr;
+static unsigned int                     g_logicalWindowWidth  = REFERENCE_WIDTH;
+static unsigned int                     g_logicalWindowHeight = REFERENCE_HEIGHT;
+static float                            g_fInputRate_x        = 1.0f;
+static float                            g_fInputRate_y        = 1.0f;
 static Core::Time::EffectiveFramePolicy g_effectiveFramePolicy;
 HFONT                                   g_hFont     = nullptr;
 HFONT                                   g_hFontBold = nullptr;
@@ -1087,16 +1092,10 @@ std::string g_acceptanceGamepadName;
 
 void SyncMousePosition(float winX, float winY)
 {
-    MouseX = static_cast<int>(winX / g_fScreenRate_x);
-    MouseY = static_cast<int>(winY / g_fScreenRate_y);
-    if (MouseX < 0)
-        MouseX = 0;
-    if (MouseX > REFERENCE_WIDTH)
-        MouseX = REFERENCE_WIDTH;
-    if (MouseY < 0)
-        MouseY = 0;
-    if (MouseY > REFERENCE_HEIGHT)
-        MouseY = REFERENCE_HEIGHT;
+    const auto referencePoint = Core::Input::LogicalPointerToReference(
+        winX, winY, g_fInputRate_x, g_fInputRate_y, REFERENCE_WIDTH, REFERENCE_HEIGHT);
+    MouseX = referencePoint.x;
+    MouseY = referencePoint.y;
     Core::Input::GamepadService::Instance().SetPointerPosition(static_cast<float>(MouseX), static_cast<float>(MouseY));
     Core::Input::FocusNavigator::Instance().SelectNearest(static_cast<float>(MouseX), static_cast<float>(MouseY));
 }
@@ -1859,8 +1858,8 @@ void HandleMobileMouseAction(const Core::Input::MobileGestureAction& action)
     mouse.type          = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
     mouse.button.button = left ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
     mouse.button.clicks = 1;
-    mouse.button.x      = action.x * static_cast<float>(WindowWidth);
-    mouse.button.y      = action.y * static_cast<float>(WindowHeight);
+    mouse.button.x      = action.x * static_cast<float>(g_logicalWindowWidth);
+    mouse.button.y      = action.y * static_cast<float>(g_logicalWindowHeight);
     HandleMouseButton(mouse);
     if (down)
         Core::Input::GamepadService::Instance().PublishHaptic(Core::Haptics::HapticEvent::InputAcknowledged,
@@ -1870,8 +1869,8 @@ void HandleMobileMouseAction(const Core::Input::MobileGestureAction& action)
 void HandleMobileGestureAction(const Core::Input::MobileGestureAction& action)
 {
     using Core::Input::MobileGestureActionType;
-    const float windowX = action.x * static_cast<float>(WindowWidth);
-    const float windowY = action.y * static_cast<float>(WindowHeight);
+    const float windowX = action.x * static_cast<float>(g_logicalWindowWidth);
+    const float windowY = action.y * static_cast<float>(g_logicalWindowHeight);
     switch (action.type)
     {
         case MobileGestureActionType::PointerMove:
@@ -1971,7 +1970,8 @@ void HandleMobileFinger(const SDL_Event& event)
                                                   nowMs};
     if (phase == Core::Input::TouchPhase::Down && !g_mobileGestureMapper.HasActiveContacts())
     {
-        HandleMouseMotion(event.tfinger.x * WindowWidth, event.tfinger.y * WindowHeight);
+        HandleMouseMotion(event.tfinger.x * static_cast<float>(g_logicalWindowWidth),
+                          event.tfinger.y * static_cast<float>(g_logicalWindowHeight));
         if (UI::Items::Touch::BeginItemContact(logicalContact))
             g_mobileGestureMapper.CaptureNextContact();
     }
@@ -2050,16 +2050,31 @@ void HandleWindowResize(int width, int height)
     UpdateCursorClip();
 }
 
-void SyncWindowSizeFromSDL()
+void ApplyLogicalWindowMetrics(const Core::Input::WindowScaleMetrics& metrics)
+{
+    g_logicalWindowWidth  = static_cast<unsigned int>(metrics.logicalWidthPts);
+    g_logicalWindowHeight = static_cast<unsigned int>(metrics.logicalHeightPts);
+    g_fInputRate_x        = metrics.inputRateX;
+    g_fInputRate_y        = metrics.inputRateY;
+}
+
+bool SyncWindowSizeFromSDL()
 {
     if (!g_sdlWindow)
-        return;
-    int actualW = 0, actualH = 0;
-    SDL_GetWindowSizeInPixels(g_sdlWindow, &actualW, &actualH);
-    if (actualW <= 0 || actualH <= 0)
-        SDL_GetWindowSize(g_sdlWindow, &actualW, &actualH);
-    if (actualW > 0 && actualH > 0)
-        HandleWindowResize(actualW, actualH);
+        return false;
+    int pixelWidthPx     = 0;
+    int pixelHeightPx    = 0;
+    int logicalWidthPts  = 0;
+    int logicalHeightPts = 0;
+    SDL_GetWindowSizeInPixels(g_sdlWindow, &pixelWidthPx, &pixelHeightPx);
+    SDL_GetWindowSize(g_sdlWindow, &logicalWidthPts, &logicalHeightPts);
+    const auto metrics = Core::Input::ResolveWindowScaleMetrics(
+        pixelWidthPx, pixelHeightPx, logicalWidthPts, logicalHeightPts, REFERENCE_WIDTH, REFERENCE_HEIGHT);
+    if (!metrics.has_value())
+        return false;
+    ApplyLogicalWindowMetrics(*metrics);
+    HandleWindowResize(metrics->pixelWidthPx, metrics->pixelHeightPx);
+    return true;
 }
 
 // Desktop interactive resizing may need an event watch. A mobile UI/surface
@@ -2379,11 +2394,15 @@ void MuApplyWindowResolution(unsigned int width, unsigned int height, bool windo
     // WindowWidth/Height, and config must record what happened, not what was
     // asked for.
     SDL_SyncWindow(g_sdlWindow);
-    int actualW = w, actualH = h;
-    SDL_GetWindowSizeInPixels(g_sdlWindow, &actualW, &actualH);
-    if (actualW <= 0 || actualH <= 0)
-        SDL_GetWindowSize(g_sdlWindow, &actualW, &actualH);
-    HandleWindowResize(actualW, actualH);
+    if (!SyncWindowSizeFromSDL())
+    {
+        if (const auto fallback =
+                Core::Input::ResolveWindowScaleMetrics(w, h, w, h, REFERENCE_WIDTH, REFERENCE_HEIGHT))
+        {
+            ApplyLogicalWindowMetrics(*fallback);
+        }
+        HandleWindowResize(w, h);
+    }
 }
 
 namespace
@@ -2412,8 +2431,9 @@ void UpdatePortableTextInput()
     int cx, cy, cw, ch;
     if (field->GetCaretArea(cx, cy, cw, ch))
     {
-        const SDL_Rect area        = {static_cast<int>(cx * g_fScreenRate_x), static_cast<int>(cy * g_fScreenRate_y),
-                                      static_cast<int>(cw * g_fScreenRate_x), static_cast<int>(ch * g_fScreenRate_y)};
+        const auto logicalArea =
+            Core::Input::ReferenceRectToLogicalTextInputArea(cx, cy, cw, ch, g_fInputRate_x, g_fInputRate_y);
+        const SDL_Rect area        = {logicalArea.x, logicalArea.y, logicalArea.w, logicalArea.h};
         const bool     isPassword  = field->IsPassword();
         const bool     isMultiline = (field->UseMultiline() != FALSE);
         if (requested || area.x != lastArea.x || area.y != lastArea.y || area.w != lastArea.w || area.h != lastArea.h ||
@@ -2543,14 +2563,10 @@ MSG MainLoop()
 #endif
                 case SDL_EVENT_WINDOW_RESIZED:
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-#if MU_PLATFORM_MOBILE
-                    // RESIZED can carry points while PIXEL_SIZE_CHANGED carries
-                    // pixels (or the Android fixed-size render buffer). Do not
-                    // alternate coordinate spaces when both events arrive.
+                    // RESIZED carries logical points while PIXEL_SIZE_CHANGED carries
+                    // physical pixels. Query both spaces via SDL so pixel WindowWidth
+                    // is never overwritten by logical points or rebuilt twice.
                     SyncWindowSizeFromSDL();
-#else
-                    HandleWindowResize(event.window.data1, event.window.data2);
-#endif
                     break;
                 case SDL_EVENT_WINDOW_MAXIMIZED:
                 case SDL_EVENT_WINDOW_RESTORED:
@@ -3384,8 +3400,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
                                                      _countof(m_Password));
     }
 
-    g_fScreenRate_x = (float)WindowWidth / (float)REFERENCE_WIDTH;
-    g_fScreenRate_y = (float)WindowHeight / (float)REFERENCE_HEIGHT;
+    g_fScreenRate_x       = (float)WindowWidth / (float)REFERENCE_WIDTH;
+    g_fScreenRate_y       = (float)WindowHeight / (float)REFERENCE_HEIGHT;
+    g_logicalWindowWidth  = WindowWidth;
+    g_logicalWindowHeight = WindowHeight;
+    g_fInputRate_x        = g_fScreenRate_x;
+    g_fInputRate_y        = g_fScreenRate_y;
 
     pMultiLanguage = new CMultiLanguage(g_strSelectedML);
 
@@ -3562,21 +3582,26 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // and clamp how small the player can drag a windowed corner.
     SDL_SetWindowMinimumSize(g_sdlWindow, REFERENCE_WIDTH, REFERENCE_HEIGHT);
     {
-        int actualWidth  = 0;
-        int actualHeight = 0;
-        SDL_GetWindowSizeInPixels(g_sdlWindow, &actualWidth, &actualHeight);
-        if (actualWidth <= 0 || actualHeight <= 0)
-            SDL_GetWindowSize(g_sdlWindow, &actualWidth, &actualHeight);
-        if (actualWidth > 0 && actualHeight > 0 &&
-            (static_cast<unsigned int>(actualWidth) != WindowWidth ||
-             static_cast<unsigned int>(actualHeight) != WindowHeight))
+        int pixelWidthPx     = 0;
+        int pixelHeightPx    = 0;
+        int logicalWidthPts  = 0;
+        int logicalHeightPts = 0;
+        SDL_GetWindowSizeInPixels(g_sdlWindow, &pixelWidthPx, &pixelHeightPx);
+        SDL_GetWindowSize(g_sdlWindow, &logicalWidthPts, &logicalHeightPts);
+        if (const auto metrics = Core::Input::ResolveWindowScaleMetrics(
+                pixelWidthPx, pixelHeightPx, logicalWidthPts, logicalHeightPts, REFERENCE_WIDTH, REFERENCE_HEIGHT))
         {
-            WindowWidth        = static_cast<unsigned int>(actualWidth);
-            WindowHeight       = static_cast<unsigned int>(actualHeight);
-            OpenglWindowWidth  = WindowWidth;
-            OpenglWindowHeight = WindowHeight;
-            g_fScreenRate_x    = static_cast<float>(WindowWidth) / static_cast<float>(REFERENCE_WIDTH);
-            g_fScreenRate_y    = static_cast<float>(WindowHeight) / static_cast<float>(REFERENCE_HEIGHT);
+            ApplyLogicalWindowMetrics(*metrics);
+            if (static_cast<unsigned int>(metrics->pixelWidthPx) != WindowWidth ||
+                static_cast<unsigned int>(metrics->pixelHeightPx) != WindowHeight)
+            {
+                WindowWidth        = static_cast<unsigned int>(metrics->pixelWidthPx);
+                WindowHeight       = static_cast<unsigned int>(metrics->pixelHeightPx);
+                OpenglWindowWidth  = WindowWidth;
+                OpenglWindowHeight = WindowHeight;
+                g_fScreenRate_x    = metrics->screenRateX;
+                g_fScreenRate_y    = metrics->screenRateY;
+            }
         }
     }
 #endif
