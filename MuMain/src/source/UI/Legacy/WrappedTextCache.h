@@ -9,10 +9,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace UI::Text
@@ -60,8 +62,9 @@ class WrappedTextCache
         std::wstring text;
         WrapShape shape;
         FontKey font;
-        std::vector<wchar_t> buffer;
-        int count;
+        std::wstring packedLines;
+        std::vector<std::uint16_t> lineLengths;
+        int count{};
     };
 
     struct LookupKey
@@ -106,12 +109,11 @@ public:
         Refresh(EpochKey{metrics.packRevision, metrics.scaleBits});
         const auto columns = static_cast<std::size_t>(shape.columns);
         const auto rows = static_cast<std::size_t>(shape.rows);
-        if (columns > MaxCodeUnits / rows)
+        if (rows > std::numeric_limits<std::size_t>::max() / columns)
             return Uncached(text, out, shape, measure);
 
         const std::wstring_view key{text};
-        const auto cells = rows * columns;
-        if (key.size() >= MaxCodeUnits - cells)
+        if (key.size() > MaxCodeUnits)
             return Uncached(text, out, shape, measure);
 
         const FontKey font{metrics.fontIdentity, metrics.height, metrics.bold};
@@ -120,16 +122,26 @@ public:
         {
             const auto hit = found->second;
             entries_.splice(entries_.begin(), entries_, hit);
-            std::copy(hit->buffer.begin(), hit->buffer.end(), out);
+            UnpackLines(*hit, out, rows, columns);
             return hit->count;
         }
 
         const int count = Uncached(text, out, shape, measure);
-        MakeRoom(key.size() + cells);
-        entries_.emplace_front(Entry{std::wstring(key), shape, font, {out, out + cells}, count});
+        std::wstring packedLines;
+        std::vector<std::uint16_t> lineLengths;
+        if (!PackLines(out, rows, columns, count, packedLines, lineLengths))
+            return count;
+
+        if (packedLines.size() > MaxCodeUnits - key.size())
+            return count;
+
+        const std::size_t units = key.size() + packedLines.size();
+        MakeRoom(units);
+        entries_.emplace_front(Entry{std::wstring(key), shape, font, std::move(packedLines),
+                                     std::move(lineLengths), count});
         const auto inserted = entries_.begin();
         index_.emplace(LookupKey{inserted->text, inserted->shape, inserted->font}, inserted);
-        occupied_ += key.size() + cells;
+        occupied_ += units;
         return count;
     }
 
@@ -158,8 +170,57 @@ private:
         {
             const auto& oldest = entries_.back();
             index_.erase(LookupKey{oldest.text, oldest.shape, oldest.font});
-            occupied_ -= oldest.text.size() + oldest.buffer.size();
+            occupied_ -= oldest.text.size() + oldest.packedLines.size();
             entries_.pop_back();
+        }
+    }
+
+    static bool PackLines(const wchar_t* out, std::size_t rows, std::size_t columns, int count,
+                          std::wstring& packedLines, std::vector<std::uint16_t>& lineLengths)
+    {
+        const std::size_t rowCount = count > 0 ? std::min(static_cast<std::size_t>(count), rows) : 0;
+        if (rowCount == 0)
+            return true;
+
+        const std::size_t maxRowLength = columns - 1;
+        constexpr std::size_t maxStoredLength = std::numeric_limits<std::uint16_t>::max();
+        lineLengths.reserve(rowCount);
+        std::size_t totalLength = 0;
+        for (std::size_t row = 0; row < rowCount; ++row)
+        {
+            const wchar_t* rowStart = out + row * columns;
+            const wchar_t* rowEnd = std::find(rowStart, rowStart + maxRowLength, L'\0');
+            const auto length = static_cast<std::size_t>(rowEnd - rowStart);
+            if (length > maxStoredLength)
+                return false;
+            lineLengths.push_back(static_cast<std::uint16_t>(length));
+            totalLength += length;
+        }
+
+        packedLines.reserve(totalLength);
+        for (std::size_t row = 0; row < rowCount; ++row)
+        {
+            const std::size_t length = lineLengths[row];
+            if (length > 0)
+                packedLines.append(out + row * columns, length);
+        }
+        return true;
+    }
+
+    static void UnpackLines(const Entry& entry, wchar_t* out, std::size_t rows, std::size_t columns)
+    {
+        std::fill_n(out, rows * columns, L'\0');
+        const std::size_t maxRowLength = columns - 1;
+        std::size_t packedOffset = 0;
+        const std::size_t lineCount = std::min(entry.lineLengths.size(), rows);
+        for (std::size_t row = 0; row < lineCount; ++row)
+        {
+            const std::size_t length = std::min(static_cast<std::size_t>(entry.lineLengths[row]), maxRowLength);
+            if (packedOffset + length > entry.packedLines.size())
+                break;
+            if (length > 0)
+                std::copy_n(entry.packedLines.data() + packedOffset, length, out + row * columns);
+            packedOffset += length;
         }
     }
 
