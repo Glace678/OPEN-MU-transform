@@ -5,7 +5,10 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -163,6 +166,358 @@ public sealed class NarrativeWorldTests
         Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
+    [Test]
+    public async Task HalfOpenProbeAdmitsSingleCallerAndFailsOverConcurrentCallersAsync()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var (world, view, turn) = NarrativeFixture(clock.GetUtcNow());
+        var primaryMode = 0; // 0 = fail, 1 = hold probe, 2 = hold 4-slot barrier
+        var primaryCalls = 0;
+        var secondaryCalls = 0;
+        var probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var barrierCount = 0;
+        var barrierFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var client = new HttpClient(new StubHttpHandler(async (req, ct) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path == "/secondary")
+            {
+                Interlocked.Increment(ref secondaryCalls);
+                return OpenAiReply("Secondary failover.");
+            }
+
+            Interlocked.Increment(ref primaryCalls);
+            var mode = Volatile.Read(ref primaryMode);
+            if (mode == 0)
+            {
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            }
+
+            if (mode == 1)
+            {
+                probeEntered.TrySetResult();
+                await releaseProbe.Task.WaitAsync(ct).ConfigureAwait(false);
+                return OpenAiReply("Primary recovered.");
+            }
+
+            if (Interlocked.Increment(ref barrierCount) == 4)
+            {
+                barrierFull.TrySetResult();
+            }
+
+            await releaseBarrier.Task.WaitAsync(ct).ConfigureAwait(false);
+            return OpenAiReply("Primary concurrent.");
+        }));
+
+        var cluster = new ModelCluster([TestRoute("primary"), TestRoute("secondary")], client, clock);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(primaryCalls, Is.EqualTo(2));
+        Assert.That(secondaryCalls, Is.EqualTo(2));
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        var stillOpen = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(stillOpen.Text, Is.EqualTo("Secondary failover."));
+        Assert.That(primaryCalls, Is.EqualTo(2), "Open circuit rejects before cooldown expires");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Volatile.Write(ref primaryMode, 1);
+        var concurrent = Enumerable.Range(0, 4)
+            .Select(_ => cluster.PerformAsync(world, view, turn, "", default))
+            .ToArray();
+        await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var completedCount = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (completedCount < 3 && DateTime.UtcNow < deadline)
+        {
+            completedCount = concurrent.Count(t => t.IsCompleted);
+            if (completedCount < 3)
+            {
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+        }
+
+        Assert.That(completedCount, Is.EqualTo(3), "Three callers fail over immediately while probe is in flight");
+        Assert.That(primaryCalls, Is.EqualTo(3), "Exactly one probe enters primary after cooldown");
+        releaseProbe.TrySetResult();
+        var results = await Task.WhenAll(concurrent).ConfigureAwait(false);
+        Assert.That(results.Count(r => r.Text == "Primary recovered."), Is.EqualTo(1));
+        Assert.That(results.Count(r => r.Text == "Secondary failover."), Is.EqualTo(3));
+
+        Volatile.Write(ref primaryMode, 2);
+        var restored = Enumerable.Range(0, 4)
+            .Select(_ => cluster.PerformAsync(world, view, turn, "", default))
+            .ToArray();
+        await barrierFull.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        releaseBarrier.TrySetResult();
+        var restoredResults = await Task.WhenAll(restored).ConfigureAwait(false);
+        Assert.That(restoredResults.All(r => r.Text == "Primary concurrent."), Is.True);
+    }
+
+    [Test]
+    public async Task FailedHalfOpenProbeReopensCircuitForCooldownWithoutLeakingSlotsAsync()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var (world, view, turn) = NarrativeFixture(clock.GetUtcNow());
+        var mode = 0; // 0 = fail, 1 = succeed, 2 = 4-slot barrier
+        var calls = 0;
+        var barrierCount = 0;
+        var barrierFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var client = new HttpClient(new StubHttpHandler(async (_, ct) =>
+        {
+            Interlocked.Increment(ref calls);
+            var current = Volatile.Read(ref mode);
+            if (current == 0)
+            {
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            }
+
+            if (current == 1)
+            {
+                return OpenAiReply("Recovered after retry.");
+            }
+
+            if (Interlocked.Increment(ref barrierCount) == 4)
+            {
+                barrierFull.TrySetResult();
+            }
+
+            await releaseBarrier.Task.WaitAsync(ct).ConfigureAwait(false);
+            return OpenAiReply("All four slots.");
+        }));
+
+        var cluster = new ModelCluster([TestRoute("primary")], client, clock);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(calls, Is.EqualTo(2));
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var failedProbe = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(failedProbe.Text, Is.EqualTo(turn.Text));
+        Assert.That(calls, Is.EqualTo(3));
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        var blocked = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(blocked.Text, Is.EqualTo(turn.Text));
+        Assert.That(calls, Is.EqualTo(3), "Failed probe re-opens circuit for a full 30 seconds");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Volatile.Write(ref mode, 1);
+        var recovered = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(recovered.Text, Is.EqualTo("Recovered after retry."));
+        Assert.That(calls, Is.EqualTo(4));
+
+        Volatile.Write(ref mode, 2);
+        var allFour = Enumerable.Range(0, 4)
+            .Select(_ => cluster.PerformAsync(world, view, turn, "", default))
+            .ToArray();
+        await barrierFull.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        releaseBarrier.TrySetResult();
+        var results = await Task.WhenAll(allFour).ConfigureAwait(false);
+        Assert.That(results.All(r => r.Text == "All four slots."), Is.True);
+    }
+
+    [Test]
+    public async Task CanceledHalfOpenProbeReopensCircuitAndReleasesSlotAsync()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var (world, view, turn) = NarrativeFixture(clock.GetUtcNow());
+        var mode = 0; // 0 = fail, 1 = hang until canceled, 2 = succeed, 3 = 4-slot barrier
+        var calls = 0;
+        var probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var barrierCount = 0;
+        var barrierFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBarrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var client = new HttpClient(new StubHttpHandler(async (_, ct) =>
+        {
+            Interlocked.Increment(ref calls);
+            var current = Volatile.Read(ref mode);
+            if (current == 0)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            if (current == 1)
+            {
+                probeEntered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
+            }
+
+            if (current == 2)
+            {
+                return OpenAiReply("Probe succeeded.");
+            }
+
+            if (Interlocked.Increment(ref barrierCount) == 4)
+            {
+                barrierFull.TrySetResult();
+            }
+
+            await releaseBarrier.Task.WaitAsync(ct).ConfigureAwait(false);
+            return OpenAiReply("Slot intact.");
+        }));
+
+        var cluster = new ModelCluster([TestRoute("primary")], client, clock);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(calls, Is.EqualTo(2));
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Volatile.Write(ref mode, 1);
+        using var cts = new CancellationTokenSource();
+        var canceledTask = cluster.PerformAsync(world, view, turn, "", cts.Token);
+        await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        cts.Cancel();
+        Assert.ThrowsAsync<TaskCanceledException>(async () => await canceledTask.ConfigureAwait(false));
+        Assert.That(calls, Is.EqualTo(3));
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        Volatile.Write(ref mode, 2);
+        var stillOpen = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(stillOpen.Text, Is.EqualTo(turn.Text));
+        Assert.That(calls, Is.EqualTo(3), "Canceled probe re-opens circuit for 30 seconds");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var recovered = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(recovered.Text, Is.EqualTo("Probe succeeded."));
+        Assert.That(calls, Is.EqualTo(4));
+
+        Volatile.Write(ref mode, 3);
+        var allFour = Enumerable.Range(0, 4)
+            .Select(_ => cluster.PerformAsync(world, view, turn, "", default))
+            .ToArray();
+        await barrierFull.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        releaseBarrier.TrySetResult();
+        var results = await Task.WhenAll(allFour).ConfigureAwait(false);
+        Assert.That(results.All(r => r.Text == "Slot intact."), Is.True);
+    }
+
+    [Test]
+    public async Task StaleInFlightFailureCannotReopenCircuitAfterNewerSuccessAsync()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var (world, view, turn) = NarrativeFixture(clock.GetUtcNow());
+        var seq = 0;
+        var allFourEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFailures = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSuccess = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseStaleFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var client = new HttpClient(new StubHttpHandler(async (_, ct) =>
+        {
+            var id = Interlocked.Increment(ref seq);
+            if (id == 4)
+            {
+                allFourEntered.TrySetResult();
+            }
+
+            if (id is 1 or 2)
+            {
+                await releaseFailures.Task.WaitAsync(ct).ConfigureAwait(false);
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            if (id == 3)
+            {
+                await releaseSuccess.Task.WaitAsync(ct).ConfigureAwait(false);
+                return OpenAiReply("Healthy reply clears OpenUntil.");
+            }
+
+            if (id == 4)
+            {
+                await releaseStaleFailure.Task.WaitAsync(ct).ConfigureAwait(false);
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            if (id == 5)
+            {
+                return OpenAiReply("Route stays open immediately.");
+            }
+
+            if (id == 6)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            return OpenAiReply("Single fresh failure did not trip breaker.");
+        }));
+
+        var cluster = new ModelCluster([TestRoute("primary")], client, clock);
+        var req1 = cluster.PerformAsync(world, view, turn, "", default);
+        var req2 = cluster.PerformAsync(world, view, turn, "", default);
+        var req3 = cluster.PerformAsync(world, view, turn, "", default);
+        var req4 = cluster.PerformAsync(world, view, turn, "", default);
+        await allFourEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        releaseFailures.TrySetResult();
+        await Task.WhenAll(req1, req2).ConfigureAwait(false);
+
+        releaseSuccess.TrySetResult();
+        var healthy = await req3.ConfigureAwait(false);
+        Assert.That(healthy.Text, Is.EqualTo("Healthy reply clears OpenUntil."));
+
+        releaseStaleFailure.TrySetResult();
+        var stale = await req4.ConfigureAwait(false);
+        Assert.That(stale.Text, Is.EqualTo(turn.Text));
+
+        var immediate = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(immediate.Text, Is.EqualTo("Route stays open immediately."));
+
+        var oneFailure = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(oneFailure.Text, Is.EqualTo(turn.Text));
+        var stillClosed = await cluster.PerformAsync(world, view, turn, "", default).ConfigureAwait(false);
+        Assert.That(stillClosed.Text, Is.EqualTo("Single fresh failure did not trip breaker."));
+    }
+
+    private static (WorldChronicle World, StoryView View, StoryTurn Turn) NarrativeFixture(DateTimeOffset now)
+    {
+        var world = new WorldChronicle();
+        var view = new StoryView(
+            "house", Guid.NewGuid(), true, "0", "Town0", ["2", "1"],
+            [new StorySpeaker("ana", "Ana", "keeper"), new StorySpeaker("beren", "Beren", "skeptic")],
+            23, "en", now, new());
+        world.Witnesses.Meet(view);
+        var turn = StoryDirector.Step(world, view, "scene") with { Partner = null };
+        Assert.That(turn.Generate, Is.True);
+        return (world, view, turn);
+    }
+
+    private static ModelRoute TestRoute(string name) =>
+        new(name, "openai", "https://fixture.invalid/" + name, name, ["actor"], 4096, 5000);
+
+    private static HttpResponseMessage OpenAiReply(string line)
+    {
+        var envelope = JsonSerializer.Serialize(new { act = "say", line, facts = new[] { 0 } });
+        var body = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = envelope } } } });
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+    }
+
+    private sealed class FakeTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private long _utcTicks = start.UtcTicks;
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref this._utcTicks), TimeSpan.Zero);
+
+        public void Advance(TimeSpan delta) => Interlocked.Add(ref this._utcTicks, delta.Ticks);
+    }
+
+    private sealed class StubHttpHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            handler(request, ct);
     }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
