@@ -1,4 +1,4 @@
-﻿// <copyright file="NonPlayerCharacter.cs" company="MUnique">
+// <copyright file="NonPlayerCharacter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,13 +18,26 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     private int _combatObservers;
     private IWorldObserver[]? _snapshot = [];
 
-    internal async ValueTask<IWorldObserver[]> GetObserversAsync()
+    internal bool HasCombatObservers => Volatile.Read(ref this._combatObservers) > 0;
+
+    internal bool TryGetCachedObservers([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IWorldObserver[]? observers)
     {
-        if (Volatile.Read(ref this._snapshot) is { } cached)
+        observers = Volatile.Read(ref this._snapshot);
+        return observers is not null;
+    }
+
+    internal ValueTask<IWorldObserver[]> GetObserversAsync()
+    {
+        if (this.TryGetCachedObservers(out var cached))
         {
-            return cached;
+            return new ValueTask<IWorldObserver[]>(cached);
         }
 
+        return this.RefreshObserversAsync();
+    }
+
+    private async ValueTask<IWorldObserver[]> RefreshObserversAsync()
+    {
         using var read = await this.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
         var snapshot = this._snapshot ?? this.Observers.ToArray();
         Volatile.Write(ref this._snapshot, snapshot);

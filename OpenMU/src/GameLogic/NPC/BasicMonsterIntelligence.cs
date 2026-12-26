@@ -1,9 +1,10 @@
-﻿// <copyright file="BasicMonsterIntelligence.cs" company="MUnique">
+// <copyright file="BasicMonsterIntelligence.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.GameLogic.NPC;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.Pathfinding;
@@ -19,6 +20,9 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     private IAttackable? _blockedTarget;
     private Point _blockedAt;
     private long _retryAt;
+    private TokenBox? _tickCancellation;
+    private IWorldObserver[]? _tickObservers;
+    private bool _cacheTickObservers;
 
     /// <summary>Initializes the AI without allocating any timer.</summary>
     public BasicMonsterIntelligence()
@@ -27,7 +31,7 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     }
 
     /// <summary>Gets the currently executing observation epoch.</summary>
-    protected CancellationToken TickCancellation { get; private set; }
+    protected CancellationToken TickCancellation => Volatile.Read(ref this._tickCancellation)?.Token ?? default;
 
     /// <summary>
     /// Gets or sets a value indicating whether this instance can walk on safezone.
@@ -121,37 +125,19 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// Searches the next target in view range.
     /// </summary>
     /// <returns>The next target.</returns>
-    protected virtual async ValueTask<IAttackable?> SearchNextTargetAsync()
+    protected virtual ValueTask<IAttackable?> SearchNextTargetAsync()
     {
-        var observers = await this.Npc.GetObserversAsync().ConfigureAwait(false);
-        IAttackable? best = null;
-        int bestDistance = int.MaxValue;
-        foreach (var observer in observers)
+        if (!this.Npc.HasCombatObservers)
         {
-            if (observer is IAttackable target && this.IsEligible(target))
-            {
-                Consider(target);
-                if (observer is Player { Summon: { } summon } && this.IsEligible(summon.Item1))
-                {
-                    Consider(summon.Item1);
-                }
-            }
+            return new ValueTask<IAttackable?>(result: null);
         }
 
-        return best;
-
-        void Consider(IAttackable target)
+        if (this.TryGetTickObservers(out var observers))
         {
-            var p = target.Position;
-            var from = this.Monster.Position;
-            int x = p.X - from.X, y = p.Y - from.Y;
-            int d = (x * x) + (y * y);
-            if (d < bestDistance)
-            {
-                best = target;
-                bestDistance = d;
-            }
+            return new ValueTask<IAttackable?>(this.SelectNextTarget(observers));
         }
+
+        return this.SearchNextTargetSlowAsync();
     }
 
     /// <summary>
@@ -162,33 +148,39 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     /// <summary>
     /// Handles the tick when no target is available, moves the monster randomly.
     /// </summary>
-    protected virtual async ValueTask TickWithoutTargetAsync()
+    protected virtual ValueTask TickWithoutTargetAsync()
     {
-        if (this.Monster.Attributes[Stats.IsFrozen] > 0)
+        if (this.Monster.Attributes[Stats.IsFrozen] > 0 || !this.Monster.HasCombatObservers)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        if (await this.IsObservedByAttackerAsync().ConfigureAwait(false) && !this.TickCancellation.IsCancellationRequested)
+        if (this.TryGetTickObservers(out var observers))
         {
-            await this.Monster.RandomMoveAsync(this.TickCancellation).ConfigureAwait(false);
+            return HasAttackerObserver(observers) && !this.TickCancellation.IsCancellationRequested
+                ? this.Monster.RandomMoveAsync(this.TickCancellation)
+                : ValueTask.CompletedTask;
         }
+
+        return this.TickWithoutTargetSlowAsync();
     }
 
     /// <summary>
     /// Determines whether the handled monster is observed by any attacker.
     /// </summary>
-    protected async ValueTask<bool> IsObservedByAttackerAsync()
+    protected ValueTask<bool> IsObservedByAttackerAsync()
     {
-        foreach (var observer in await this.Monster.GetObserversAsync().ConfigureAwait(false))
+        if (!this.Monster.HasCombatObservers)
         {
-            if (observer is IAttacker)
-            {
-                return true;
-            }
+            return new ValueTask<bool>(false);
         }
 
-        return false;
+        if (this.TryGetTickObservers(out var observers))
+        {
+            return new ValueTask<bool>(HasAttackerObserver(observers));
+        }
+
+        return this.IsObservedByAttackerSlowAsync();
     }
 
     /// <summary>Checks liveness, range and map, including a short per-position unreachable backoff.</summary>
@@ -203,7 +195,7 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
 
     private async ValueTask TickAsync(CancellationToken token)
     {
-        this.TickCancellation = token;
+        this.SetTickCancellation(token);
         if (this.Monster.NewBucket is null || !this.Monster.IsAlive || this.Monster.IsDisposed
             || this.Monster.IsDisposing || this.Monster.IsWalking
             || this.Monster.Attributes[Stats.IsStunned] > 0 || this.Monster.Attributes[Stats.IsAsleep] > 0
@@ -213,30 +205,42 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
         }
 
         var previous = this.CurrentTarget;
-        var target = previous;
-        if (target is null || !this.IsEligible(target) || !await this.StillObservedAsync(target).ConfigureAwait(false))
+        IAttackable? target;
+        this._cacheTickObservers = true;
+        try
         {
-            target = await this.SearchNextTargetAsync().ConfigureAwait(false);
+            target = previous;
+            if (target is null || !this.IsEligible(target)
+                || !await this.StillObservedAsync(target).ConfigureAwait(false))
+            {
+                target = await this.SearchNextTargetAsync().ConfigureAwait(false);
+            }
+
+            if (token.IsCancellationRequested || !this.Monster.IsAlive || this.Monster.NewBucket is null)
+            {
+                return;
+            }
+
+            // A concurrent hit may have established aggro while the observer snapshot was acquired.
+            if (!ReferenceEquals(Interlocked.CompareExchange(ref this._target, target, previous), previous))
+            {
+                return;
+            }
+
+            if (target is null || !this.IsEligible(target))
+            {
+                await this.TickWithoutTargetAsync().ConfigureAwait(false);
+                return;
+            }
+        }
+        finally
+        {
+            this._tickObservers = null;
+            this._cacheTickObservers = false;
         }
 
-        if (token.IsCancellationRequested || !this.Monster.IsAlive || this.Monster.NewBucket is null)
-        {
-            return;
-        }
-
-        // A concurrent hit may have established aggro while the observer snapshot was acquired.
-        if (!ReferenceEquals(Interlocked.CompareExchange(ref this._target, target, previous), previous))
-        {
-            return;
-        }
-
-        if (target is null || !this.IsEligible(target))
-        {
-            await this.TickWithoutTargetAsync().ConfigureAwait(false);
-            return;
-        }
-
-        if (target.IsInRange(this.Monster.Position, this.Monster.Definition.AttackRange) && !this.Monster.IsAtSafezone())
+        if (target.IsInRange(this.Monster.Position, this.Monster.Definition.AttackRange)
+            && !this.Monster.IsAtSafezone())
         {
             if (!token.IsCancellationRequested)
             {
@@ -267,14 +271,139 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
         await this.Monster.RandomMoveAsync(token).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> StillObservedAsync(IAttackable target)
+    private static bool HasAttackerObserver(IWorldObserver[] observers)
+    {
+        foreach (var observer in observers)
+        {
+            if (observer is IAttacker)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void SetTickCancellation(CancellationToken token)
+    {
+        var box = Volatile.Read(ref this._tickCancellation);
+        if (box is null || box.Token != token)
+        {
+            Volatile.Write(ref this._tickCancellation, new TokenBox(token));
+        }
+    }
+
+    private bool TryGetTickObservers([NotNullWhen(true)] out IWorldObserver[]? observers)
+    {
+        if (this._tickObservers is { } cached)
+        {
+            observers = cached;
+            return true;
+        }
+
+        if (this.Npc.TryGetCachedObservers(out observers))
+        {
+            if (this._cacheTickObservers)
+            {
+                this._tickObservers = observers;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private async ValueTask<IWorldObserver[]> FetchTickObserversAsync()
+    {
+        var observers = await this.Npc.GetObserversAsync().ConfigureAwait(false);
+        if (this._cacheTickObservers)
+        {
+            this._tickObservers = observers;
+        }
+
+        return observers;
+    }
+
+    private IAttackable? SelectNextTarget(IWorldObserver[] observers)
+    {
+        IAttackable? best = null;
+        int bestDistance = int.MaxValue;
+        foreach (var observer in observers)
+        {
+            if (observer is IAttackable target && this.IsEligible(target))
+            {
+                Consider(target);
+                if (observer is Player { Summon: { } summon } && this.IsEligible(summon.Item1))
+                {
+                    Consider(summon.Item1);
+                }
+            }
+        }
+
+        return best;
+
+        void Consider(IAttackable target)
+        {
+            var p = target.Position;
+            var from = this.Monster.Position;
+            int x = p.X - from.X, y = p.Y - from.Y;
+            int d = (x * x) + (y * y);
+            if (d < bestDistance)
+            {
+                best = target;
+                bestDistance = d;
+            }
+        }
+    }
+
+    private async ValueTask<IAttackable?> SearchNextTargetSlowAsync()
+    {
+        return this.SelectNextTarget(await this.FetchTickObserversAsync().ConfigureAwait(false));
+    }
+
+    private async ValueTask TickWithoutTargetSlowAsync()
+    {
+        var observers = await this.FetchTickObserversAsync().ConfigureAwait(false);
+        if (HasAttackerObserver(observers) && !this.TickCancellation.IsCancellationRequested)
+        {
+            await this.Monster.RandomMoveAsync(this.TickCancellation).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask<bool> IsObservedByAttackerSlowAsync()
+    {
+        return HasAttackerObserver(await this.FetchTickObserversAsync().ConfigureAwait(false));
+    }
+
+    private ValueTask<bool> StillObservedAsync(IAttackable target)
     {
         IWorldObserver? observer = target as IWorldObserver ?? (target as Monster)?.SummonedBy;
         if (observer is null)
         {
-            return true; // A guard or summon may target a non-observing monster on this map.
+            return new ValueTask<bool>(true); // A guard or summon may target a non-observing monster on this map.
         }
 
-        return Array.IndexOf(await this.Npc.GetObserversAsync().ConfigureAwait(false), observer) >= 0;
+        if (!this.Npc.HasCombatObservers)
+        {
+            return new ValueTask<bool>(false);
+        }
+
+        if (this.TryGetTickObservers(out var observers))
+        {
+            return new ValueTask<bool>(Array.IndexOf(observers, observer) >= 0);
+        }
+
+        return this.StillObservedSlowAsync(observer);
+    }
+
+    private async ValueTask<bool> StillObservedSlowAsync(IWorldObserver observer)
+    {
+        return Array.IndexOf(await this.FetchTickObserversAsync().ConfigureAwait(false), observer) >= 0;
+    }
+
+    private sealed class TokenBox(CancellationToken token)
+    {
+        public readonly CancellationToken Token = token;
     }
 }

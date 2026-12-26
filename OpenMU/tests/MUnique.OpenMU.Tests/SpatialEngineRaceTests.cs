@@ -5,11 +5,15 @@
 namespace MUnique.OpenMU.Tests;
 
 using System.Threading;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.NPC;
+using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
+using MUnique.OpenMU.PlugIns;
 using Nito.AsyncEx;
 using MonsterDefinition = MUnique.OpenMU.Persistence.BasicModel.MonsterDefinition;
 
@@ -390,6 +394,176 @@ public sealed class SpatialEngineRaceTests
 
         TestContext.Progress.WriteLine($"MIXED requests=100000 deathEvents={deaths} survivingRespawns={monsters.Length} finalEdges={monsters.Length * fighters.Length} missingEdges=0");
         (game as IDisposable)?.Dispose();
+    }
+
+    [Test]
+    public async Task CachedObserverSnapshotCompletesSynchronouslyAndTracksCombatObserversAsync()
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var npc = new NonPlayerCharacter(new(), new(), map) { Position = new(24, 24) };
+
+        Assert.That(npc.HasCombatObservers, Is.False);
+        var initialFetch = npc.GetObserversAsync();
+        Assert.That(initialFetch.IsCompletedSuccessfully, Is.True);
+        Assert.That(await initialFetch.ConfigureAwait(false), Is.Empty);
+
+        var passive = new PassiveObserver();
+        await npc.AddObserverAsync(passive).ConfigureAwait(false);
+        Assert.That(npc.HasCombatObservers, Is.False);
+
+        var firstSnapshot = await npc.GetObserversAsync().ConfigureAwait(false);
+        Assert.That(firstSnapshot, Is.EqualTo(new IWorldObserver[] { passive }));
+
+        var cachedFetch = npc.GetObserversAsync();
+        Assert.That(cachedFetch.IsCompletedSuccessfully, Is.True);
+        Assert.That(await cachedFetch.ConfigureAwait(false), Is.SameAs(firstSnapshot));
+
+        var fighter = new SpatialLoadBenchmark.Fighter(map, new(24, 24), 8);
+        await npc.AddObserverAsync(fighter).ConfigureAwait(false);
+        Assert.That(npc.HasCombatObservers, Is.True);
+
+        var combatSnapshot = await npc.GetObserversAsync().ConfigureAwait(false);
+        Assert.That(combatSnapshot, Is.EquivalentTo(new IWorldObserver[] { passive, fighter }));
+        var cachedCombatFetch = npc.GetObserversAsync();
+        Assert.That(cachedCombatFetch.IsCompletedSuccessfully, Is.True);
+        Assert.That(await cachedCombatFetch.ConfigureAwait(false), Is.SameAs(combatSnapshot));
+
+        await npc.RemoveObserverAsync(fighter).ConfigureAwait(false);
+        Assert.That(npc.HasCombatObservers, Is.False);
+        await npc.RemoveObserverAsync(passive).ConfigureAwait(false);
+        var emptyAfterRemove = npc.GetObserversAsync();
+        Assert.That(emptyAfterRemove.IsCompletedSuccessfully, Is.True);
+        Assert.That(await emptyAfterRemove.ConfigureAwait(false), Is.Empty);
+    }
+
+    [Test]
+    public async Task BasicMonsterIntelligencePreservesSelectionOverridesAndSameSeedMovementAsync()
+    {
+        var game = GameContextTestHelper.CreateGameContext();
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var def = new MonsterDefinition
+        {
+            ObjectKind = NpcObjectKind.Monster,
+            AttackDelay = TimeSpan.FromMinutes(1),
+            ViewRange = 12,
+            AttackRange = 1,
+            MoveRange = 3,
+        };
+        var spawn = new MonsterSpawnArea
+        {
+            MonsterDefinition = def,
+            GameMap = map.Definition,
+            X1 = 40,
+            X2 = 40,
+            Y1 = 40,
+            Y2 = 40,
+            MaximumHealthOverride = 10,
+        };
+
+        var ai = new InspectableAi();
+        var monster = new Monster(spawn, def, map, NullDropGenerator.Instance, ai, game.PlugInManager, game.PathFinderPool);
+        monster.Initialize();
+        await map.AddAsync(monster).ConfigureAwait(false);
+        monster.OnSpawn();
+
+        var far = new SpatialLoadBenchmark.Fighter(map, new(46, 40), 8);
+        var near = new SpatialLoadBenchmark.Fighter(map, new(42, 40), 8);
+        var teleporting = new SpatialLoadBenchmark.Fighter(map, new(41, 40), 8) { IsTeleporting = true };
+        await map.AddAsync(far).ConfigureAwait(false);
+        await map.AddAsync(near).ConfigureAwait(false);
+        await map.AddAsync(teleporting).ConfigureAwait(false);
+
+        Assert.That(await ai.InvokeSearchAsync().ConfigureAwait(false), Is.SameAs(near));
+        near.IsTeleporting = true;
+        Assert.That(await ai.InvokeSearchAsync().ConfigureAwait(false), Is.SameAs(far));
+
+        // Verify subclass SearchNextTargetAsync override is still invoked by TickAsync.
+        var overrideAi = new OverrideSearchAi(far);
+        var overrideMonster = new Monster(
+            spawn, def, map, NullDropGenerator.Instance, overrideAi, game.PlugInManager, game.PathFinderPool);
+        overrideMonster.Initialize();
+        await map.AddAsync(overrideMonster).ConfigureAwait(false);
+        overrideMonster.OnSpawn();
+        using var cts = new CancellationTokenSource();
+        await InvokeTickAsync(overrideAi, cts.Token).ConfigureAwait(false);
+        Assert.That(overrideAi.SearchCalls, Is.EqualTo(1));
+        Assert.That(overrideAi.ObservedToken, Is.EqualTo(cts.Token));
+
+        // Verify same-seed idle movement determinism when observed by an ineligible attacker.
+        var firstPos = await RunSeededIdleTickAsync(game, def, spawn, 12345).ConfigureAwait(false);
+        var secondPos = await RunSeededIdleTickAsync(game, def, spawn, 12345).ConfigureAwait(false);
+        Assert.That(secondPos, Is.EqualTo(firstPos));
+
+        await overrideMonster.DisposeAsync().ConfigureAwait(false);
+        await monster.DisposeAsync().ConfigureAwait(false);
+        (game as IDisposable)?.Dispose();
+    }
+
+    private static async ValueTask<Point> RunSeededIdleTickAsync(
+        IGameContext game,
+        MonsterDefinition def,
+        MonsterSpawnArea spawn,
+        int seed)
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var ai = new BasicMonsterIntelligence();
+        var monster = new Monster(spawn, def, map, NullDropGenerator.Instance, ai, game.PlugInManager, game.PathFinderPool);
+        monster.Initialize();
+        await map.AddAsync(monster).ConfigureAwait(false);
+        monster.OnSpawn();
+        var observer = new SpatialLoadBenchmark.Fighter(map, new(42, 40), 8) { IsTeleporting = true };
+        await map.AddAsync(observer).ConfigureAwait(false);
+
+        var randField = typeof(Rand).GetField(
+            "_randomInstance",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previousRand = randField.GetValue(null);
+        randField.SetValue(null, new Random(seed));
+        try
+        {
+            await InvokeTickAsync(ai, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            randField.SetValue(null, previousRand);
+        }
+
+        var walkTarget = monster.WalkTarget;
+        await monster.DisposeAsync().ConfigureAwait(false);
+        return walkTarget;
+    }
+
+    private static ValueTask InvokeTickAsync(BasicMonsterIntelligence ai, CancellationToken token)
+    {
+        var tickMethod = typeof(BasicMonsterIntelligence).GetMethod(
+            "TickAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        return (ValueTask)tickMethod.Invoke(ai, [token])!;
+    }
+
+    private sealed class PassiveObserver : IWorldObserver
+    {
+        public ILogger Logger => Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        public ICustomPlugInContainer<MUnique.OpenMU.GameLogic.Views.IViewPlugIn> ViewPlugIns
+            => throw new NotSupportedException();
+    }
+
+    private sealed class InspectableAi : BasicMonsterIntelligence
+    {
+        internal ValueTask<IAttackable?> InvokeSearchAsync() => this.SearchNextTargetAsync();
+    }
+
+    private sealed class OverrideSearchAi(IAttackable chosen) : BasicMonsterIntelligence
+    {
+        internal int SearchCalls { get; private set; }
+        internal CancellationToken ObservedToken { get; private set; }
+
+        protected override ValueTask<IAttackable?> SearchNextTargetAsync()
+        {
+            this.SearchCalls++;
+            this.ObservedToken = this.TickCancellation;
+            return new ValueTask<IAttackable?>(chosen);
+        }
     }
 
     private sealed class HeldAi : BasicMonsterIntelligence
