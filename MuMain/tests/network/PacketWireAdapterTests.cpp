@@ -38,6 +38,55 @@ void PutU32(std::span<BYTE> bytes, std::size_t offset, std::uint32_t value)
         bytes[offset + index] = static_cast<BYTE>(value >> (index * 8));
 }
 
+template<std::size_t N>
+std::array<BYTE, N> C2Frame(BYTE head, BYTE type = 0xC2)
+{
+    static_assert(N >= 4 && N <= 65535);
+    std::array<BYTE, N> bytes{type, static_cast<BYTE>(N >> 8), static_cast<BYTE>(N & 0xFF), head};
+    return bytes;
+}
+
+template<std::size_t N, typename Reader>
+bool CheckInvalidC2Frame(const std::array<BYTE, N>& bytes, Reader read, const char* name)
+{
+    alignas(std::uint32_t) std::array<BYTE, N + 1> storage{};
+    std::copy(bytes.begin(), bytes.end(), storage.begin() + 1);
+    const std::span<const BYTE> unaligned{storage.data() + 1, N};
+    return Check(!read(unaligned), name);
+}
+
+template<typename Reader>
+bool CheckMalformedC2List(BYTE head, BYTE otherHead, Reader read, const char* label)
+{
+    auto wrongType = C2Frame<9>(head, 0xC1);
+    wrongType[4] = 1;
+    auto wrongHead = C2Frame<9>(otherHead);
+    wrongHead[4] = 1;
+    auto badLength = C2Frame<9>(head);
+    badLength[2] = 10;
+    auto negativeCount = C2Frame<9>(head);
+    negativeCount[4] = 1;
+    PutU32(negativeCount, 5, 0xFFFFFFFFu);
+    auto minNegativeCount = C2Frame<9>(head);
+    minNegativeCount[4] = 1;
+    PutU32(minNegativeCount, 5, 0x80000000u);
+    auto overflowCount = C2Frame<9>(head);
+    overflowCount[4] = 1;
+    PutU32(overflowCount, 5, 0x7FFFFFFFu);
+    auto truncatedHeader = C2Frame<8>(head);
+    auto extraTrailingByte = C2Frame<10>(head);
+    extraTrailingByte[4] = 1;
+    return Check(!read(std::span<const BYTE>{}), label) &&
+           CheckInvalidC2Frame(wrongType, read, label) &&
+           CheckInvalidC2Frame(wrongHead, read, label) &&
+           CheckInvalidC2Frame(badLength, read, label) &&
+           CheckInvalidC2Frame(negativeCount, read, label) &&
+           CheckInvalidC2Frame(minNegativeCount, read, label) &&
+           CheckInvalidC2Frame(overflowCount, read, label) &&
+           CheckInvalidC2Frame(truncatedHeader, read, label) &&
+           CheckInvalidC2Frame(extraTrailingByte, read, label);
+}
+
 template<std::size_t N, typename Reader, typename Verify>
 bool CheckFrame(const std::array<BYTE, N>& bytes, Reader read, Verify verify, const char* name)
 {
@@ -233,14 +282,151 @@ bool SoccerTimeContract()
                return packet.seconds == 300 && packet.legacyType == 2;
            }, "legacy soccer update includes type");
 }
+
+bool VerifyNpcListTwoEntries(const Wire::CastleSiegeNpcList& list)
+{
+    if (list.result != 1 || list.entries.size() != 2)
+        return false;
+    const auto& first = list.entries[0];
+    const auto& second = list.entries[1];
+    return first.iNpcNumber == 277 && first.iNpcIndex == 1 && first.iNpcDfLevel == 2 &&
+           first.iNpcRgLevel == 3 && first.iNpcMaxHp == 1900000 && first.iNpcHp == 1500000 &&
+           first.btNpcX == 112 && first.btNpcY == 161 && first.btNpcLive == 1 &&
+           second.iNpcNumber == 283 && second.iNpcIndex == 4 && second.iNpcDfLevel == 1 &&
+           second.iNpcRgLevel == 0 && second.iNpcMaxHp == 2500000 && second.iNpcHp == 0 &&
+           second.btNpcX == 93 && second.btNpcY == 204 && second.btNpcLive == 0;
+}
+
+bool CastleSiegeNpcListContract()
+{
+    // Ground-truth byte vectors emitted by OpenMU ServerToClientPacketsRef.cs (CastleSiegeNpcListRef).
+    const std::array<BYTE, 9> packedEmpty{0xC2, 0x00, 0x09, 0xB3, 0x01, 0x00, 0x00, 0x00, 0x00};
+    const std::array<BYTE, 9> packedEmptyC4{0xC4, 0x00, 0x09, 0xB3, 0x02, 0x00, 0x00, 0x00, 0x00};
+    const std::array<BYTE, 63> packedTwo{
+        0xC2, 0x00, 0x3F, 0xB3, 0x01, 0x02, 0x00, 0x00, 0x00,
+        0x15, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+        0xE0, 0xFD, 0x1C, 0x00, 0x60, 0xE3, 0x16, 0x00, 0x70, 0xA1, 0x01,
+        0x1B, 0x01, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xA0, 0x25, 0x26, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5D, 0xCC, 0x00};
+    auto legacyEmpty = C2Frame<12>(0xB3);
+    legacyEmpty[4] = 1;
+    auto legacyTwo = C2Frame<68>(0xB3);
+    legacyTwo[4] = 1;
+    PutU32(legacyTwo, 8, 2);
+    std::copy_n(packedTwo.begin() + 9, 27, legacyTwo.begin() + 12);
+    std::copy_n(packedTwo.begin() + 36, 27, legacyTwo.begin() + 40);
+    auto truncatedEntry = C2Frame<35>(0xB3);
+    truncatedEntry[4] = 1;
+    PutU32(truncatedEntry, 5, 1);
+    const auto verifyEmpty = [](BYTE expectedResult) {
+        return [expectedResult](const Wire::CastleSiegeNpcList& list) {
+            return list.result == expectedResult && list.entries.empty();
+        };
+    };
+    return CheckFrame(packedEmpty, Wire::ReadCastleSiegeNpcList, verifyEmpty(1), "0xB3 packed empty") &&
+           CheckFrame(packedEmptyC4, Wire::ReadCastleSiegeNpcList, verifyEmpty(2), "0xB3 C4 empty") &&
+           CheckFrame(packedTwo, Wire::ReadCastleSiegeNpcList, VerifyNpcListTwoEntries, "0xB3 packed two") &&
+           CheckFrame(legacyEmpty, Wire::ReadCastleSiegeNpcList, verifyEmpty(1), "0xB3 legacy empty") &&
+           CheckFrame(legacyTwo, Wire::ReadCastleSiegeNpcList, VerifyNpcListTwoEntries, "0xB3 legacy two") &&
+           CheckInvalidC2Frame(truncatedEntry, Wire::ReadCastleSiegeNpcList, "0xB3 truncated entry") &&
+           CheckMalformedC2List(0xB3, 0xB4, Wire::ReadCastleSiegeNpcList, "0xB3 malformed");
+}
+
+bool VerifyRegisteredGuildTwoEntries(const Wire::CastleSiegeRegisteredGuildList& list)
+{
+    if (list.result != 1 || list.entries.size() != 2)
+        return false;
+    const auto& first = list.entries[0];
+    const auto& second = list.entries[1];
+    return std::string_view(first.guildName.data(), 7) == "Knights" && first.guildName[7] == '\0' &&
+           first.markCount == 0x01020304u && first.isGiveUp == 0 && first.seqNum == 1 &&
+           std::string_view(second.guildName.data(), second.guildName.size()) == "Dragons8" &&
+           second.markCount == 258u && second.isGiveUp == 1 && second.seqNum == 2;
+}
+
+bool CastleSiegeRegisteredGuildListContract()
+{
+    // Ground-truth byte vectors emitted by OpenMU ServerToClientPacketsRef.cs (CastleSiegeRegisteredGuildListRef).
+    const std::array<BYTE, 9> packedEmpty{0xC2, 0x00, 0x09, 0xB4, 0x01, 0x00, 0x00, 0x00, 0x00};
+    const std::array<BYTE, 37> packedTwo{
+        0xC2, 0x00, 0x25, 0xB4, 0x01, 0x02, 0x00, 0x00, 0x00,
+        0x4B, 0x6E, 0x69, 0x67, 0x68, 0x74, 0x73, 0x00, 0x01, 0x02, 0x03, 0x04, 0x00, 0x01,
+        0x44, 0x72, 0x61, 0x67, 0x6F, 0x6E, 0x73, 0x38, 0x00, 0x00, 0x01, 0x02, 0x01, 0x02};
+    auto legacyEmpty = C2Frame<12>(0xB4);
+    legacyEmpty[4] = 1;
+    auto legacyTwo = C2Frame<40>(0xB4);
+    legacyTwo[4] = 1;
+    PutU32(legacyTwo, 8, 2);
+    std::copy_n(packedTwo.begin() + 9, 28, legacyTwo.begin() + 12);
+    auto truncatedEntry = C2Frame<22>(0xB4);
+    truncatedEntry[4] = 1;
+    PutU32(truncatedEntry, 5, 1);
+    const auto verifyEmpty = [](const Wire::CastleSiegeRegisteredGuildList& list) {
+        return list.result == 1 && list.entries.empty();
+    };
+    return CheckFrame(packedEmpty, Wire::ReadCastleSiegeRegisteredGuildList, verifyEmpty, "0xB4 packed empty") &&
+           CheckFrame(packedTwo, Wire::ReadCastleSiegeRegisteredGuildList, VerifyRegisteredGuildTwoEntries,
+                      "0xB4 packed two") &&
+           CheckFrame(legacyEmpty, Wire::ReadCastleSiegeRegisteredGuildList, verifyEmpty, "0xB4 legacy empty") &&
+           CheckFrame(legacyTwo, Wire::ReadCastleSiegeRegisteredGuildList, VerifyRegisteredGuildTwoEntries,
+                      "0xB4 legacy two") &&
+           CheckInvalidC2Frame(truncatedEntry, Wire::ReadCastleSiegeRegisteredGuildList, "0xB4 truncated entry") &&
+           CheckMalformedC2List(0xB4, 0xB5, Wire::ReadCastleSiegeRegisteredGuildList, "0xB4 malformed");
+}
+
+bool VerifyGuildListTwoEntries(const Wire::CastleSiegeGuildList& list)
+{
+    if (list.result != 1 || list.entries.size() != 2)
+        return false;
+    const auto& first = list.entries[0];
+    const auto& second = list.entries[1];
+    return first.joinSide == 1 && first.guildInvolved == 1 &&
+           std::string_view(first.guildName.data(), 7) == "Defend1" && first.guildName[7] == '\0' &&
+           first.score == 0x00010203 &&
+           second.joinSide == 2 && second.guildInvolved == 0 &&
+           std::string_view(second.guildName.data(), second.guildName.size()) == "Attack99" &&
+           second.score == 420;
+}
+
+bool CastleSiegeGuildListContract()
+{
+    // Ground-truth byte vectors emitted by OpenMU ServerToClientPacketsRef.cs (CastleSiegeGuildListRef).
+    const std::array<BYTE, 9> packedEmpty{0xC2, 0x00, 0x09, 0xB5, 0x01, 0x00, 0x00, 0x00, 0x00};
+    const std::array<BYTE, 37> packedTwo{
+        0xC2, 0x00, 0x25, 0xB5, 0x01, 0x02, 0x00, 0x00, 0x00,
+        0x01, 0x01, 0x44, 0x65, 0x66, 0x65, 0x6E, 0x64, 0x31, 0x00, 0x03, 0x02, 0x01, 0x00,
+        0x02, 0x00, 0x41, 0x74, 0x74, 0x61, 0x63, 0x6B, 0x39, 0x39, 0xA4, 0x01, 0x00, 0x00};
+    auto legacyEmpty = C2Frame<12>(0xB5);
+    legacyEmpty[4] = 1;
+    auto legacyTwo = C2Frame<44>(0xB5);
+    legacyTwo[4] = 1;
+    PutU32(legacyTwo, 8, 2);
+    std::copy_n(packedTwo.begin() + 9, 10, legacyTwo.begin() + 12);
+    PutU32(legacyTwo, 24, 0x00010203u);
+    std::copy_n(packedTwo.begin() + 23, 10, legacyTwo.begin() + 28);
+    PutU32(legacyTwo, 40, 420u);
+    auto truncatedEntry = C2Frame<22>(0xB5);
+    truncatedEntry[4] = 1;
+    PutU32(truncatedEntry, 5, 1);
+    const auto verifyEmpty = [](const Wire::CastleSiegeGuildList& list) {
+        return list.result == 1 && list.entries.empty();
+    };
+    return CheckFrame(packedEmpty, Wire::ReadCastleSiegeGuildList, verifyEmpty, "0xB5 packed empty") &&
+           CheckFrame(packedTwo, Wire::ReadCastleSiegeGuildList, VerifyGuildListTwoEntries, "0xB5 packed two") &&
+           CheckFrame(legacyEmpty, Wire::ReadCastleSiegeGuildList, verifyEmpty, "0xB5 legacy empty") &&
+           CheckFrame(legacyTwo, Wire::ReadCastleSiegeGuildList, VerifyGuildListTwoEntries, "0xB5 legacy two") &&
+           CheckInvalidC2Frame(truncatedEntry, Wire::ReadCastleSiegeGuildList, "0xB5 truncated entry") &&
+           CheckMalformedC2List(0xB5, 0xB3, Wire::ReadCastleSiegeGuildList, "0xB5 malformed");
+}
 }
 
 int main()
 {
     const bool valid = BuyContract() && RepairContract() && UpgradeContract() && CrownContract() &&
                        HuntContract() && LetterContract() && GuildRelationshipContract() &&
-                       SoccerTimeContract() && TempleSkillContract();
+                       SoccerTimeContract() && TempleSkillContract() && CastleSiegeNpcListContract() &&
+                       CastleSiegeRegisteredGuildListContract() && CastleSiegeGuildListContract();
     if (valid)
-        std::puts("9 wire layouts: packed, legacy, and span bounds verified");
+        std::puts("12 wire layouts: packed, legacy, and span bounds verified");
     return valid ? 0 : 1;
 }
