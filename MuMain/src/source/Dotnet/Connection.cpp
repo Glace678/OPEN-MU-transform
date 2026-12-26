@@ -20,6 +20,7 @@ constexpr std::size_t kDirectHandleTableSize = 4096;
 std::shared_mutex                                  g_connectionsMutex;
 std::array<Connection*, kDirectHandleTableSize>    g_directConnections{};
 std::vector<std::pair<int32_t, Connection*>>       g_overflowConnections;
+std::atomic<std::size_t>                           g_pendingDeferredDisconnects{0};
 
 Connection* FindConnectionLocked(int32_t handle)
 {
@@ -221,6 +222,7 @@ void Connection::DrainIncomingPackets(void (*processor)(const BYTE*, int32_t))
 {
     Network::IncomingPacketQueue::Instance().DrainTo(processor);
     Network::QueuedPacketCallbacks::Instance().Drain();
+    FinalizeDrainedDisconnects();
 }
 
 bool Connection::IsConnected()
@@ -230,6 +232,11 @@ bool Connection::IsConnected()
 
 void Connection::Send(const BYTE* data, const int32_t size)
 {
+    if (this->_remoteDisconnected.load(std::memory_order_acquire))
+    {
+        return;
+    }
+
     const int32_t handle = this->_handle.load(std::memory_order_acquire);
     if (handle <= 0 || data == nullptr || size <= 0)
     {
@@ -253,6 +260,11 @@ void Connection::Close()
     int32_t handle = 0;
     {
         std::unique_lock lock(g_connectionsMutex);
+        if (_disconnectDeferred)
+        {
+            _disconnectDeferred = false;
+            g_pendingDeferredDisconnects.fetch_sub(1, std::memory_order_acq_rel);
+        }
         handle = this->_handle.exchange(0, std::memory_order_acq_rel);
         if (handle > 0)
         {
@@ -266,12 +278,94 @@ void Connection::Close()
     }
 }
 
+bool Connection::HasPendingIncomingPackets() const
+{
+    if (_callbackInbox)
+    {
+        return Network::QueuedPacketCallbacks::Instance().HasPending(_callbackInbox);
+    }
+    if (_inboxHandle != 0)
+    {
+        return Network::IncomingPacketQueue::Instance().HasPending(_inboxHandle);
+    }
+    return false;
+}
+
+void Connection::FinalizeDrainedDisconnects()
+{
+    if (g_pendingDeferredDisconnects.load(std::memory_order_acquire) == 0)
+    {
+        return;
+    }
+
+    std::unique_lock lock(g_connectionsMutex);
+    auto tryFinalize = [](Connection* connection) -> bool {
+        if (connection == nullptr || !connection->_disconnectDeferred ||
+            connection->HasPendingIncomingPackets())
+        {
+            return false;
+        }
+        connection->_disconnectDeferred = false;
+        g_pendingDeferredDisconnects.fetch_sub(1, std::memory_order_acq_rel);
+        connection->_handle.store(0, std::memory_order_release);
+        return true;
+    };
+
+    for (Connection*& slot : g_directConnections)
+    {
+        if (tryFinalize(slot))
+        {
+            slot = nullptr;
+        }
+    }
+
+    for (std::size_t i = 0; i < g_overflowConnections.size();)
+    {
+        if (tryFinalize(g_overflowConnections[i].second))
+        {
+            g_overflowConnections[i] = g_overflowConnections.back();
+            g_overflowConnections.pop_back();
+            continue;
+        }
+        ++i;
+    }
+}
+
 // Caller must hold std::unique_lock(g_connectionsMutex).
-// Keep _inboxHandle open so pre-EOF game packets (e.g. LogoutResponse) still drain on the main loop;
-// Connection::Close() closes _inboxHandle on local teardown.
+// Half-close the inbox and defer clearing _handle until pre-EOF packets drain on the main loop;
+// Connection::Close() still closes immediately on local teardown.
 void Connection::OnDisconnected()
 {
-    Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
+    if (this->_handle.load(std::memory_order_acquire) <= 0)
+    {
+        return;
+    }
+
+    this->_remoteDisconnected.store(true, std::memory_order_release);
+    if (_callbackInbox)
+    {
+        Network::QueuedPacketCallbacks::Instance().HalfClose(_callbackInbox);
+    }
+    if (_inboxHandle != 0)
+    {
+        Network::IncomingPacketQueue::Instance().HalfClose(_inboxHandle);
+    }
+
+    if (HasPendingIncomingPackets())
+    {
+        if (!_disconnectDeferred)
+        {
+            _disconnectDeferred = true;
+            g_pendingDeferredDisconnects.fetch_add(1, std::memory_order_release);
+        }
+        return;
+    }
+
+    if (_disconnectDeferred)
+    {
+        _disconnectDeferred = false;
+        g_pendingDeferredDisconnects.fetch_sub(1, std::memory_order_acq_rel);
+    }
 
     const int32_t handle = this->_handle.exchange(0, std::memory_order_acq_rel);
     if (handle <= 0)

@@ -199,9 +199,13 @@ private:
     PacketFunctions_ClientToServer* _gameServer    = {};
 
     std::atomic<int32_t> _handle{0};
+    std::atomic<bool>    _remoteDisconnected{false};
+    bool                 _disconnectDeferred = false; // guarded by g_connectionsMutex
 
     int32_t _inboxHandle = 0; // immutable once the receive loop is published
     void OnDisconnected();
+    bool HasPendingIncomingPackets() const;
+    static void FinalizeDrainedDisconnects();
     Network::QueuedPacketCallbacks::SessionPtr _callbackInbox;
 
 public:
