@@ -13,6 +13,15 @@ mu_add_test(
 target_include_directories(legacy_window_geometry_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
 
+mu_add_test(
+    NAME slider_geometry_tests
+    SOURCES
+        SliderGeometryTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/UI/Widgets/Slider.cpp
+)
+target_include_directories(slider_geometry_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/slider_stubs")
+
 add_test(
     NAME login_resize_state_contract
     COMMAND "${CMAKE_COMMAND}" -P
