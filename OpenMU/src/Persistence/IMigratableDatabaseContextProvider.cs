@@ -1,4 +1,4 @@
-﻿// <copyright file="IMigratableDatabaseContextProvider.cs" company="MUnique">
+// <copyright file="IMigratableDatabaseContextProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 namespace MUnique.OpenMU.Persistence;
@@ -32,7 +32,8 @@ public interface IMigratableDatabaseContextProvider : IPersistenceContextProvide
     /// <summary>
     /// Applies all pending updates to the database schema.
     /// </summary>
-    Task ApplyAllPendingUpdatesAsync();
+    /// <param name="cancellationToken">The cancellation token.</param>
+    Task ApplyAllPendingUpdatesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Waits until all database updates are applied.
@@ -70,8 +71,9 @@ public interface IMigratableDatabaseContextProvider : IPersistenceContextProvide
     /// (e.g. by a Kubernetes operator, infrastructure-as-code, or a managed cloud database) and the
     /// connecting role is not permitted to create or drop databases.
     /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The disposable which should be disposed when the data creation process is finished.</returns>
-    Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true);
+    Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resets the cache of this instance.

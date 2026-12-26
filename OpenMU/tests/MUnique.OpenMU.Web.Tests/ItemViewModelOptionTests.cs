@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.Web.Tests;
 
 using System.Reflection;
+using System.Threading;
 using Moq;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.DataModel.Entities;
@@ -50,7 +51,7 @@ public class ItemViewModelOptionTests
         SetCollection(item, "ItemSetGroups", new List<ItemOfItemSet>());
 
         var context = new Mock<IContext>();
-        context.Setup(c => c.DeleteAsync(It.IsAny<ItemOptionLink>())).ReturnsAsync(true);
+        context.Setup(c => c.DeleteAsync(It.IsAny<ItemOptionLink>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var viewModel = new ItemViewModel(item, context.Object);
 

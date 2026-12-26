@@ -1,4 +1,4 @@
-﻿// <copyright file="InMemoryPersistenceContextProvider.cs" company="MUnique">
+// <copyright file="InMemoryPersistenceContextProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -102,8 +102,13 @@ public class InMemoryPersistenceContextProvider : IMigratableDatabaseContextProv
     }
 
     /// <inheritdoc />
-    public Task ApplyAllPendingUpdatesAsync()
+    public Task ApplyAllPendingUpdatesAsync(CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
+
         // we don't need to do anything.
         return Task.CompletedTask;
     }
@@ -127,8 +132,13 @@ public class InMemoryPersistenceContextProvider : IMigratableDatabaseContextProv
     }
 
     /// <inheritdoc />
-    public Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true)
+    public Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<IDisposable>(cancellationToken);
+        }
+
         this._repositoryProvider = new();
         return Task.FromResult<IDisposable>(new Disposable(() => { }));
     }
