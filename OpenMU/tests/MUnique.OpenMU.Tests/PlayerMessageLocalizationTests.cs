@@ -8,6 +8,8 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using MUnique.OpenMU.DataModel.Entities;
+using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.PlugIns.InvasionEvents;
 using MUnique.OpenMU.GameLogic.Properties;
 using NUnit.Framework;
@@ -408,6 +410,110 @@ public class PlayerMessageLocalizationTests
         }
 
         Assert.That(problems, Is.Empty, string.Join(" | ", problems));
+    }
+
+    /// <summary>
+    /// Verifies that the static culture cache in <see cref="Player.ResolveAccountCulture"/> matches the
+    /// legacy <see cref="CultureInfo.GetCultures"/> linear scan for null, blank, two-letter, three-letter,
+    /// case-mismatched, unknown, and zh-CN fallback cases.
+    /// </summary>
+    [Test]
+    public void ResolveAccountCultureMatchesLegacyEnumerationSemantics()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            var testCurrentCultures = new[]
+            {
+                CultureInfo.GetCultureInfo("en-US"),
+                CultureInfo.GetCultureInfo("zh-CN"),
+            };
+            var testCodes = new string?[]
+            {
+                null,
+                string.Empty,
+                "   ",
+                "en",
+                "eng",
+                "zh",
+                "zho",
+                "de",
+                "deu",
+                "uk",
+                "EN",
+                "ZH",
+                "xx-unknown",
+            };
+
+            foreach (var currentCulture in testCurrentCultures)
+            {
+                CultureInfo.CurrentCulture = currentCulture;
+                foreach (var code in testCodes)
+                {
+                    var expected = ResolveLegacyCulture(code);
+                    var actual = Player.ResolveAccountCulture(code);
+                    Assert.That(
+                        actual.Name,
+                        Is.EqualTo(expected.Name),
+                        $"Culture mismatch for CurrentCulture={currentCulture.Name}, code={code ?? "<null>"}");
+                }
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    /// <summary>
+    /// Verifies that assigning <see cref="Player.Account"/> uses the cached culture lookup and reuses the
+    /// static <c>zh-CN</c> instance without allocating a new <see cref="CultureInfo"/> per login.
+    /// </summary>
+    [Test]
+    public async Task PlayerAccountSetterResolvesAndCachesZhCnCultureAsync()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+
+            player.Account = new Account { LoginName = "acct_zh_1", LanguageIsoCode = "zh" };
+            var firstZhCulture = player.Culture;
+            Assert.That(firstZhCulture.Name, Is.EqualTo("zh-CN"));
+
+            player.Account = new Account { LoginName = "acct_en", LanguageIsoCode = "en" };
+            Assert.That(player.Culture.TwoLetterISOLanguageName, Is.EqualTo("en"));
+
+            player.Account = new Account { LoginName = "acct_unknown", LanguageIsoCode = "xx-unknown" };
+            Assert.That(player.Culture.Name, Is.EqualTo("en-US"));
+
+            player.Account = new Account { LoginName = "acct_null", LanguageIsoCode = null! };
+            Assert.That(player.Culture.Name, Is.EqualTo("en-US"));
+
+            player.Account = new Account { LoginName = "acct_zh_2", LanguageIsoCode = "zh" };
+            Assert.That(player.Culture, Is.SameAs(firstZhCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    private static CultureInfo ResolveLegacyCulture(string? languageIsoCode)
+    {
+        var culture = CultureInfo.GetCultures(CultureTypes.AllCultures)
+            .FirstOrDefault(cu => cu.TwoLetterISOLanguageName == languageIsoCode
+                                  || cu.ThreeLetterISOLanguageName == languageIsoCode)
+            ?? CultureInfo.CurrentCulture;
+        if ((culture.IsNeutralCulture && culture.Name == "zh")
+            || (CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "zh"
+                && (string.IsNullOrWhiteSpace(languageIsoCode) || languageIsoCode is "en" or "uk" or "zh")))
+        {
+            culture = new CultureInfo("zh-CN");
+        }
+
+        return culture;
     }
 
     private static IEnumerable<string> Placeholders(string value)

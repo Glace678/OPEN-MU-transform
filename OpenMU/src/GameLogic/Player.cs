@@ -52,6 +52,10 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
         StopByDeath = false,
     };
 
+    private static readonly CultureInfo ZhCnCulture = CultureInfo.GetCultureInfo("zh-CN");
+
+    private static readonly Dictionary<string, CultureInfo> CulturesByIsoCode = BuildCulturesByIsoCode();
+
     private readonly PlayerExperience _experience;
 
     /// <summary>
@@ -266,23 +270,7 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
                 {
                     this._accountLoggingScope = this.Logger.BeginScope("Account: {Name}", this._account.LoginName);
                     this.IsVaultLocked = !string.IsNullOrWhiteSpace(this._account.VaultPassword);
-                    var culture = CultureInfo.GetCultures(CultureTypes.AllCultures)
-                        .FirstOrDefault(cu => cu.TwoLetterISOLanguageName == account.LanguageIsoCode
-                                              || cu.ThreeLetterISOLanguageName == account.LanguageIsoCode)
-                        ?? CultureInfo.CurrentCulture;
-                    // A two-letter ISO code (e.g. "zh") resolves to the neutral language culture whose parent is
-                    // the invariant culture. No neutral-language resource satellite is shipped (only region-specific
-                    // ones such as zh-CN), so ResourceManager falls back to invariant English resources and the
-                    // player would see English even though a translated satellite exists. Map the neutral
-                    // simplified-Chinese culture to the zh-CN satellite that is actually shipped.
-                    if ((culture.IsNeutralCulture && culture.Name == "zh")
-                        || (CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "zh" && (string.IsNullOrWhiteSpace(
-                        account.LanguageIsoCode) || account.LanguageIsoCode is "en" or "uk" or "zh")))
-                    {
-                        culture = new CultureInfo("zh-CN");
-                    }
-
-                    this.Culture = culture;
+                    this.Culture = ResolveAccountCulture(account.LanguageIsoCode);
                     this.LogInvalidVaultItems();
                 }
             }
@@ -368,5 +356,53 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
         }
 
         return $"Account: [{accountName}], Character:[{characterName}]";
+    }
+
+    /// <summary>
+    /// Resolves the effective player culture for an account ISO language code using the static culture cache
+    /// and the zh-CN satellite fallback rule.
+    /// </summary>
+    /// <param name="languageIsoCode">The two- or three-letter ISO language code from the account.</param>
+    /// <returns>The resolved <see cref="CultureInfo"/>.</returns>
+    internal static CultureInfo ResolveAccountCulture(string? languageIsoCode)
+    {
+        var currentCulture = CultureInfo.CurrentCulture;
+        var isBlankCode = string.IsNullOrWhiteSpace(languageIsoCode);
+        var culture = !isBlankCode && CulturesByIsoCode.TryGetValue(languageIsoCode!, out var matchedCulture)
+            ? matchedCulture
+            : currentCulture;
+
+        // A two-letter ISO code (e.g. "zh") resolves to the neutral language culture whose parent is
+        // the invariant culture. No neutral-language resource satellite is shipped (only region-specific
+        // ones such as zh-CN), so ResourceManager falls back to invariant English resources and the
+        // player would see English even though a translated satellite exists. Map the neutral
+        // simplified-Chinese culture to the zh-CN satellite that is actually shipped.
+        if ((culture.IsNeutralCulture && culture.Name == "zh")
+            || (currentCulture.TwoLetterISOLanguageName == "zh"
+                && (isBlankCode || languageIsoCode is "en" or "uk" or "zh")))
+        {
+            return ZhCnCulture;
+        }
+
+        return culture;
+    }
+
+    private static Dictionary<string, CultureInfo> BuildCulturesByIsoCode()
+    {
+        var map = new Dictionary<string, CultureInfo>(StringComparer.Ordinal);
+        foreach (var culture in CultureInfo.GetCultures(CultureTypes.AllCultures))
+        {
+            if (!string.IsNullOrEmpty(culture.TwoLetterISOLanguageName))
+            {
+                map.TryAdd(culture.TwoLetterISOLanguageName, culture);
+            }
+
+            if (!string.IsNullOrEmpty(culture.ThreeLetterISOLanguageName))
+            {
+                map.TryAdd(culture.ThreeLetterISOLanguageName, culture);
+            }
+        }
+
+        return map;
     }
 }
