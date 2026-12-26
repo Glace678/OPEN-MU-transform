@@ -15,16 +15,71 @@
 
 CGlobalBitmap Bitmaps;
 
+namespace
+{
+constexpr long kMaxLegacyImageFileBytes = 64L * 1024L * 1024L;
+constexpr long kMaxTerrainOzjBytes      = 64L * 1024L * 1024L;
+constexpr long kOzjHeaderBytes          = 24L;
+constexpr int  kMaxJpegDimension        = 65500;
+
+void CloseFile(FILE* fp)
+{
+    if (fp != nullptr)
+    {
+        fclose(fp);
+    }
+}
+
+bool ReadLegacyImageFile(const wchar_t* filename, std::vector<unsigned char>& localBuffer)
+{
+    std::wstring openFileName = L"Data2\\";
+    openFileName += filename;
+    std::unique_ptr<FILE, decltype(&CloseFile)> fp(_wfopen(openFileName.c_str(), L"rb"), &CloseFile);
+    if (!fp || fseek(fp.get(), 0, SEEK_END) != 0)
+    {
+        return false;
+    }
+
+    const auto fileSize = ftell(fp.get());
+    if (fileSize <= 0 || fileSize > kMaxLegacyImageFileBytes)
+    {
+        return false;
+    }
+    if (fseek(fp.get(), 0, SEEK_SET) != 0)
+    {
+        return false;
+    }
+
+    localBuffer.resize(static_cast<size_t>(fileSize));
+    const auto read = fread(localBuffer.data(), 1, localBuffer.size(), fp.get());
+    return read == localBuffer.size();
+}
+
+std::wstring NormalizeExtension(const wchar_t* Ext)
+{
+    if (Ext == nullptr || Ext[0] == L'\0')
+    {
+        return {};
+    }
+    std::wstring result = Ext;
+    if (result.front() != L'.')
+    {
+        result.insert(result.begin(), L'.');
+    }
+    return result;
+}
+}  // namespace
+
 bool WriteJpeg(wchar_t* filename, int Width, int Height, unsigned char* Buffer, int quality, bool bottomUp)
 {
-    const auto fileCloser = [](FILE* fp) {
-        if (fp != nullptr)
-        {
-            fclose(fp);
-        }
-    };
-    std::unique_ptr<FILE, decltype(fileCloser)> outfile(_wfopen(filename, L"wb"), fileCloser);
-    if (!outfile)
+    if (filename == nullptr || filename[0] == L'\0' || Buffer == nullptr || Width <= 0 || Height <= 0 ||
+        Width > kMaxJpegDimension || Height > kMaxJpegDimension)
+    {
+        return false;
+    }
+
+    const auto maxSize = tjBufSize(Width, Height, TJSAMP_444);
+    if (maxSize == static_cast<unsigned long>(-1) || maxSize == 0)
     {
         return false;
     }
@@ -41,7 +96,6 @@ bool WriteJpeg(wchar_t* filename, int Width, int Height, unsigned char* Buffer, 
         return false;
     }
 
-    const auto                 maxSize = tjBufSize(Width, Height, TJSAMP_444);
     std::vector<unsigned char> outputBuffer(maxSize);
     unsigned long              jpegSize = maxSize;
     unsigned char*             jpegPtr  = outputBuffer.data();
@@ -54,74 +108,39 @@ bool WriteJpeg(wchar_t* filename, int Width, int Height, unsigned char* Buffer, 
         return false;
     }
 
+    std::unique_ptr<FILE, decltype(&CloseFile)> outfile(_wfopen(filename, L"wb"), &CloseFile);
+    if (!outfile)
+    {
+        return false;
+    }
+
     const auto written = fwrite(jpegPtr, 1, jpegSize, outfile.get());
     return written == jpegSize;
 }
 
-namespace
-{
-std::wstring NormalizeExtension(const wchar_t* Ext)
-{
-    if (Ext == nullptr || Ext[0] == L'\0')
-    {
-        return {};
-    }
-    std::wstring result = Ext;
-    if (result.front() != L'.')
-    {
-        result.insert(result.begin(), L'.');
-    }
-    return result;
-}
-}  // namespace
-
 void SaveImage(int HeaderSize, wchar_t* Ext, wchar_t* filename, BYTE* PakBuffer, int Size)
 {
-    if (filename == nullptr || Ext == nullptr)
+    if (filename == nullptr || Ext == nullptr || HeaderSize < 0)
     {
         return;
     }
 
     const bool                 hasExternalBuffer = (PakBuffer != nullptr && Size > 0);
     std::vector<unsigned char> localBuffer;
-    if (!hasExternalBuffer)
-    {
-        std::wstring openFileName = L"Data2\\";
-        openFileName += filename;
-        const auto fileCloser = [](FILE* f) {
-            if (f != nullptr)
-            {
-                fclose(f);
-            }
-        };
-        std::unique_ptr<FILE, decltype(fileCloser)> fp(_wfopen(openFileName.c_str(), L"rb"), fileCloser);
-        if (!fp)
-        {
-            return;
-        }
-        fseek(fp.get(), 0, SEEK_END);
-        const auto fileSize = ftell(fp.get());
-        if (fileSize <= 0)
-        {
-            return;
-        }
-        fseek(fp.get(), 0, SEEK_SET);
-        localBuffer.resize(static_cast<size_t>(fileSize));
-        const auto read = fread(localBuffer.data(), 1, localBuffer.size(), fp.get());
-        if (read != localBuffer.size())
-        {
-            return;
-        }
-    }
-
-    const unsigned char* buffer     = hasExternalBuffer ? PakBuffer : localBuffer.data();
-    const size_t         bufferSize = hasExternalBuffer ? static_cast<size_t>(Size) : localBuffer.size();
-    if (buffer == nullptr || bufferSize == 0 || bufferSize < static_cast<size_t>(HeaderSize))
+    if (!hasExternalBuffer && !ReadLegacyImageFile(filename, localBuffer))
     {
         return;
     }
 
-    std::vector<unsigned char> header(buffer, buffer + HeaderSize);
+    const unsigned char* buffer     = hasExternalBuffer ? PakBuffer : localBuffer.data();
+    const size_t         bufferSize = hasExternalBuffer ? static_cast<size_t>(Size) : localBuffer.size();
+    const auto           headerBytes = static_cast<size_t>(HeaderSize);
+    if (buffer == nullptr || bufferSize == 0 || bufferSize < headerBytes)
+    {
+        return;
+    }
+
+    std::vector<unsigned char> header(buffer, buffer + headerBytes);
 
     std::wstring newFileName   = filename;
     const auto   normalizedExt = NormalizeExtension(Ext);
@@ -135,21 +154,15 @@ void SaveImage(int HeaderSize, wchar_t* Ext, wchar_t* filename, BYTE* PakBuffer,
     std::wstring saveFileName = L"Data\\";
     saveFileName += newFileName;
 
-    const auto fileCloser = [](FILE* f) {
-        if (f != nullptr)
-        {
-            fclose(f);
-        }
-    };
-    std::unique_ptr<FILE, decltype(fileCloser)> fp(_wfopen(saveFileName.c_str(), L"wb"), fileCloser);
+    std::unique_ptr<FILE, decltype(&CloseFile)> fp(_wfopen(saveFileName.c_str(), L"wb"), &CloseFile);
     if (!fp)
     {
         return;
     }
 
-    const auto headerWritten = fwrite(header.data(), 1, HeaderSize, fp.get());
-    const auto dataWritten   = fwrite(buffer, 1, bufferSize, fp.get());
-    if (headerWritten != static_cast<size_t>(HeaderSize) || dataWritten != bufferSize)
+    const size_t headerWritten = header.empty() ? 0 : fwrite(header.data(), 1, header.size(), fp.get());
+    const auto   dataWritten   = fwrite(buffer, 1, bufferSize, fp.get());
+    if (headerWritten != headerBytes || dataWritten != bufferSize)
     {
         return;
     }
@@ -172,8 +185,8 @@ bool OpenJpegBuffer(wchar_t* filename, float* BufferFloat)
     fileName += newFileName;
     fileName += L".OZJ";
 
-    auto compressedFile = _wfopen(fileName.c_str(), L"rb");
-    if (compressedFile == nullptr)
+    std::unique_ptr<FILE, decltype(&CloseFile)> compressedFile(_wfopen(fileName.c_str(), L"rb"), &CloseFile);
+    if (!compressedFile)
     {
         wchar_t Text[256];
         mu_swprintf(Text, L"%ls - File not exist.", fileName.c_str());
@@ -184,20 +197,24 @@ bool OpenJpegBuffer(wchar_t* filename, float* BufferFloat)
         return false;
     }
 
-    fseek(compressedFile, 0, SEEK_END);
-    const auto fileSize = ftell(compressedFile);
-    if (fileSize < 24)
+    if (fseek(compressedFile.get(), 0, SEEK_END) != 0)
     {
-        fclose(compressedFile);
+        return false;
+    }
+    const auto fileSize = ftell(compressedFile.get());
+    if (fileSize <= kOzjHeaderBytes || fileSize > kMaxTerrainOzjBytes)
+    {
         return false;
     }
 
-    constexpr long JpegHeaderSize = 24;
-    fseek(compressedFile, JpegHeaderSize, SEEK_SET);
-    const auto                 jpegSize = fileSize - JpegHeaderSize;
+    if (fseek(compressedFile.get(), kOzjHeaderBytes, SEEK_SET) != 0)
+    {
+        return false;
+    }
+    const auto                 jpegSize = fileSize - kOzjHeaderBytes;
     std::vector<unsigned char> jpegBuf(static_cast<size_t>(jpegSize));
-    const auto                 bytesRead = fread(jpegBuf.data(), 1, jpegBuf.size(), compressedFile);
-    fclose(compressedFile);
+    const auto                 bytesRead = fread(jpegBuf.data(), 1, jpegBuf.size(), compressedFile.get());
+    compressedFile.reset();
     if (bytesRead != static_cast<size_t>(jpegSize))
     {
         g_ErrorReport.Write(L"OZJ file '%ls' is truncated.\r\n", fileName.c_str());
