@@ -40,6 +40,8 @@ using Nito.AsyncEx;
 /// <summary>Manages character selection, world entry and ordered session teardown.</summary>
 public partial class Player
 {
+    private readonly AsyncLock _worldLifecycleLock = new();
+
     private TaskCompletionSource? _disconnectCompletion;
 
     /// <summary>
@@ -48,22 +50,10 @@ public partial class Player
     /// <param name="character">The character.</param>
     public async ValueTask SetSelectedCharacterAsync(Character? character)
     {
-        if (this._selectedCharacter == character)
+        using (await this._worldLifecycleLock.LockAsync().ConfigureAwait(false))
         {
-            return;
+            await this.SetSelectedCharacterCoreAsync(character).ConfigureAwait(false);
         }
-
-        if (character is null)
-        {
-            await this.LeaveSelectedCharacterAsync().ConfigureAwait(false);
-            return;
-        }
-
-        this._selectedCharacter = character;
-        await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
-        await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-        this._appearanceData.RaiseAppearanceChanged();
     }
 
     /// <summary>
@@ -82,21 +72,24 @@ public partial class Player
     {
         await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
 
-        if (this.Party is { } party)
+        using (await this._worldLifecycleLock.LockAsync().ConfigureAwait(false))
         {
-            await party.LeaveTemporarilyAsync(this).ConfigureAwait(false);
+            if (this.Party is { } party)
+            {
+                await party.LeaveTemporarilyAsync(this).ConfigureAwait(false);
+            }
+
+            await this.HandleMoveToNextSafezoneAsync().ConfigureAwait(false);
+
+            await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
+
+            await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
+
+            this.OpenedNpc = null;
+
+            await this.SetSelectedCharacterCoreAsync(null).ConfigureAwait(false);
+            await this.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
         }
-
-        await this.HandleMoveToNextSafezoneAsync().ConfigureAwait(false);
-
-        await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
-
-        await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
-
-        this.OpenedNpc = null;
-
-        await this.SetSelectedCharacterAsync(null).ConfigureAwait(false);
-        await this.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
 
         try
         {
@@ -137,7 +130,7 @@ public partial class Player
         this._petCommandManager = null;
         this.LastAttackedTarget.SetTarget(null);
 
-        this.PersistenceContext.Dispose();
+        await this._persistence.DisposeContextAsync().ConfigureAwait(false);
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
         await this._observerToWorldViewAdapter.ClearObservingObjectsListAsync().ConfigureAwait(false);
         this._observerToWorldViewAdapter.Dispose();
@@ -274,53 +267,77 @@ public partial class Player
         }
     }
 
-    private async ValueTask LeaveSelectedCharacterAsync()
+    private async ValueTask SetSelectedCharacterCoreAsync(Character? character)
     {
-        if (this._muHelperLazy.IsValueCreated)
+        if (this._selectedCharacter == character)
         {
-            await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
+            return;
         }
 
-        this.RemovePetCommandManager();
-        this.LastAttackedTarget.SetTarget(null);
-        this._comboStateLazy = null;
-        lock (this._skillCooldowns)
+        if (character is null)
         {
-            this._skillCooldowns.Clear();
+            await this.LeaveSelectedCharacterAsync().ConfigureAwait(false);
+            return;
         }
+
+        this._selectedCharacter = character;
+        await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
+        await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
 
         this._appearanceData.RaiseAppearanceChanged();
+    }
 
-        await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-        (this.SkillList as IDisposable)?.Dispose();
-        this.SkillList = null;
-
-        if (this.DuelRoom is { } duelRoom)
+    private async ValueTask LeaveSelectedCharacterAsync()
+    {
+        try
         {
-            if (!duelRoom.IsDuelist(this))
+            if (this._muHelperLazy.IsValueCreated)
             {
-                await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+                await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
             }
-            else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+
+            this.RemovePetCommandManager();
+            this.LastAttackedTarget.SetTarget(null);
+            this._comboStateLazy = null;
+            lock (this._skillCooldowns)
             {
-                // The other player did not respond (or the duel did not start yet); without this,
-                // the room and the other player's duel state would leak until a server restart.
-                await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+                this._skillCooldowns.Clear();
             }
-            else if (duelRoom.State is DuelState.DuelStarted)
+
+            this._appearanceData.RaiseAppearanceChanged();
+
+            await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
+
+            (this.SkillList as IDisposable)?.Dispose();
+            this.SkillList = null;
+
+            if (this.DuelRoom is { } duelRoom)
             {
-                await duelRoom.CancelDuelAsync().ConfigureAwait(false);
-                if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                if (!duelRoom.IsDuelist(this))
                 {
-                    await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                    await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+                }
+                else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+                {
+                    // The other player did not respond (or the duel did not start yet); without this,
+                    // the room and the other player's duel state would leak until a server restart.
+                    await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+                }
+                else if (duelRoom.State is DuelState.DuelStarted)
+                {
+                    await duelRoom.CancelDuelAsync().ConfigureAwait(false);
+                    if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                    {
+                        await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                    }
                 }
             }
         }
-
-        this.DuelRoom = null;
-
-        this._selectedCharacter = null;
+        finally
+        {
+            this.DuelRoom = null;
+            this._selectedCharacter = null;
+        }
     }
 
     private async ValueTask OnPlayerEnteredWorldAsync()

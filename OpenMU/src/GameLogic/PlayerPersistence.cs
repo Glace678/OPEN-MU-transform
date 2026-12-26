@@ -29,6 +29,7 @@ internal sealed class PlayerPersistence
     private readonly Player _player;
     private readonly AsyncLock _lock = new();
     private int _isEconomyPersistencePending;
+    private int _isDisposed;
 
     private sealed record HeldScope(long Order, HeldScope? Parent)
     {
@@ -65,8 +66,18 @@ internal sealed class PlayerPersistence
             return true;
         }
 
+        if (Volatile.Read(ref this._isDisposed) != 0)
+        {
+            return false;
+        }
+
         return await this.RunExclusiveAsync(async () =>
         {
+            if (Volatile.Read(ref this._isDisposed) != 0)
+            {
+                return false;
+            }
+
             var saved = await this._player.PersistenceContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             if (saved)
             {
@@ -75,6 +86,27 @@ internal sealed class PlayerPersistence
 
             return saved;
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Disposes the player's persistence context once while holding the persistence lock.
+    /// </summary>
+    internal async ValueTask DisposeContextAsync()
+    {
+        if (Volatile.Read(ref this._isDisposed) != 0)
+        {
+            return;
+        }
+
+        var order = this._player.PlayerState.InstanceId;
+        if (IsHeld(Held.Value, order))
+        {
+            this.DisposeContextLocked();
+            return;
+        }
+
+        using var lease = await this._lock.LockAsync().ConfigureAwait(false);
+        this.DisposeContextLocked();
     }
 
     internal static ValueTask<TResult> RunOrderedExclusiveAsync<TState, TResult>(
@@ -110,6 +142,11 @@ internal sealed class PlayerPersistence
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref this._isDisposed) != 0)
+        {
+            return default!;
+        }
+
         var order = this._player.PlayerState.InstanceId;
         var parent = Held.Value;
         if (IsHeldOrCheckOrder(parent, order))
@@ -118,6 +155,11 @@ internal sealed class PlayerPersistence
         }
 
         using var lease = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
+        if (Volatile.Read(ref this._isDisposed) != 0)
+        {
+            return default!;
+        }
+
         var scope = new HeldScope(order, parent);
         Held.Value = scope;
         try
@@ -137,6 +179,27 @@ internal sealed class PlayerPersistence
 
     public ValueTask RunExclusiveAsync(Func<ValueTask> operation, CancellationToken cancellationToken = default)
         => DiscardAsync(this.RunExclusiveAsync(operation, static op => CompleteAsync(op), cancellationToken));
+
+    private void DisposeContextLocked()
+    {
+        if (Interlocked.Exchange(ref this._isDisposed, 1) == 0)
+        {
+            this._player.PersistenceContext.Dispose();
+        }
+    }
+
+    private static bool IsHeld(HeldScope? scope, long requested)
+    {
+        for (; scope is not null; scope = scope.Parent)
+        {
+            if (scope.Active && scope.Order == requested)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsHeldOrCheckOrder(HeldScope? scope, long requested)
     {
