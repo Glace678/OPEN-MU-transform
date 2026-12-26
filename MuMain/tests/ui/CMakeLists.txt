@@ -86,3 +86,10 @@ mu_add_test(NAME newui_cached_geometry_tests SOURCES
     ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/HUD/ChatRowLayoutCache.cpp
     ${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp
 )
+
+mu_add_test(NAME newui_manager_dispatch_tests SOURCES
+    NewUIManagerDispatchTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/NewUIManager.cpp
+)
+target_include_directories(newui_manager_dispatch_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/newui_manager_stubs")
