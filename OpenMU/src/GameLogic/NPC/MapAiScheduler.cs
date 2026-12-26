@@ -167,7 +167,7 @@ internal sealed class MapAiScheduler
 
         private void PublishStopTask(Task stopTask)
         {
-            Interlocked.Exchange(ref this._stopTask, stopTask);
+            _ = Interlocked.Exchange(ref this._stopTask, stopTask);
             if (Volatile.Read(ref this._stopWaiter) is { } waiter)
             {
                 LinkWaiter(stopTask, waiter);
