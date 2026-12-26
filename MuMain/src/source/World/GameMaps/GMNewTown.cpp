@@ -1,4 +1,4 @@
-﻿// GMNewTown.cpp: implementation of the GMNewTown class.
+// GMNewTown.cpp: implementation of the GMNewTown class.
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -13,6 +13,7 @@
 #include "Engine/Object/ZzzOpenData.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzObject.h"
+#include "Engine/Object/WorldInstanceStamps.h"
 #include "Audio/DSPlaySound.h"
 #include "Render/Models/BoneManager.h"
 #include "Engine/AI/GOBoid.h"
@@ -149,17 +150,17 @@ bool GMNewTown::MoveObject(OBJECT* pObject)
         case 59:
             pObject->HiddenMesh = -2;
             break;
-        case 89: {
+        case 89:
             pObject->BlendMeshTexCoordV += 0.005f;
-        }
-        break;
+            break;
         case 62:
             pObject->HiddenMesh = -2;
             {
-                int     iEagleIndex = 1;
-                OBJECT* pBoid       = &Boids[iEagleIndex];
+                OBJECT* pBoid = &Boids[1];
                 if (!pBoid->Live)
                 {
+                    pBoid->Initialize();
+                    Engine::WorldInstances::Slots<Engine::WorldInstances::Family::Boid, MAX_BOIDS>::Birth(Boids, pBoid);
                     pBoid->Live        = true;
                     pBoid->Velocity    = 0.f;
                     pBoid->LightEnable = true;
@@ -171,7 +172,6 @@ bool GMNewTown::MoveObject(OBJECT* pObject)
                     pBoid->Gravity     = 10.0f * pObject->Scale;
                     pBoid->AlphaEnable = true;
                     pBoid->Scale       = 0.5f;
-
                     if (gMapManager.WorldActive == WD_74NEW_CHARACTER_SCENE)
                         pBoid->ShadowScale = 0.f;
                     else if (pObject->Position[2] > 100)

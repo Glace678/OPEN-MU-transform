@@ -176,6 +176,9 @@ void CMapManager::LoadWorld(int requestedMap)
 void CMapManager::DeleteObjects()
 {
     DestroyTerrainVBO();
+    ClearAllObjectBlurs();
+    for (int i = 0; i < MAX_POINTERS; i++)
+        Pointers[i].Live = false;
     for (int i = MODEL_WORLD_OBJECT; i < MAX_WORLD_OBJECTS; i++)
     {
         Models[i].Release();
