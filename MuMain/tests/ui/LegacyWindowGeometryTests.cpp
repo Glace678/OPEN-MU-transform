@@ -300,27 +300,47 @@ TEST_CASE("CGaugeBar hitboxes and getters match live PanelCanvas device coords a
         gauge.SetPositionArt(originArtX, originArtY);
         gauge.Show(true);
 
+        CGaugeBar spriteBacked;
+        spriteBacked.Create(gaugeArtWidth, gaugeArtHeight, -1, nullptr, gaugeArtWidth, gaugeArtHeight, 1, true,
+                            tc.artScale, tc.artScale);
+        spriteBacked.SetCenteredArt(true);
+        spriteBacked.SetPositionArt(originArtX, originArtY);
+        spriteBacked.Show(true);
+
+        const int left   = gauge.GetXPos();
+        const int top    = gauge.GetYPos();
+        const int right  = left + gauge.GetWidth();
+        const int bottom = top + gauge.GetHeight();
+
+        // Gauge-only mode must match CSprite-backed geometry to 0 px on every ABI.
+        CHECK(left == spriteBacked.GetXPos());
+        CHECK(top == spriteBacked.GetYPos());
+        CHECK(gauge.GetWidth() == spriteBacked.GetWidth());
+        CHECK(gauge.GetHeight() == spriteBacked.GetHeight());
+
+        // Allow 1 px truncation slack between compile-time binary32 folding and runtime x87 on non-dyadic aspects.
         const auto canvas        = UI::Layout::PanelCanvas::ForRates(rateX, rateY);
         const int  expectedLeft  = static_cast<int>(canvas.X(originArtX * tc.artScale) * rateX);
         const int  expectedRight = static_cast<int>(canvas.X((originArtX + gaugeArtWidth) * tc.artScale) * rateX);
         const int  expectedTop   = static_cast<int>(originArtY * tc.artScale * rateY);
         const int  expectedBot   = static_cast<int>((originArtY + gaugeArtHeight) * tc.artScale * rateY);
+        CHECK(std::abs(left - expectedLeft) <= 1);
+        CHECK(top == expectedTop);
+        CHECK(std::abs(right - expectedRight) <= 1);
+        CHECK(bottom == expectedBot);
 
-        CHECK(gauge.GetXPos() == expectedLeft);
-        CHECK(gauge.GetYPos() == expectedTop);
-        CHECK(gauge.GetWidth() == expectedRight - expectedLeft);
-        CHECK(gauge.GetHeight() == expectedBot - expectedTop);
-
-        for (const auto inside : std::array{POINT{expectedLeft, expectedTop}, POINT{expectedRight - 1, expectedBot - 1}})
+        for (const auto inside : std::array{POINT{left, top}, POINT{right - 1, bottom - 1}})
         {
             CInput::Instance().SetCursorDevice(inside.x, inside.y);
             CHECK(gauge.CursorInObject());
+            CHECK(spriteBacked.CursorInObject());
         }
-        for (const auto outside : std::array{POINT{expectedLeft - 1, expectedTop}, POINT{expectedLeft, expectedTop - 1},
-                                             POINT{expectedRight, expectedTop}, POINT{expectedLeft, expectedBot}})
+        for (const auto outside : std::array{POINT{left - 1, top}, POINT{left, top - 1},
+                                             POINT{right, top}, POINT{left, bottom}})
         {
             CInput::Instance().SetCursorDevice(outside.x, outside.y);
             CHECK_FALSE(gauge.CursorInObject());
+            CHECK_FALSE(spriteBacked.CursorInObject());
         }
     }
 }
