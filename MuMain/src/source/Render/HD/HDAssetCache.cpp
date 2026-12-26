@@ -13,12 +13,15 @@
 #include <atomic>
 #include <chrono>
 #include <cerrno>
+#include <condition_variable>
 #include <cstdio>
-#include <stdexcept>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -44,7 +47,64 @@ constexpr std::size_t HeaderSize = 40;
 using Header = std::array<std::uint8_t, HeaderSize>;
 
 std::atomic<std::uint64_t> hits{}, builds{}, writes{}, fallbacks{}, ticket{};
-std::array<std::mutex, 64> locks;
+
+struct InFlight
+{
+    std::condition_variable cv;
+    bool done = false;
+};
+
+struct InFlightTable
+{
+    std::mutex mutex;
+    std::unordered_map<std::uint64_t, std::shared_ptr<InFlight>> active;
+};
+
+InFlightTable& inFlightTable()
+{
+    static InFlightTable table;
+    return table;
+}
+
+class SingleFlightGuard
+{
+public:
+    SingleFlightGuard(std::uint64_t key, std::shared_ptr<InFlight> entry) noexcept
+        : key_(key), entry_(std::move(entry))
+    {
+    }
+    SingleFlightGuard(const SingleFlightGuard&) = delete;
+    SingleFlightGuard& operator=(const SingleFlightGuard&) = delete;
+    ~SingleFlightGuard() noexcept
+    {
+        auto& table = inFlightTable();
+        {
+            std::lock_guard lock(table.mutex);
+            table.active.erase(key_);
+            entry_->done = true;
+        }
+        entry_->cv.notify_all();
+    }
+
+private:
+    std::uint64_t key_;
+    std::shared_ptr<InFlight> entry_;
+};
+
+std::shared_ptr<InFlight> acquireSingleFlight(std::uint64_t key)
+{
+    auto& table = inFlightTable();
+    std::unique_lock lock(table.mutex);
+    if (const auto it = table.active.find(key); it != table.active.end())
+    {
+        auto existing = it->second;
+        existing->cv.wait(lock, [&] { return existing->done; });
+        return {};
+    }
+    auto entry = std::make_shared<InFlight>();
+    table.active.emplace(key, entry);
+    return entry;
+}
 struct Hash
 {
     std::uint64_t value = 14695981039346656037ULL;
@@ -163,6 +223,49 @@ Bytes ReadSharedRig(const Address& address, AssetKind kind)
         throw std::runtime_error("unreadable shared Player skeleton");
     return std::move(*raw);
 }
+std::optional<Bytes> tryReadCachedRecord(const fs::path& root, const fs::path& shard, const fs::path& record,
+    std::uint64_t keyValue, std::uint64_t sourceHash, std::uint64_t limit, CacheInfo* info)
+{
+    if (!cacheDirs(root, shard, false))
+        return {};
+    auto cached = readRecord(record, keyValue, sourceHash, limit);
+    if (!cached)
+        return {};
+    ++hits;
+    if (info) info->hit = true;
+    return cached;
+}
+
+Bytes buildAndStoreRecord(AssetKind kind, const Address& addr, const fs::path& shard, const fs::path& record,
+    std::span<const std::uint8_t> original, std::span<const std::uint8_t> external, const Options& options,
+    std::uint64_t keyValue, std::uint64_t sourceHash, std::uint64_t limit, CacheInfo* info)
+{
+    Bytes transformed;
+    std::string issue;
+    const auto relative = utf8(addr.relative);
+    const bool ok = kind == AssetKind::Bmd
+        ? RemasterBmd(original, relative, external, transformed, issue)
+        : RemasterTexture(original, relative, options.textureScale, options.maxTextureDimension, transformed, issue);
+    if (!ok || transformed.empty() || transformed.size() > limit)
+        throw std::runtime_error(issue.empty() ? "remaster returned invalid size" : issue);
+    ++builds;
+    Header header{};
+    std::copy(Magic.begin(), Magic.end(), header.begin());
+    put(header, 8, keyValue);
+    put(header, 16, transformed.size());
+    put(header, 24, sourceHash);
+    put(header, 32, checksum(transformed));
+    if (cacheDirs(addr.root, shard, true) && atomicFile(record, header, transformed))
+    {
+        ++writes;
+        if (info) info->stored = true;
+    }
+    else if (info)
+    {
+        info->error = "HDCache unavailable; using validated HD bytes in memory";
+    }
+    return transformed;
+}
 } // namespace
 
 bool IsTargetPath(const fs::path& source, AssetKind kind)
@@ -197,41 +300,29 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
         const auto id = hex(key.value);
         const auto shard = addr->root / "HDCache" / "v1" / id.substr(0, 2);
         const auto record = shard / (id + ".hdc");
-        // Cache records are atomically published. Readers do not have to wait
-        // on a converter's lock or create a duplicate face/texture on a miss.
-        std::unique_lock guard(locks[key.value % locks.size()], std::defer_lock);
-        if (options.buildOnMiss) guard.lock();
-        if (cacheDirs(addr->root, shard, false))
+
+        // Cache records are atomically published via rename; check lock-free first.
+        if (auto cached = tryReadCachedRecord(addr->root, shard, record, key.value, sourceHash, limit, info))
+            return cached;
+        if (!options.buildOnMiss)
+            return {};
+
+        // Coordinate duplicate misses per exact key without blocking unrelated keys.
+        for (;;)
         {
-            if (auto cached = readRecord(record, key.value, sourceHash, limit))
+            auto entry = acquireSingleFlight(key.value);
+            if (!entry)
             {
-                ++hits;
-                if (info) info->hit = true;
-                return cached;
+                if (auto cached = tryReadCachedRecord(addr->root, shard, record, key.value, sourceHash, limit, info))
+                    return cached;
+                continue;
             }
+            SingleFlightGuard guard(key.value, std::move(entry));
+            if (auto cached = tryReadCachedRecord(addr->root, shard, record, key.value, sourceHash, limit, info))
+                return cached;
+            return buildAndStoreRecord(kind, *addr, shard, record, original, external,
+                                       options, key.value, sourceHash, limit, info);
         }
-        if (!options.buildOnMiss) return {};
-        Bytes transformed;
-        std::string issue;
-        const auto relative = utf8(addr->relative);
-        const bool ok = kind == AssetKind::Bmd
-            ? RemasterBmd(original, relative, external, transformed, issue)
-            : RemasterTexture(original, relative, options.textureScale, options.maxTextureDimension,
-                  transformed, issue);
-        if (!ok || transformed.empty() || transformed.size() > limit)
-            throw std::runtime_error(issue.empty() ? "remaster returned invalid size" : issue);
-        ++builds;
-        Header header{};
-        std::copy(Magic.begin(), Magic.end(), header.begin());
-        put(header, 8, key.value); put(header, 16, transformed.size()); put(header, 24, sourceHash);
-        put(header, 32, checksum(transformed));
-        if (cacheDirs(addr->root, shard, true) && atomicFile(record, header, transformed))
-        {
-            ++writes;
-            if (info) info->stored = true;
-        }
-        else if (info) info->error = "HDCache unavailable; using validated HD bytes in memory";
-        return transformed;
     }
     catch (const std::exception& e)
     {
