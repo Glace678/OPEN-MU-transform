@@ -158,7 +158,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         if (ReferenceEquals(previous, next))
         {
-            return new(null, null, null, next is not null, notifyPosition);
+            if (!remove && obj is IBucketMapObserver sameBucketViewer)
+            {
+                this.RefreshSameBucketSubscriptions(sameBucketViewer, target, ref batch);
+            }
+
+            return new(batch, null, null, next is not null, notifyPosition);
         }
 
         bool resetPrior = this.RecordBucket(obj, previous, next);
@@ -182,6 +187,19 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
 
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
+    }
+
+    private void RefreshSameBucketSubscriptions(IBucketMapObserver viewer, Point target, ref AoiDelivery? batch)
+    {
+        var prior = this._watched.GetValueOrDefault(viewer);
+        int range = viewer.InfoRange;
+        if (prior is not null && this._map.MatchesBucketsInRange(target, range, prior))
+        {
+            return;
+        }
+
+        var subscriptions = this._map.GetBucketsInRange(target, range).ToArray();
+        this.UpdateSubscriptions(viewer, subscriptions, initial: false, resetPrior: false, ref batch);
     }
 
     private bool RecordBucket(ILocateable obj, Bucket<ILocateable>? previous, Bucket<ILocateable>? next)

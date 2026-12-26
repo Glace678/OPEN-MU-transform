@@ -1,4 +1,4 @@
-﻿// <copyright file="BucketMap{T}.cs" company="MUnique">
+// <copyright file="BucketMap{T}.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -104,10 +104,7 @@ internal class BucketMap<T>
     /// <returns>The buckets in the specified range of the specified coordinate.</returns>
     public IEnumerable<Bucket<T>> GetBucketsInRange(Point point, int range)
     {
-        int maxX = Math.Min(point.X + range, (this.SideLength - 1) * this.BucketSideLength) / this.BucketSideLength;
-        int maxY = Math.Min(point.Y + range, (this.SideLength - 1) * this.BucketSideLength) / this.BucketSideLength;
-        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
-        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
+        var (minX, maxX, minY, maxY) = this.GetBucketBounds(point, range);
         for (int i = minX; maxX >= i; ++i)
         {
             for (int j = minY; maxY >= j; ++j)
@@ -115,6 +112,32 @@ internal class BucketMap<T>
                 yield return this._list[i + (j * this.SideLength)];
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether an existing subscription snapshot already matches the buckets in range.
+    /// </summary>
+    /// <param name="point">The coordinates.</param>
+    /// <param name="range">The range.</param>
+    /// <param name="current">The existing bucket snapshot produced by <see cref="GetBucketsInRange"/>.</param>
+    /// <returns><c>true</c> if the bucket range is unchanged; otherwise <c>false</c>.</returns>
+    internal bool MatchesBucketsInRange(Point point, int range, Bucket<T>[] current)
+    {
+        var (minX, maxX, minY, maxY) = this.GetBucketBounds(point, range);
+        if (maxX < minX || maxY < minY)
+        {
+            return current.Length == 0;
+        }
+
+        int expectedCount = (maxX - minX + 1) * (maxY - minY + 1);
+        if (current.Length != expectedCount)
+        {
+            return false;
+        }
+
+        var first = this._list[minX + (minY * this.SideLength)];
+        var last = this._list[maxX + (maxY * this.SideLength)];
+        return ReferenceEquals(current[0], first) && ReferenceEquals(current[^1], last);
     }
 
     internal TTarget? FindNearest<TTarget>(Point p, int range, Predicate<TTarget> eligible)
@@ -148,6 +171,16 @@ internal class BucketMap<T>
         }
 
         return best;
+    }
+
+    private (int MinX, int MaxX, int MinY, int MaxY) GetBucketBounds(Point point, int range)
+    {
+        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
+        int maxX = Math.Min(point.X + range, maxCoordinate) / this.BucketSideLength;
+        int maxY = Math.Min(point.Y + range, maxCoordinate) / this.BucketSideLength;
+        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
+        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
+        return (minX, maxX, minY, maxY);
     }
 
     private int GetListIndex(Point point) => (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
