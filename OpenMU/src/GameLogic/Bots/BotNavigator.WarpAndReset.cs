@@ -12,6 +12,7 @@ namespace MUnique.OpenMU.GameLogic.Bots;
 
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -23,6 +24,30 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
+    private static readonly ConditionalWeakTable<GameConfiguration, WarpCandidateTable> WarpCandidateCache = new();
+
+    /// <summary>Gets or sets the UTC timestamp of the last cross-map warp (exposed for unit tests).</summary>
+    internal DateTime LastWarpUtc
+    {
+        get => this._lastWarpUtc;
+        set => this._lastWarpUtc = value;
+    }
+
+    /// <summary>Gets or sets the next UTC timestamp eligible for a warp scan (exposed for unit tests).</summary>
+    internal DateTime NextWarpScanUtc
+    {
+        get => this._nextWarpScanUtc;
+        set => this._nextWarpScanUtc = value;
+    }
+
+    /// <summary>Gets or builds the cached warp candidate table for the given game configuration.</summary>
+    /// <param name="configuration">The game configuration.</param>
+    /// <returns>The cached warp candidate table.</returns>
+    internal static WarpCandidateTable GetWarpCandidateTable(GameConfiguration configuration)
+    {
+        return WarpCandidateCache.GetValue(configuration, WarpCandidateTable.Create);
+    }
+
     /// <summary>
     /// Whether a bot may safely be sent to the map: the safezone spawn gate it would be recovered to
     /// has at least one walkable tile. A warp which lands a bot on a blocked tile is recovered by
@@ -183,6 +208,7 @@ internal sealed partial class BotNavigator
         // optimistically - if the queued reset refuses, the bot merely re-picks its hunting ground.
         this.ResetNavigationState(null);
         this._lastWarpUtc = DateTime.MinValue;
+        this.ResetWarpScanBackoff();
         return true;
     }
 
@@ -193,32 +219,51 @@ internal sealed partial class BotNavigator
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True, if a warp was performed.</returns>
-    private async ValueTask<bool> TryWarpToBetterMapAsync(CancellationToken cancellationToken)
+    internal ValueTask<bool> TryWarpToBetterMapAsync(CancellationToken cancellationToken = default)
+        => this.TryWarpToBetterMapAsync(DateTime.UtcNow, cancellationToken);
+
+    /// <summary>
+    /// Evaluates whether the bot should warp to a better, easier, or home map at <paramref name="utcNow"/>.
+    /// </summary>
+    /// <param name="utcNow">The current UTC timestamp.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True, if a warp was performed.</returns>
+    internal async ValueTask<bool> TryWarpToBetterMapAsync(
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
     {
-        var botLevel = this.GetBotLevel();
+        if (utcNow - this._lastWarpUtc < WarpCooldown)
+        {
+            return false;
+        }
+
+        var currentMap = this._player.CurrentMap?.Definition;
         var plainLevel = (int)(this._player.Attributes?[Stats.Level] ?? 1);
+        var mapIsBarren = utcNow - this._player.LastAttackUtc > BarrenMapDuration;
+        var defensePvm = this._player.Attributes?[Stats.DefensePvm] ?? 0f;
+        var maxHealth = this._player.Attributes?[Stats.MaximumHealth] ?? 0f;
+
+        if (this.ShouldSkipWarpScan(utcNow, currentMap, plainLevel, mapIsBarren, defensePvm, maxHealth))
+        {
+            return false;
+        }
+
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
 
         // Two situations force the bot OFF its current map, bypassing the usual minimum warp level:
         // a map without a single safe monster is hostile territory (aggressive monsters kill the bot
         // while it cannot fight back), and a map the bot could not legally warp to with its plain
         // level is off-limits regardless of its strength - a real character of that level cannot be
         // there, so neither may the bot (e.g. a veteran stranded on a high map after its reset).
-        var currentMap = this._player.CurrentMap?.Definition;
-        var mapIsHostile = currentMap is not null && this.BestSafeLevel(currentMap) == 0;
+        var mapIsHostile = currentMap is not null && this.BestSafeLevel(table, currentMap) == 0;
         var mapIsIllegal = currentMap is not null
-                           && !this.TryGetLegalWarp(currentMap, out _)
+                           && !this.TryGetLegalWarp(table, currentMap, out _)
                            && currentMap.Number != this._player.SelectedCharacter?.CharacterClass?.HomeMap?.Number;
         var mustEscape = mapIsHostile || mapIsIllegal;
 
-        // A map can pass every check above and still pay the bot nothing: the safe monsters are a rare
-        // kind among ones it must refuse, or stronger bots empty the grounds before it arrives. The bot
-        // notices the way a player would - it has not landed a hit in minutes - and steps DOWN to easier
-        // ground to earn its way back up, instead of walking between hunting grounds forever.
-        var mapIsBarren = DateTime.UtcNow - this._player.LastAttackUtc > BarrenMapDuration;
-
-        if ((plainLevel < MinWarpLevel && !mustEscape && !mapIsBarren)
-            || DateTime.UtcNow - this._lastWarpUtc < WarpCooldown)
+        if (plainLevel < MinWarpLevel && !mustEscape && !mapIsBarren)
         {
+            this.RecordNoWarpCandidate(utcNow, currentMap, plainLevel, mapIsBarren, defensePvm, maxHealth);
             return false;
         }
 
@@ -231,25 +276,69 @@ internal sealed partial class BotNavigator
         ExitGate targetGate;
         GameMapDefinition? targetMap;
         int targetLevel;
-        if ((mapIsBarren && this.TryPickEasierMap(out var easierWarp, out targetMap, out targetLevel))
-            || this.TryPickBetterMap(mustEscape, out easierWarp, out targetMap, out targetLevel))
+        if ((mapIsBarren && this.TryPickEasierMap(table, out var easierWarp, out targetMap, out targetLevel))
+            || this.TryPickBetterMap(table, mustEscape, out easierWarp, out targetMap, out targetLevel))
         {
             fare = easierWarp;
             targetGate = easierWarp.Gate!;
         }
         else if ((mustEscape || mapIsBarren)
-                 && this.TryGetHomeEscapeGate(out var homeGate, out targetMap, out targetLevel))
+                 && this.TryGetHomeEscapeGate(table, out var homeGate, out targetMap, out targetLevel))
         {
             targetGate = homeGate;
         }
         else
         {
+            this.RecordNoWarpCandidate(utcNow, currentMap, plainLevel, mapIsBarren, defensePvm, maxHealth);
             return false;
         }
 
+        var botLevel = this.GetBotLevel();
         await this.TravelToChosenMapAsync(fare, targetGate, targetMap!, targetLevel, botLevel, cancellationToken)
             .ConfigureAwait(false);
         return true;
+    }
+
+    private bool ShouldSkipWarpScan(
+        DateTime utcNow,
+        GameMapDefinition? currentMap,
+        int plainLevel,
+        bool mapIsBarren,
+        float defensePvm,
+        float maxHealth)
+    {
+        return utcNow < this._nextWarpScanUtc
+               && ReferenceEquals(currentMap, this._lastWarpScanMap)
+               && plainLevel == this._lastWarpScanPlainLevel
+               && (!mapIsBarren || this._lastWarpScanWasBarren)
+               && defensePvm >= this._lastWarpScanDefensePvm
+               && maxHealth >= this._lastWarpScanMaxHealth;
+    }
+
+    private void RecordNoWarpCandidate(
+        DateTime utcNow,
+        GameMapDefinition? currentMap,
+        int plainLevel,
+        bool mapIsBarren,
+        float defensePvm,
+        float maxHealth)
+    {
+        this._nextWarpScanUtc = utcNow + WarpNoCandidateBackoff;
+        this._lastWarpScanMap = currentMap;
+        this._lastWarpScanPlainLevel = plainLevel;
+        this._lastWarpScanWasBarren = mapIsBarren;
+        this._lastWarpScanDefensePvm = defensePvm;
+        this._lastWarpScanMaxHealth = maxHealth;
+    }
+
+    private void ResetWarpScanBackoff()
+    {
+        this._nextWarpScanUtc = DateTime.MinValue;
+        this._lastWarpScanMap = null;
+        this._lastWarpScanPlainLevel = -1;
+        this._lastWarpScanWasBarren = false;
+        this._lastWarpScanDefensePvm = 0f;
+        this._lastWarpScanMaxHealth = 0f;
     }
 
     /// <summary>
@@ -270,20 +359,46 @@ internal sealed partial class BotNavigator
     /// <param name="mapDefinition">The target map.</param>
     /// <param name="warp">The warp info, if a legal entry exists.</param>
     /// <returns>True, if the bot may warp to the map.</returns>
-    private bool TryGetLegalWarp(GameMapDefinition mapDefinition, [MaybeNullWhen(false)] out WarpInfo warp)
+    internal bool TryGetLegalWarp(GameMapDefinition mapDefinition, [MaybeNullWhen(false)] out WarpInfo warp)
+    {
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
+        return this.TryGetLegalWarp(table, mapDefinition, out warp);
+    }
+
+    private bool TryGetLegalWarp(
+        WarpCandidateTable table,
+        GameMapDefinition mapDefinition,
+        [MaybeNullWhen(false)] out WarpInfo warp)
     {
         warp = null;
-        if (this._player.SelectedCharacter is not { } character)
+        if (this._player.SelectedCharacter is not { } character
+            || !table.TryGetWarps(mapDefinition.Number, out var warps))
         {
             return false;
         }
 
         var plainLevel = (int)(this._player.Attributes?[Stats.Level] ?? 1);
-        warp = this._player.GameContext.Configuration.WarpList
-            .Where(w => w.Gate?.Map?.Number == mapDefinition.Number
-                        && character.GetEffectiveMoveLevelRequirement(w.LevelRequirement) <= plainLevel)
-            .FirstOrDefault();
-        return warp is not null;
+        return TryFindLegalWarp(warps, character, plainLevel, out warp);
+    }
+
+    private static bool TryFindLegalWarp(
+        WarpInfo[] warps,
+        Character character,
+        int plainLevel,
+        [MaybeNullWhen(false)] out WarpInfo warp)
+    {
+        for (var i = 0; i < warps.Length; i++)
+        {
+            var candidate = warps[i];
+            if (character.GetEffectiveMoveLevelRequirement(candidate.LevelRequirement) <= plainLevel)
+            {
+                warp = candidate;
+                return true;
+            }
+        }
+
+        warp = null;
+        return false;
     }
 
     /// <summary>
@@ -305,6 +420,13 @@ internal sealed partial class BotNavigator
     private bool TryGetHomeEscapeGate([MaybeNullWhen(false)] out ExitGate gate,
         [MaybeNullWhen(false)] out GameMapDefinition mapDefinition, out int monsterLevel)
     {
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
+        return this.TryGetHomeEscapeGate(table, out gate, out mapDefinition, out monsterLevel);
+    }
+
+    private bool TryGetHomeEscapeGate(WarpCandidateTable table, [MaybeNullWhen(false)] out ExitGate gate,
+        [MaybeNullWhen(false)] out GameMapDefinition mapDefinition, out int monsterLevel)
+    {
         gate = null;
         mapDefinition = null;
         monsterLevel = 0;
@@ -319,7 +441,7 @@ internal sealed partial class BotNavigator
 
         gate = safezoneGate;
         mapDefinition = homeMap;
-        monsterLevel = this.BestSafeLevel(homeMap);
+        monsterLevel = this.BestSafeLevel(table, homeMap);
         return true;
     }
 
@@ -354,12 +476,47 @@ internal sealed partial class BotNavigator
     /// </summary>
     /// <param name="mapDefinition">The map to judge.</param>
     /// <param name="minimumLevel">The lowest monster level worth counting.</param>
-    private int BestSafeLevel(GameMapDefinition mapDefinition, int minimumLevel = 0)
+    internal int BestSafeLevel(GameMapDefinition mapDefinition, int minimumLevel = 0)
+    {
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
+        return this.BestSafeLevel(table, mapDefinition, minimumLevel);
+    }
+
+    private int BestSafeLevel(WarpCandidateTable table, GameMapDefinition mapDefinition, int minimumLevel = 0)
+    {
+        if (table.TryGetMapMonsters(mapDefinition, out var monsters))
+        {
+            return this.BestSafeLevel(monsters, minimumLevel);
+        }
+
+        return this.BestSafeLevelUncached(mapDefinition, minimumLevel);
+    }
+
+    private int BestSafeLevel(MonsterLevelEntry[] monsters, int minimumLevel)
+    {
+        for (var i = 0; i < monsters.Length; i++)
+        {
+            var entry = monsters[i];
+            if (entry.Level < minimumLevel)
+            {
+                break;
+            }
+
+            if (CombatHandler.IsSafeTarget(this._player, entry.Monster))
+            {
+                return entry.Level;
+            }
+        }
+
+        return 0;
+    }
+
+    private int BestSafeLevelUncached(GameMapDefinition mapDefinition, int minimumLevel)
     {
         var best = 0;
         foreach (var area in mapDefinition.MonsterSpawns)
         {
-            if (!this.IsPermanentMonsterSpawn(area))
+            if (!IsPermanentMonsterSpawn(area))
             {
                 continue;
             }
@@ -383,7 +540,7 @@ internal sealed partial class BotNavigator
     /// it can find there. Same class of mistake as walking to a merchant that is only spawned now and
     /// then, see <see cref="BotShoppingHandler.FindMerchantPosition"/>.
     /// </summary>
-    private bool IsPermanentMonsterSpawn(MonsterSpawnArea area)
+    private static bool IsPermanentMonsterSpawn(MonsterSpawnArea area)
     {
         return area is { Quantity: > 0, SpawnTrigger: SpawnTrigger.Automatic,
             MonsterDefinition.ObjectKind: NpcObjectKind.Monster };
@@ -399,38 +556,61 @@ internal sealed partial class BotNavigator
     /// <param name="warp">The warp info of the chosen map.</param>
     /// <param name="mapDefinition">The chosen map.</param>
     /// <param name="monsterLevel">The level of the strongest safe monster there.</param>
-    private bool TryPickEasierMap(out WarpInfo warp, out GameMapDefinition mapDefinition, out int monsterLevel)
+    internal bool TryPickEasierMap(out WarpInfo warp, out GameMapDefinition mapDefinition, out int monsterLevel)
+    {
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
+        return this.TryPickEasierMap(table, out warp, out mapDefinition, out monsterLevel);
+    }
+
+    private bool TryPickEasierMap(
+        WarpCandidateTable table,
+        out WarpInfo warp,
+        out GameMapDefinition mapDefinition,
+        out int monsterLevel)
     {
         warp = default!;
         mapDefinition = default!;
         monsterLevel = 0;
 
+        if (this._player.SelectedCharacter is not { } character)
+        {
+            return false;
+        }
+
+        var plainLevel = (int)(this._player.Attributes?[Stats.Level] ?? 1);
         var current = this._player.CurrentMap?.Definition;
 
         // With nothing safe here at all, every huntable map is a step down - the comparison must not
         // rule them all out.
-        var currentLevel = current is null ? int.MaxValue : this.BestSafeLevel(current);
+        var currentLevel = current is null ? int.MaxValue : this.BestSafeLevel(table, current);
         if (currentLevel <= 0)
         {
             currentLevel = int.MaxValue;
         }
 
-        foreach (var candidate in this._player.GameContext.Configuration.Maps)
+        var warpableMaps = table.WarpableMaps;
+        for (var i = 0; i < warpableMaps.Length; i++)
         {
-            if (ReferenceEquals(candidate, current))
+            var entry = warpableMaps[i];
+            var candidate = entry.Map;
+            if (ReferenceEquals(candidate, current) || entry.MaxMonsterLevel <= monsterLevel)
             {
                 continue;
             }
 
-            var best = this.BestSafeLevel(candidate);
+            if (!TryFindLegalWarp(entry.Warps, character, plainLevel, out var candidateWarp)
+                || !this.CanAffordWarp(candidateWarp))
+            {
+                continue;
+            }
+
+            var best = this.BestSafeLevel(entry.Monsters, 0);
             if (best <= 0 || best >= currentLevel || best <= monsterLevel)
             {
                 continue;
             }
 
             if (!candidate.TryGetRequirementError(this._player, out _)
-                && this.TryGetLegalWarp(candidate, out var candidateWarp)
-                && this.CanAffordWarp(candidateWarp)
                 && HasWalkableSpawnGate(candidate))
             {
                 warp = candidateWarp;
@@ -448,7 +628,18 @@ internal sealed partial class BotNavigator
     /// In escape mode (fleeing a hostile or illegal map) any legal map with something safe to hunt counts,
     /// no matter how it compares to the current one.
     /// </summary>
-    private bool TryPickBetterMap(bool escape, out WarpInfo warp, out GameMapDefinition mapDefinition,
+    internal bool TryPickBetterMap(bool escape, out WarpInfo warp, out GameMapDefinition mapDefinition,
+        out int monsterLevel)
+    {
+        var table = GetWarpCandidateTable(this._player.GameContext.Configuration);
+        return this.TryPickBetterMap(table, escape, out warp, out mapDefinition, out monsterLevel);
+    }
+
+    private bool TryPickBetterMap(
+        WarpCandidateTable table,
+        bool escape,
+        out WarpInfo warp,
+        out GameMapDefinition mapDefinition,
         out int monsterLevel)
     {
         // A mastered bot earns nothing below the master-experience floor, so it first looks for a map
@@ -456,49 +647,70 @@ internal sealed partial class BotNavigator
         // can safely fight does it fall back to hunting by safety alone: standing on a map it cannot
         // survive would not earn it master experience either, and its gear still improves meanwhile.
         var floor = this.MasterExperienceFloor();
-        return (floor > 0 && this.TryPickBetterMapCore(escape, floor, out warp, out mapDefinition, out monsterLevel))
-               || this.TryPickBetterMapCore(escape, 0, out warp, out mapDefinition, out monsterLevel);
+        return (floor > 0 && this.TryPickBetterMapCore(table, escape, floor, out warp, out mapDefinition,
+                   out monsterLevel))
+               || this.TryPickBetterMapCore(table, escape, 0, out warp, out mapDefinition, out monsterLevel);
     }
 
     /// <summary>
     /// Picks the best map (see <see cref="TryPickBetterMap"/>), counting only monsters of at least
     /// <paramref name="minimumMonsterLevel"/>.
     /// </summary>
-    private bool TryPickBetterMapCore(bool escape, int minimumMonsterLevel, out WarpInfo warp,
-        out GameMapDefinition mapDefinition, out int monsterLevel)
+    private bool TryPickBetterMapCore(
+        WarpCandidateTable table,
+        bool escape,
+        int minimumMonsterLevel,
+        out WarpInfo warp,
+        out GameMapDefinition mapDefinition,
+        out int monsterLevel)
     {
         warp = default!;
         mapDefinition = default!;
         monsterLevel = 0;
 
+        if (this._player.SelectedCharacter is not { } character)
+        {
+            return false;
+        }
+
+        var plainLevel = (int)(this._player.Attributes?[Stats.Level] ?? 1);
         var current = this._player.CurrentMap?.Definition;
         var threshold = 1;
         if (!escape)
         {
-            var currentSafeLevel = current is null ? 0 : this.BestSafeLevel(current, minimumMonsterLevel);
+            var currentSafeLevel = current is null ? 0 : this.BestSafeLevel(table, current, minimumMonsterLevel);
             threshold = currentSafeLevel + WarpImprovementMargin;
         }
 
-        var candidates = new List<(WarpInfo Warp, GameMapDefinition Map, int Level)>();
-        foreach (var candidate in this._player.GameContext.Configuration.Maps)
+        var minRequiredLevel = Math.Max(threshold, minimumMonsterLevel);
+        var candidates = this._warpCandidates;
+        candidates.Clear();
+
+        var warpableMaps = table.WarpableMaps;
+        for (var i = 0; i < warpableMaps.Length; i++)
         {
-            if (ReferenceEquals(candidate, current))
+            var entry = warpableMaps[i];
+            var candidate = entry.Map;
+            if (ReferenceEquals(candidate, current) || entry.MaxMonsterLevel < minRequiredLevel)
             {
                 continue;
             }
 
-            var best = this.BestSafeLevel(candidate, minimumMonsterLevel);
-            if (best < threshold || candidate.TryGetRequirementError(this._player, out _))
+            if (!TryFindLegalWarp(entry.Warps, character, plainLevel, out var candidateWarp)
+                || !this.CanAffordWarp(candidateWarp))
             {
                 continue;
             }
 
-            if (this.TryGetLegalWarp(candidate, out var candidateWarp)
-                && this.CanAffordWarp(candidateWarp)
-                && HasWalkableSpawnGate(candidate))
+            var best = this.BestSafeLevel(entry.Monsters, minimumMonsterLevel);
+            if (best < threshold
+                || candidate.TryGetRequirementError(this._player, out _)
+                || !HasWalkableSpawnGate(candidate))
             {
-                candidates.Add((candidateWarp, candidate, best));
+                continue;
             }
+
+            candidates.Add((candidateWarp, candidate, best));
         }
 
         if (candidates.Count == 0)
@@ -511,12 +723,30 @@ internal sealed partial class BotNavigator
         // of bots on Vulcanus while Tarkan, Karutan and Kanturu, which their level opens, see nobody. The
         // strongest map still wins most of the picks (see BestCandidateShare); the runners-up share the
         // rest, so the population spreads over the maps a player of that band would choose between.
-        var ranked = candidates.OrderByDescending(c => c.Level).ToList();
-        var picked = ranked[PickByRank(ranked.Count)];
+        SortCandidatesDescendingStable(candidates);
+        var picked = candidates[PickByRank(candidates.Count)];
+        candidates.Clear();
         warp = picked.Warp;
         mapDefinition = picked.Map;
         monsterLevel = picked.Level;
         return true;
+    }
+
+    private static void SortCandidatesDescendingStable(
+        List<(WarpInfo Warp, GameMapDefinition Map, int Level)> candidates)
+    {
+        for (var i = 1; i < candidates.Count; i++)
+        {
+            var item = candidates[i];
+            var j = i - 1;
+            while (j >= 0 && candidates[j].Level < item.Level)
+            {
+                candidates[j + 1] = candidates[j];
+                j--;
+            }
+
+            candidates[j + 1] = item;
+        }
     }
 
     private async ValueTask TravelToChosenMapAsync(
@@ -531,6 +761,7 @@ internal sealed partial class BotNavigator
         // before it is judged, and without this every following tick would warp again.
         this._player.LastAttackUtc = DateTime.UtcNow;
         this._lastWarpUtc = DateTime.UtcNow;
+        this.ResetWarpScanBackoff();
         this.ResetNavigationState(null);
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
@@ -557,5 +788,147 @@ internal sealed partial class BotNavigator
         await this.TryPersistCurrentMapAsync(
             this._player.CurrentMap?.Definition ?? targetMap,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A deduplicated permanent monster paired with its precomputed level.</summary>
+    /// <param name="Monster">The monster definition.</param>
+    /// <param name="Level">The precomputed monster level.</param>
+    internal readonly record struct MonsterLevelEntry(MonsterDefinition Monster, int Level);
+
+    /// <summary>A warpable hunting map with its precomputed monster and warp tables.</summary>
+    /// <param name="Map">The map definition.</param>
+    /// <param name="Monsters">Deduplicated permanent monsters sorted by level descending.</param>
+    /// <param name="Warps">Warp list entries targeting this map in configuration order.</param>
+    /// <param name="MaxMonsterLevel">The highest permanent monster level on this map.</param>
+    internal readonly record struct WarpableMapEntry(
+        GameMapDefinition Map,
+        MonsterLevelEntry[] Monsters,
+        WarpInfo[] Warps,
+        int MaxMonsterLevel);
+
+    /// <summary>
+    /// Per-<see cref="GameConfiguration"/> index of deduplicated permanent monsters per map (sorted by
+    /// level descending), warp entries by target map number, and pre-filtered warpable hunting maps.
+    /// </summary>
+    internal sealed class WarpCandidateTable
+    {
+        private readonly Dictionary<GameMapDefinition, MonsterLevelEntry[]> _monstersByMap;
+        private readonly Dictionary<short, WarpInfo[]> _warpsByMapNumber;
+
+        private WarpCandidateTable(
+            Dictionary<GameMapDefinition, MonsterLevelEntry[]> monstersByMap,
+            Dictionary<short, WarpInfo[]> warpsByMapNumber,
+            WarpableMapEntry[] warpableMaps)
+        {
+            this._monstersByMap = monstersByMap;
+            this._warpsByMapNumber = warpsByMapNumber;
+            this.WarpableMaps = warpableMaps;
+        }
+
+        /// <summary>Gets the pre-filtered warpable maps with at least one permanent monster spawn.</summary>
+        public WarpableMapEntry[] WarpableMaps { get; }
+
+        /// <summary>Builds a <see cref="WarpCandidateTable"/> from the given configuration.</summary>
+        /// <param name="configuration">The game configuration.</param>
+        /// <returns>The constructed table.</returns>
+        public static WarpCandidateTable Create(GameConfiguration configuration)
+        {
+            var warpsByMapNumber = BuildWarpsByMapNumber(configuration.WarpList);
+            var monstersByMap = new Dictionary<GameMapDefinition, MonsterLevelEntry[]>(
+                configuration.Maps.Count,
+                ReferenceEqualityComparer.Instance);
+            var warpableMaps = new List<WarpableMapEntry>();
+
+            foreach (var map in configuration.Maps)
+            {
+                var monsters = BuildMapMonsters(map);
+                monstersByMap[map] = monsters;
+
+                if (monsters.Length > 0 && warpsByMapNumber.TryGetValue(map.Number, out var warps))
+                {
+                    warpableMaps.Add(new WarpableMapEntry(map, monsters, warps, monsters[0].Level));
+                }
+            }
+
+            return new WarpCandidateTable(monstersByMap, warpsByMapNumber, warpableMaps.ToArray());
+        }
+
+        /// <summary>Tries to get the cached permanent monsters for a map.</summary>
+        /// <param name="mapDefinition">The map definition.</param>
+        /// <param name="monsters">The sorted monster entries, if found.</param>
+        /// <returns>True if the map is indexed in this table.</returns>
+        public bool TryGetMapMonsters(
+            GameMapDefinition mapDefinition,
+            [MaybeNullWhen(false)] out MonsterLevelEntry[] monsters)
+            => this._monstersByMap.TryGetValue(mapDefinition, out monsters);
+
+        /// <summary>Tries to get the cached warp entries for a target map number.</summary>
+        /// <param name="mapNumber">The target map number.</param>
+        /// <param name="warps">The warp entries, if found.</param>
+        /// <returns>True if the map number has warp entries.</returns>
+        public bool TryGetWarps(short mapNumber, [MaybeNullWhen(false)] out WarpInfo[] warps)
+            => this._warpsByMapNumber.TryGetValue(mapNumber, out warps);
+
+        private static Dictionary<short, WarpInfo[]> BuildWarpsByMapNumber(ICollection<WarpInfo> warpList)
+        {
+            var grouped = new Dictionary<short, List<WarpInfo>>();
+            foreach (var warp in warpList)
+            {
+                if (warp.Gate?.Map is not { } targetMap)
+                {
+                    continue;
+                }
+
+                if (!grouped.TryGetValue(targetMap.Number, out var list))
+                {
+                    list = new List<WarpInfo>();
+                    grouped[targetMap.Number] = list;
+                }
+
+                list.Add(warp);
+            }
+
+            var result = new Dictionary<short, WarpInfo[]>(grouped.Count);
+            foreach (var (mapNumber, list) in grouped)
+            {
+                result[mapNumber] = list.ToArray();
+            }
+
+            return result;
+        }
+
+        private static MonsterLevelEntry[] BuildMapMonsters(GameMapDefinition map)
+        {
+            var seen = new HashSet<MonsterDefinition>(ReferenceEqualityComparer.Instance);
+            var entries = new List<MonsterLevelEntry>();
+
+            foreach (var area in map.MonsterSpawns)
+            {
+                if (!IsPermanentMonsterSpawn(area))
+                {
+                    continue;
+                }
+
+                var monster = area.MonsterDefinition!;
+                if (!seen.Add(monster))
+                {
+                    continue;
+                }
+
+                var level = GetMonsterLevel(monster);
+                if (level > 0)
+                {
+                    entries.Add(new MonsterLevelEntry(monster, level));
+                }
+            }
+
+            if (entries.Count == 0)
+            {
+                return Array.Empty<MonsterLevelEntry>();
+            }
+
+            entries.Sort(static (left, right) => right.Level.CompareTo(left.Level));
+            return entries.ToArray();
+        }
     }
 }

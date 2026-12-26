@@ -86,6 +86,7 @@ internal sealed partial class BotNavigator
             {
                 this.ResetNavigationState(null);
                 this._lastWarpUtc = DateTime.UtcNow;
+                this.ResetWarpScanBackoff();
                 this._nextShoppingCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
                 this._player.Logger.LogDebug(
                     "Bot '{Name}' warps home to {Map} for a shopping trip - no merchant on its map.", this._player.Name,
@@ -228,6 +229,7 @@ internal sealed partial class BotNavigator
             {
                 this.ResetNavigationState(null);
                 this._lastWarpUtc = DateTime.UtcNow;
+                this.ResetWarpScanBackoff();
                 this._nextBuffCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
                 this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.",
                     this._player.Name, homeMap.Name);

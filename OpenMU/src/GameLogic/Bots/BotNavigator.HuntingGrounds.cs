@@ -11,6 +11,7 @@ namespace MUnique.OpenMU.GameLogic.Bots;
 
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -23,6 +24,8 @@ using MUnique.OpenMU.Persistence;
 /// <summary>Chooses suitable hunting grounds at the bot’s combat rank.</summary>
 internal sealed partial class BotNavigator
 {
+    private static readonly ConditionalWeakTable<MonsterDefinition, StrongBox<int>> MonsterLevelCache = new();
+
     /// <summary>
     /// Rates a spawn area as a hunting ground for a bot standing at the given point.
     /// </summary>
@@ -55,6 +58,29 @@ internal sealed partial class BotNavigator
                && !monster.IsAtSafezone()
                && monster.Definition.ObjectKind == NpcObjectKind.Monster
                && CombatHandler.IsSafeTarget(player, monster.Definition);
+    }
+
+    /// <summary>
+    /// Gets the cached <see cref="Stats.Level"/> value of a monster definition.
+    /// </summary>
+    /// <param name="definition">The monster definition.</param>
+    /// <returns>The monster's level, or 0 if not defined.</returns>
+    internal static int GetMonsterLevel(MonsterDefinition definition)
+    {
+        return MonsterLevelCache.GetValue(
+            definition,
+            static d =>
+            {
+                foreach (var attribute in d.Attributes)
+                {
+                    if (attribute.AttributeDefinition == Stats.Level)
+                    {
+                        return new StrongBox<int>((int)attribute.Value);
+                    }
+                }
+
+                return new StrongBox<int>(0);
+            }).Value;
     }
 
     /// <summary>
@@ -107,9 +133,6 @@ internal sealed partial class BotNavigator
         ground = chosen.Position;
         return true;
     }
-
-    private static int GetMonsterLevel(MonsterDefinition definition)
-        => (int)(definition.Attributes.FirstOrDefault(a => a.AttributeDefinition == Stats.Level)?.Value ?? 0f);
 
     private static int GroundDistance(MonsterSpawnArea area, Point from)
     {
@@ -181,7 +204,7 @@ internal sealed partial class BotNavigator
         groundLevel = 0;
 
         var candidates = map.Definition.MonsterSpawns
-            .Where(this.IsPermanentMonsterSpawn)
+            .Where(IsPermanentMonsterSpawn)
             .Select(a => (Area: a, Level: GetMonsterLevel(a.MonsterDefinition!)))
             .Where(x => x.Level > 0)
             .ToList();

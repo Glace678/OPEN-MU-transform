@@ -257,6 +257,7 @@ internal sealed partial class BotNavigator
                     ?? warpListGate) is { } leaderGate)
             {
                 this._lastWarpUtc = DateTime.UtcNow;
+                this.ResetWarpScanBackoff();
                 this.ResetNavigationState(null);
                 this._player.Logger.LogDebug(
                     "Bot {Character} following party leader {Leader} to map {Map}.",

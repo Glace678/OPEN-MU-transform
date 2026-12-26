@@ -23,7 +23,14 @@ public static class Program
     /// <param name="args">The arguments.</param>
     public static void Main(string[] args)
     {
+        if (args.Length > 0)
+        {
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
+            return;
+        }
+
         BenchmarkRunner.Run<DropGeneratorBenchmarks>();
         BenchmarkRunner.Run<PartyBenchmarks>();
+        BenchmarkRunner.Run<BotNavigatorWarpBenchmarks>();
     }
 }
