@@ -272,7 +272,123 @@ def send_failure_while_receive_blocked_does_not_deadlock(bridge):
         assert disconnects == [handle], disconnects
 
 
+def recv_exact(stream, size):
+    received = bytearray()
+    while len(received) < size:
+        chunk = stream.recv(size - len(received))
+        if not chunk:
+            raise ConnectionError(f"peer closed after {len(received)} of {size} bytes")
+        received.extend(chunk)
+    return bytes(received)
+
+
+def _normalize_endpoint(addr):
+    if not isinstance(addr, tuple) or len(addr) < 2 or not isinstance(addr[0], str):
+        return None
+    host = addr[0]
+    if host.startswith("::ffff:"):
+        host = host[7:]
+    return (host, addr[1])
+
+
+def _probe_socket_nodelay(fd, client_addr, server_addr):
+    with socket.fromfd(fd, socket.AF_INET6, socket.SOCK_STREAM) as dup:
+        local = _normalize_endpoint(dup.getsockname())
+        remote = _normalize_endpoint(dup.getpeername())
+        if local == client_addr and remote == server_addr:
+            return dup.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    return None
+
+
+def read_client_tcp_nodelay(stream):
+    client_addr = stream.getpeername()
+    server_addr = stream.getsockname()
+    server_fd = stream.fileno()
+    for item in Path("/proc/self/fd").iterdir():
+        try:
+            fd = int(item.name)
+            if fd == server_fd or not os.readlink(item).startswith("socket:["):
+                continue
+            nodelay = _probe_socket_nodelay(fd, client_addr, server_addr)
+            if nodelay is not None:
+                return nodelay
+        except OSError:
+            continue
+    raise RuntimeError(f"client socket for {client_addr} -> {server_addr} not found")
+
+
+def percentile(sorted_values, ratio):
+    index = min(len(sorted_values) - 1, max(0, int(round((len(sorted_values) - 1) * ratio))))
+    return sorted_values[index]
+
+
+def measure_small_packet_latency(bridge, iterations=30):
+    frame_a = b"\xc1\x06ping"
+    frame_b = b"\xc1\x06pong"
+    reply = b"\xc1\x06echo"
+    first_received = threading.Event()
+    reply_received = threading.Event()
+    server_error = []
+
+    def packet(_handle, count, address):
+        if ct.string_at(address, count) == reply:
+            reply_received.set()
+
+    def serve(stream):
+        try:
+            for _ in range(iterations + 1):
+                recv_exact(stream, len(frame_a))
+                first_received.set()
+                recv_exact(stream, len(frame_b))
+                stream.sendall(reply)
+        except Exception as exc:  # pragma: no cover - surfaced to main thread
+            server_error.append(exc)
+
+    with peer(bridge, packet, lambda *_: None) as (handle, stream):
+        nodelay = read_client_tcp_nodelay(stream)
+        stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        worker = threading.Thread(target=serve, args=(stream,))
+        worker.start()
+        samples_ms = []
+        try:
+            for step in range(iterations + 1):
+                first_received.clear()
+                reply_received.clear()
+                start_ns = time.perf_counter_ns()
+                bridge.send(handle, frame_a, len(frame_a))
+                assert first_received.wait(TIMEOUT), "server did not receive first small frame"
+                bridge.send(handle, frame_b, len(frame_b))
+                assert reply_received.wait(TIMEOUT), "client did not receive echoed frame"
+                elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+                if step > 0:
+                    samples_ms.append(elapsed_ms)
+        finally:
+            worker.join(TIMEOUT)
+        assert not worker.is_alive() and not server_error, server_error
+
+    samples_ms.sort()
+    return (
+        nodelay,
+        percentile(samples_ms, 0.50),
+        percentile(samples_ms, 0.95),
+        percentile(samples_ms, 0.99),
+    )
+
+
+def tcp_nodelay_and_latency(bridge, iterations=30):
+    nodelay, p50_ms, p95_ms, p99_ms = measure_small_packet_latency(bridge, iterations=iterations)
+    assert nodelay != 0, f"expected TCP_NODELAY enabled on client socket, got {nodelay}"
+    return nodelay, p50_ms, p95_ms, p99_ms
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--latency-bench":
+        bridge = Bridge(sys.argv[2])
+        iters = int(sys.argv[3]) if len(sys.argv) >= 4 else 30
+        nodelay, p50_ms, p95_ms, p99_ms = measure_small_packet_latency(bridge, iterations=iters)
+        print(f"BENCH: TCP_NODELAY={nodelay}; p50={p50_ms:.3f}ms; p95={p95_ms:.3f}ms; p99={p99_ms:.3f}ms")
+        sys.exit(0)
+
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
     callback_fence(bridge)
@@ -281,5 +397,7 @@ if __name__ == "__main__":
     send_failure_while_receive_blocked_does_not_deadlock(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
+    nodelay, p50_ms, p95_ms, p99_ms = tcp_nodelay_and_latency(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"full-queue send failure deadlock-free; {size} ordered bytes; deadline {elapsed:.2f}s")
+          f"full-queue send failure deadlock-free; {size} ordered bytes; deadline {elapsed:.2f}s; "
+          f"TCP_NODELAY={nodelay}; rtt p50={p50_ms:.3f}ms p95={p95_ms:.3f}ms p99={p99_ms:.3f}ms")
