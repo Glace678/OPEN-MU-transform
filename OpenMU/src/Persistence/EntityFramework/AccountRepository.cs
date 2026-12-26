@@ -37,6 +37,28 @@ internal class AccountRepository : CachingGenericRepository<Account>
         return this.GetByIdInternalAsync(id, null, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public override async ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        var results = new Dictionary<Guid, object>();
+        foreach (var id in ids.Distinct())
+        {
+            if (id == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } account)
+            {
+                results[id] = account;
+            }
+        }
+
+        return results;
+    }
+
     /// <summary>
     /// Gets the account by character name.
     /// </summary>
