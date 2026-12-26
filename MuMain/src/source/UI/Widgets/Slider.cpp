@@ -38,17 +38,17 @@ void CSlider::Create(SImgInfo* piiThumb, SImgInfo* piiBack, SImgInfo* piiGauge, 
     int nThumbRange;
     if (m_bVertical)
     {
-        nThumbRange = piiBack->nHeight - m_btnThumb.GetHeight();
+        nThumbRange = piiBack->nHeight - piiThumb->nHeight;
 
-        m_Size.cx = m_btnThumb.GetWidth();
+        m_Size.cx = piiThumb->nWidth;
         m_Size.cy = piiBack->nHeight;
     }
     else
     {
-        nThumbRange = piiBack->nWidth - m_btnThumb.GetWidth();
+        nThumbRange = piiBack->nWidth - piiThumb->nWidth;
 
         m_Size.cx = piiBack->nWidth;
-        m_Size.cy = m_btnThumb.GetHeight();
+        m_Size.cy = piiThumb->nHeight;
     }
     m_nThumbRange = nThumbRange < 0 ? 0 : nThumbRange;
 }
@@ -293,10 +293,13 @@ void CSlider::Update(double dDeltaTick)
             //			m_btnThumb.SetAction(BTN_HIGHLIGHT_DOWN, BTN_HIGHLIGHT_DOWN);
 
             // m_nSlidePos���ϱ�.
-            float fPixelPerPos = (float)m_nThumbRange / m_nSlideRange;
-            m_nSlidePos =
-                int((float(m_btnThumb.GetYPos() / CSprite::ResolutionScaleY() - m_ptPos.y) + (fPixelPerPos / 2)) /
-                    fPixelPerPos);
+            if (m_nThumbRange > 0 && m_nSlideRange > 0)
+            {
+                float fPixelPerPos = (float)m_nThumbRange / m_nSlideRange;
+                m_nSlidePos =
+                    int((float(m_btnThumb.GetYPos() / CSprite::ResolutionScaleY() - m_ptPos.y) + (fPixelPerPos / 2)) /
+                        fPixelPerPos);
+            }
         }
         else
         {
@@ -318,11 +321,14 @@ void CSlider::Update(double dDeltaTick)
             m_btnThumb.SetPositionArt((float)nThumbPos, (float)nThumbArtY);
             //			m_btnThumb.SetAction(BTN_HIGHLIGHT_DOWN, BTN_HIGHLIGHT_DOWN);
 
-            float fPixelPerPos = (float)m_nThumbRange / m_nSlideRange;
-            m_nSlidePos =
-                int((float(m_btnThumb.GetXPos() / CSprite::ResolutionScaleX() - m_ptPos.x) + (fPixelPerPos / 2)) /
-                    fPixelPerPos);
-            UpdateGaugeValue();
+            if (m_nThumbRange > 0 && m_nSlideRange > 0)
+            {
+                float fPixelPerPos = (float)m_nThumbRange / m_nSlideRange;
+                m_nSlidePos =
+                    int((float(m_btnThumb.GetXPos() / CSprite::ResolutionScaleX() - m_ptPos.x) + (fPixelPerPos / 2)) /
+                        fPixelPerPos);
+                UpdateGaugeValue();
+            }
         }  // if (m_bVertical) else�� ��.
     }
 }
