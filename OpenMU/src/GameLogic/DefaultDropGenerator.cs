@@ -128,6 +128,11 @@ public partial class DefaultDropGenerator : IDropGenerator
 
             if (group.ItemType == SpecialItemType.Money)
             {
+                if (itemDropItemGroup.MoneyAmount <= 0)
+                {
+                    return (null, null, dropEffect);
+                }
+
                 return (null, (uint)itemDropItemGroup.MoneyAmount, dropEffect);
             }
         }
