@@ -16,7 +16,6 @@ internal sealed class CraftRollback
     private readonly Player _player;
     private readonly ItemState[] _inputs;
     private readonly List<Item> _outputs = new();
-    private readonly HashSet<Item> _deleted = new(ReferenceEqualityComparer.Instance);
     private readonly int _wallet;
     private readonly BackupItemStorage? _backup;
     private int _baseCost;
@@ -28,7 +27,7 @@ internal sealed class CraftRollback
         this._wallet = player.Money;
         this._backup = player.BackupInventory;
         this._inputs = inputs.Distinct<Item>(ReferenceEqualityComparer.Instance)
-            .Select(i => new ItemState(i)).ToArray();
+            .Select(i => new ItemState(i, player.PersistenceContext)).ToArray();
     }
 
     internal sealed class AllocationScope(CraftRollback? previous) : IDisposable
@@ -73,7 +72,10 @@ internal sealed class CraftRollback
     internal void RecordOutputs(IEnumerable<Item> results)
         => this._outputs.AddRange(results.Where(r => !this._inputs.Any(i => ReferenceEquals(r, i.Item))));
 
-    internal void RecordDeletion(Item item) => this._deleted.Add(item);
+    internal void RecordDeletion(Item item)
+    {
+        _ = item;
+    }
 
     internal async ValueTask PlaceOutputsAsync()
     {
@@ -92,14 +94,20 @@ internal sealed class CraftRollback
         var player = this._player;
         foreach (var output in this._outputs.Concat(this._newItems).Distinct<Item>(ReferenceEqualityComparer.Instance))
         {
+            if (output.ItemOptions is { } outputOptions)
+            {
+                // Deleting an output item recursively detaches its aggregate option links in EF Core;
+                // drop them here so the orphan loop below does not delete them a second time.
+                this._newOptions.ExceptWith(outputOptions);
+            }
+
             await player.TemporaryStorage!.RemoveItemAsync(output).ConfigureAwait(false);
             await player.PersistenceContext.DeleteAsync(output).ConfigureAwait(false);
         }
 
         foreach (var before in this._inputs)
         {
-            await before.RestoreAsync(player, this._deleted.Contains(before.Item), this._newOptions)
-                .ConfigureAwait(false);
+            await before.RestoreAsync(player, this._newOptions).ConfigureAwait(false);
         }
 
         foreach (var option in this._newOptions)
@@ -114,8 +122,9 @@ internal sealed class CraftRollback
             .ConfigureAwait(false);
     }
 
-    private sealed class ItemState(Item original)
+    private sealed class ItemState(Item original, IContext context)
     {
+        private readonly Action _restoreTracking = context.CaptureTrackingState(original);
         private readonly byte _slot = original.ItemSlot;
         private readonly byte _level = original.Level;
         private readonly double _durability = original.Durability;
@@ -126,18 +135,14 @@ internal sealed class CraftRollback
         private readonly int? _price = original.StorePrice;
         private readonly ItemDefinition? _definition = original.Definition;
         private readonly ItemOfItemSet[] _sets = original.ItemSetGroups?.ToArray() ?? [];
-        private readonly OptionState[] _options = original.ItemOptions?.Select(o => new OptionState(o)).ToArray() ?? [];
+        private readonly OptionState[] _options = original.ItemOptions?
+            .Select(o => new OptionState(o, context)).ToArray() ?? [];
 
         internal Item Item { get; } = original;
 
-        internal async ValueTask RestoreAsync(Player player, bool wasDeleted, HashSet<ItemOptionLink> created)
+        internal async ValueTask RestoreAsync(Player player, HashSet<ItemOptionLink> created)
         {
             var item = this.Item;
-            if (wasDeleted)
-            {
-                player.PersistenceContext.Attach(item);
-            }
-
             item.Level = this._level;
             item.Durability = this._durability;
             item.HasSkill = this._skill;
@@ -157,6 +162,7 @@ internal sealed class CraftRollback
             }
 
             await this.RestoreOptionsAsync(player.PersistenceContext, created).ConfigureAwait(false);
+            this._restoreTracking();
             if (!player.TemporaryStorage!.Items.Contains(item)
                 && !await player.TemporaryStorage.AddItemAsync(this._slot, item).ConfigureAwait(false))
             {
@@ -182,7 +188,6 @@ internal sealed class CraftRollback
             {
                 if (!links.Contains(saved.Link))
                 {
-                    context.Attach(saved.Link);
                     links.Add(saved.Link);
                 }
 
@@ -191,8 +196,9 @@ internal sealed class CraftRollback
         }
     }
 
-    private sealed class OptionState(ItemOptionLink link)
+    private sealed class OptionState(ItemOptionLink link, IContext context)
     {
+        private readonly Action _restoreTracking = context.CaptureTrackingState(link);
         private readonly int _level = link.Level;
         private readonly int _index = link.Index;
         private readonly IncreasableItemOption? _option = link.ItemOption;
@@ -203,6 +209,7 @@ internal sealed class CraftRollback
             this.Link.Level = this._level;
             this.Link.Index = this._index;
             this.Link.ItemOption = this._option;
+            this._restoreTracking();
         }
     }
 }
