@@ -34,6 +34,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME sprite_texture_${case}
             COMMAND sprite_texture_lifecycle_tests "--test-case=sprite_texture_${case}")
     endforeach()
+
+    add_executable(zzz_texture_bounds_tests ZzzTextureBoundsTests.cpp
+        "${sprite_src}/Render/Textures/ZzzTexture.cpp"
+        "${sprite_src}/Core/Platform/PathResolve.cpp"
+        "${sprite_src}/Core/Platform/WinNls.cpp"
+        "${sprite_src}/Core/Time/Timer.cpp"
+        "${sprite_src}/Core/Utilities/Log/ErrorReport.cpp"
+    )
+    target_include_directories(zzz_texture_bounds_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(zzz_texture_bounds_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+    target_compile_options(zzz_texture_bounds_tests PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(zzz_texture_bounds_tests PRIVATE "LINKER:--gc-sections")
+    target_link_libraries(zzz_texture_bounds_tests PRIVATE mu_test_main MuHDCore)
+    if(TARGET GenWireSizes)
+        add_dependencies(zzz_texture_bounds_tests GenWireSizes)
+    endif()
+    doctest_discover_tests(zzz_texture_bounds_tests)
 endif()
 
 # Standalone transformers deliberately do not load GL or start the game.
