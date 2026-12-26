@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "UI/Widgets/Win.h"
+#include "UI/Widgets/WinEx.h"
 #include "Character/CharacterFooterLayout.h"
 #include "UI/NewUI/HUD/HudHeartbeatCadence.h"
 #include "Core/Input/Input.h"
@@ -262,4 +263,212 @@ TEST_CASE("HUD heartbeat is a single update event, independent of frames and tic
     CHECK_FALSE(beat.Update(1001u, 0, 100));
     CHECK(beat.Update(1001u, 19, 100));
     CHECK_FALSE(beat.Update(2001u, 0, 0));
+}
+
+namespace
+{
+struct InputButtonScope
+{
+    ~InputButtonScope() { CInput::Instance().SetLBtnState(false, false); }
+};
+
+struct DisplayMode
+{
+    int   width;
+    int   height;
+    float dpiScale;
+};
+
+constexpr std::array HighDpiDisplayModes = {
+    DisplayMode{800, 600, 1.0f},   DisplayMode{1280, 720, 1.0f}, DisplayMode{1920, 1080, 1.0f},
+    DisplayMode{2560, 1440, 1.0f}, DisplayMode{3840, 2160, 1.0f}, DisplayMode{3840, 2160, 2.0f},
+};
+
+class InspectableWinEx : public CWinEx
+{
+public:
+    int GetLineCount() const { return m_nBgSideNow; }
+    int SideDeviceHeight() const { return GetSideDeviceHeight(); }
+};
+
+void CreateResizableTestWinEx(InspectableWinEx& win, int sideTexId = 13, int sideTexHeight = 4)
+{
+    SImgInfo imgInfo[WE_BG_MAX] = {
+        {11, 0, 0, 4, 4},
+        {12, 0, 0, 512, 6},
+        {12, 0, 6, 512, 6},
+        {sideTexId, 0, 0, 3, sideTexHeight},
+        {sideTexId, 3, 0, 3, sideTexHeight},
+    };
+    win.Create(imgInfo, 1, 25);
+}
+}  // namespace
+
+TEST_CASE("CWinEx SetSize preserves exact 10-line count across desktop and High-DPI scales")
+{
+    for (const auto& mode : HighDpiDisplayModes)
+    {
+        const float scaleX = (mode.width * mode.dpiScale) / 640.0f;
+        const float scaleY = (mode.height * mode.dpiScale) / 480.0f;
+        CAPTURE(mode.width);
+        CAPTURE(mode.height);
+        CAPTURE(mode.dpiScale);
+        ResolutionScope  resolution(scaleX, scaleY);
+        InspectableWinEx win;
+        CreateResizableTestWinEx(win);
+        win.SetPositionArt(64.0f, 120.0f);
+        win.SetLine(10);
+        const int targetHeightPx = win.GetHeight();
+
+        win.SetLine(1);
+        win.SetSize(targetHeightPx);
+        CHECK(win.GetLineCount() == 10);
+        CHECK(win.GetHeight() == targetHeightPx);
+    }
+}
+
+TEST_CASE("CWinEx drag extends by one line per scaled side step across High-DPI scales")
+{
+    InputButtonScope inputGuard;
+    for (const auto& mode : HighDpiDisplayModes)
+    {
+        const float scaleX = (mode.width * mode.dpiScale) / 640.0f;
+        const float scaleY = (mode.height * mode.dpiScale) / 480.0f;
+        CAPTURE(mode.width);
+        CAPTURE(mode.height);
+        CAPTURE(mode.dpiScale);
+        ResolutionScope  resolution(scaleX, scaleY);
+        InspectableWinEx win;
+        CreateResizableTestWinEx(win);
+        win.SetPositionArt(64.0f, 120.0f);
+        win.SetLine(10);
+        win.Show(true);
+        win.Active(true);
+
+        const int  sideStepPx = win.SideDeviceHeight();
+        const LONG centerX    = win.GetXPos() + win.GetWidth() / 2;
+        const LONG bottomY    = win.GetYPos() + win.GetHeight();
+
+        CInput::Instance().SetCursorDevice(centerX, bottomY - 1);
+        CInput::Instance().SetLBtnState(true, false);
+        win.Update(0.0);
+        CHECK(win.GetState() == WS_EXTEND_DN);
+        CHECK(win.GetLineCount() == 10);
+
+        CInput::Instance().SetCursorDevice(centerX, bottomY - 1 + sideStepPx);
+        CInput::Instance().SetLBtnState(false, false);
+        win.Update(0.0);
+        CHECK(win.GetLineCount() == 11);
+
+        CInput::Instance().SetLBtnState(false, true);
+        win.Update(0.0);
+        CHECK(win.GetState() == WS_NORMAL);
+
+        win.SetLine(10);
+        win.SetPositionArt(64.0f, 120.0f);
+        const LONG topY = win.GetYPos();
+
+        CInput::Instance().SetCursorDevice(centerX, topY + 1);
+        CInput::Instance().SetLBtnState(true, false);
+        win.Update(0.0);
+        CHECK(win.GetState() == WS_EXTEND_UP);
+        CHECK(win.GetLineCount() == 10);
+
+        CInput::Instance().SetCursorDevice(centerX, topY + 1 - sideStepPx);
+        CInput::Instance().SetLBtnState(false, false);
+        win.Update(0.0);
+        CHECK(win.GetLineCount() == 11);
+        CHECK(std::abs((topY - win.GetYPos()) - sideStepPx) <= 1);
+
+        CInput::Instance().SetLBtnState(false, true);
+        win.Update(0.0);
+        CHECK(win.GetState() == WS_NORMAL);
+    }
+}
+
+TEST_CASE("CWin and CWinEx scale move and resize hit strips consistently in art space")
+{
+    for (const auto& mode : HighDpiDisplayModes)
+    {
+        const float scaleX = (mode.width * mode.dpiScale) / 640.0f;
+        const float scaleY = (mode.height * mode.dpiScale) / 480.0f;
+        CAPTURE(mode.width);
+        CAPTURE(mode.height);
+        CAPTURE(mode.dpiScale);
+        ResolutionScope  resolution(scaleX, scaleY);
+        InspectableWinEx win;
+        CreateResizableTestWinEx(win);
+        win.SetPositionArt(64.0f, 120.0f);
+        win.SetLine(10);
+        win.Show(true);
+
+        const LONG centerX = win.GetXPos() + win.GetWidth() / 2;
+        const LONG topY    = win.GetYPos();
+        const LONG bottomY = topY + win.GetHeight();
+
+        const int moveStripPx = static_cast<int>(std::lround(26.0f * scaleY));
+        const int downStripPx = static_cast<int>(std::lround(5.0f * scaleY));
+        const int upStripPx   = static_cast<int>(std::lround(4.0f * scaleY));
+
+        CInput::Instance().SetCursorDevice(centerX, topY + moveStripPx - 1);
+        CHECK(win.CursorInWin(WA_MOVE));
+        CInput::Instance().SetCursorDevice(centerX, topY + moveStripPx);
+        CHECK_FALSE(win.CursorInWin(WA_MOVE));
+        CHECK(moveStripPx / scaleY == doctest::Approx(26.0f).epsilon(0.05));
+
+        CInput::Instance().SetCursorDevice(centerX, bottomY - downStripPx);
+        CHECK(win.CursorInWin(WA_EXTEND_DN));
+        CInput::Instance().SetCursorDevice(centerX, bottomY - downStripPx - 1);
+        CHECK_FALSE(win.CursorInWin(WA_EXTEND_DN));
+        CHECK(downStripPx / scaleY == doctest::Approx(5.0f).epsilon(0.1));
+
+        CInput::Instance().SetCursorDevice(centerX, topY + upStripPx - 1);
+        CHECK(win.CursorInWin(WA_EXTEND_UP));
+        CInput::Instance().SetCursorDevice(centerX, topY + upStripPx);
+        CHECK_FALSE(win.CursorInWin(WA_EXTEND_UP));
+        CHECK(upStripPx / scaleY == doctest::Approx(4.0f).epsilon(0.1));
+    }
+}
+
+TEST_CASE("CWinEx guards zero side texture height and clamps tiny scale strips to 1px")
+{
+    InputButtonScope inputGuard;
+    {
+        ResolutionScope  resolution(2.0f, 2.0f);
+        InspectableWinEx win;
+        CreateResizableTestWinEx(win, -1, 0);
+        win.SetPositionArt(64.0f, 120.0f);
+        win.Show(true);
+        win.Active(true);
+        CHECK(win.SideDeviceHeight() == 0);
+
+        const int linesBefore = win.GetLineCount();
+        win.SetSize(200);
+        CHECK(win.GetLineCount() == linesBefore);
+
+        CInput::Instance().SetCursorDevice(win.GetXPos() + 10, win.GetYPos() + 1);
+        CInput::Instance().SetLBtnState(true, false);
+        win.Update(0.0);
+        CHECK(win.GetLineCount() == linesBefore);
+    }
+
+    {
+        ResolutionScope  resolution(0.05f, 0.05f);
+        InspectableWinEx win;
+        CreateResizableTestWinEx(win, 13, 4);
+        win.SetPositionArt(100.0f, 100.0f);
+        win.SetLine(10);
+        win.Show(true);
+        CHECK(win.SideDeviceHeight() == 1);
+
+        const LONG centerX = win.GetXPos() + win.GetWidth() / 2;
+        const LONG topY    = win.GetYPos();
+        const LONG bottomY = topY + win.GetHeight();
+
+        CInput::Instance().SetCursorDevice(centerX, topY);
+        CHECK(win.CursorInWin(WA_MOVE));
+        CHECK(win.CursorInWin(WA_EXTEND_UP));
+        CInput::Instance().SetCursorDevice(centerX, bottomY - 1);
+        CHECK(win.CursorInWin(WA_EXTEND_DN));
+    }
 }
