@@ -1,4 +1,4 @@
-﻿// <copyright file="CloseStoreAction.cs" company="MUnique">
+// <copyright file="CloseStoreAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,17 +17,28 @@ public class CloseStoreAction
     /// <param name="player">The player.</param>
     public async ValueTask CloseStoreAsync(Player player)
     {
-        if (player.ShopStorage is null)
+        var closed = await player.RunPersistenceExclusiveAsync(async () =>
+        {
+            if (player.ShopStorage is not { } shopStorage)
+            {
+                return false;
+            }
+
+            using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+            {
+                shopStorage.StoreOpen = false;
+            }
+
+            return true;
+        }).ConfigureAwait(false);
+
+        if (!closed)
         {
             return;
         }
 
-        using (await player.ShopStorage.StoreLock.LockAsync())
-        {
-            player.ShopStorage.StoreOpen = false;
-        }
-
-        await player.ForEachWorldObserverAsync<IPlayerShopClosedPlugIn>(plugin => plugin.PlayerShopClosedAsync(player),
+        await player.ForEachWorldObserverAsync<IPlayerShopClosedPlugIn>(
+            plugin => plugin.PlayerShopClosedAsync(player),
             true).ConfigureAwait(false);
     }
 }

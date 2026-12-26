@@ -1,4 +1,4 @@
-﻿// <copyright file="OpenStoreAction.cs" company="MUnique">
+// <copyright file="OpenStoreAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -20,48 +20,16 @@ public class OpenStoreAction
     public async ValueTask OpenStoreAsync(Player player, string storeName)
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
-        var character = player.SelectedCharacter;
-        if (character is null || player.ShopStorage is not { } shopStorage)
+        var (opened, characterName, openedStoreName) = await player.RunPersistenceExclusiveAsync(
+            () => TryOpenStoreLockedAsync(player, storeName)).ConfigureAwait(false);
+        if (!opened)
         {
-            player.Logger.LogWarning("OpenStore request failed: No character or shop storage available.");
             return;
         }
 
-        if (player.PlayerState.CurrentState != PlayerState.EnteredWorld || !player.IsAlive)
-        {
-            player.Logger.LogWarning("OpenStore request failed: Player [{0}] is not alive in EnteredWorld state.", character.Name);
-            return;
-        }
-
-        using (await shopStorage.StoreLock.LockAsync())
-        {
-            if (player.SelectedCharacter != character
-                || player.PlayerState.CurrentState != PlayerState.EnteredWorld
-                || !player.IsAlive)
-            {
-                return;
-            }
-
-            if (!shopStorage.Items.Any() || shopStorage.Items.Any(i => !i.StorePrice.HasValue || i.StorePrice.Value < 0))
-            {
-                player.Logger.LogWarning(
-                    "OpenStore request failed: Store is empty or not all store items have a valid price assigned. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
-                return;
-            }
-
-            if (shopStorage.Items.Any(i => i.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption)))
-            {
-                player.Logger.LogWarning(
-                    "OpenStore request failed: Items with an harmony option can't be traded. Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
-                return;
-            }
-
-            character.StoreName = storeName;
-            shopStorage.StoreOpen = true;
-        }
-
-        player.Logger.LogDebug("OpenStore: Player: [{0}], StoreName: [{1}]", character.Name, character.StoreName);
-        await player.ForEachWorldObserverAsync<IPlayerShopOpenedPlugIn>(p => p.PlayerShopOpenedAsync(player), true).ConfigureAwait(false);
+        player.Logger.LogDebug("OpenStore: Player: [{0}], StoreName: [{1}]", characterName, openedStoreName);
+        await player.ForEachWorldObserverAsync<IPlayerShopOpenedPlugIn>(
+            p => p.PlayerShopOpenedAsync(player), true).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -80,21 +48,101 @@ public class OpenStoreAction
     /// </remarks>
     public async ValueTask RestoreAfterEnterWorldAsync(Player player, bool isStoreOpeningAfterEnterSupported)
     {
-        if (player.SelectedCharacter is not { } character)
+        var storeNameToReopen = await player.RunPersistenceExclusiveAsync(
+            () => PrepareRestoreStoreLockedAsync(player, isStoreOpeningAfterEnterSupported)).ConfigureAwait(false);
+
+        if (storeNameToReopen is not null)
         {
-            return;
+            await this.OpenStoreAsync(player, storeNameToReopen).ConfigureAwait(false);
+        }
+    }
+
+    private static async ValueTask<(bool Opened, string? CharacterName, string? StoreName)> TryOpenStoreLockedAsync(
+        Player player, string storeName)
+    {
+        var character = player.SelectedCharacter;
+        if (character is null || player.ShopStorage is not { } shopStorage)
+        {
+            player.Logger.LogWarning("OpenStore request failed: No character or shop storage available.");
+            return (false, null, null);
         }
 
-        if (character.IsStoreOpened
-            && !string.IsNullOrWhiteSpace(character.StoreName)
-            && isStoreOpeningAfterEnterSupported)
+        if (player.PlayerState.CurrentState != PlayerState.EnteredWorld || !player.IsAlive)
         {
-            character.IsStoreOpened = false;
-            await this.OpenStoreAsync(player, character.StoreName).ConfigureAwait(false);
+            player.Logger.LogWarning(
+                "OpenStore request failed: Player [{0}] is not alive in EnteredWorld state.", character.Name);
+            return (false, null, null);
         }
-        else
+
+        using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+        {
+            if (player.SelectedCharacter != character
+                || player.PlayerState.CurrentState != PlayerState.EnteredWorld
+                || !player.IsAlive)
+            {
+                return (false, null, null);
+            }
+
+            if (!HasValidStoreItems(player, character, shopStorage))
+            {
+                return (false, null, null);
+            }
+
+            character.StoreName = storeName;
+            shopStorage.StoreOpen = true;
+            return (true, character.Name, character.StoreName);
+        }
+    }
+
+    private static bool HasValidStoreItems(Player player, DataModel.Entities.Character character, IShopStorage shopStorage)
+    {
+        var maxPrice = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
+        if (!shopStorage.Items.Any()
+            || shopStorage.Items.Any(i => !i.StorePrice.HasValue || i.StorePrice.Value <= 0 || i.StorePrice.Value > maxPrice))
+        {
+            player.Logger.LogWarning(
+                "OpenStore request failed: Store is empty or not all store items have a valid price assigned. Player: [{0}], StoreName: [{1}]",
+                character.Name, character.StoreName);
+            return false;
+        }
+
+        if (shopStorage.Items.Any(i => i.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption)))
+        {
+            player.Logger.LogWarning(
+                "OpenStore request failed: Items with an harmony option can't be traded. Player: [{0}], StoreName: [{1}]",
+                character.Name, character.StoreName);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static async ValueTask<string?> PrepareRestoreStoreLockedAsync(
+        Player player, bool isStoreOpeningAfterEnterSupported)
+    {
+        if (player.SelectedCharacter is not { } character)
+        {
+            return null;
+        }
+
+        if (player.ShopStorage is not { } shopStorage)
         {
             character.IsStoreOpened = false;
+            return null;
+        }
+
+        using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+        {
+            if (player.SelectedCharacter != character)
+            {
+                return null;
+            }
+
+            var shouldReopen = character.IsStoreOpened
+                && !string.IsNullOrWhiteSpace(character.StoreName)
+                && isStoreOpeningAfterEnterSupported;
+            character.IsStoreOpened = false;
+            return shouldReopen ? character.StoreName : null;
         }
     }
 }
