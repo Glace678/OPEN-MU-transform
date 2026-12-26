@@ -1,4 +1,4 @@
-﻿// <copyright file="ItemRepairAction.cs" company="MUnique">
+// <copyright file="ItemRepairAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,41 +18,8 @@ public class ItemRepairAction
     /// </summary>
     /// <param name="player">The player.</param>
     /// <param name="slot">The inventory slot.</param>
-    public async ValueTask RepairItemAsync(Player player, byte slot)
-    {
-        using var loggerScope = player.Logger.BeginScope(this.GetType());
-        if (slot == InventoryConstants.PetSlot && player.OpenedNpc is null)
-        {
-            player.Logger.LogWarning(
-                "Cheater Warning: Player tried to repair pet slot, without opened NPC. Character: [{0}], Account: [{1}]", player.SelectedCharacter?.Name, player.Account?.LoginName);
-            return;
-        }
-
-        var item = player.Inventory?.GetItem(slot);
-        if (item is null)
-        {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NoItemToRepair)).ConfigureAwait(false);
-            player.Logger.LogWarning("RepairItem: Player {0}, Itemslot {1} not filled", player.SelectedCharacter?.Name, slot);
-            return;
-        }
-
-        if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
-            || (byte)item.Durability == item.GetMaximumDurabilityOfOnePiece())
-        {
-            return;
-        }
-
-        if (IsMoneySufficient(player, item))
-        {
-            item.Durability = item.GetMaximumDurabilityOfOnePiece();
-            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
-                false)).ConfigureAwait(false);
-        }
-        else
-        {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToRepair)).ConfigureAwait(false);
-        }
-    }
+    public ValueTask RepairItemAsync(Player player, byte slot)
+        => player.RunPersistenceExclusiveAsync(() => this.RepairItemCoreAsync(player, slot));
 
     /// <summary>
     /// Repairs all equipped items.
@@ -62,18 +29,67 @@ public class ItemRepairAction
     /// The client calculates a sum based on all items in the inventory, even those which are not equipped.
     /// However, it should really just repair the equipped ones.
     /// </remarks>
-    public async ValueTask RepairAllItemsAsync(Player player)
+    public ValueTask RepairAllItemsAsync(Player player)
+        => player.RunPersistenceExclusiveAsync(() => this.RepairAllItemsCoreAsync(player));
+
+    private async ValueTask RepairItemCoreAsync(Player player, byte slot)
+    {
+        using var loggerScope = player.Logger.BeginScope(this.GetType());
+        if (slot == InventoryConstants.PetSlot && player.OpenedNpc is null)
+        {
+            player.Logger.LogWarning(
+                "Cheater Warning: Player tried to repair pet slot, without opened NPC. Character: [{0}], Account: [{1}]",
+                player.SelectedCharacter?.Name,
+                player.Account?.LoginName);
+            return;
+        }
+
+        var item = player.Inventory?.GetItem(slot);
+        if (item is null)
+        {
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NoItemToRepair)).ConfigureAwait(false);
+            player.Logger.LogWarning(
+                "RepairItem: Player {0}, Itemslot {1} not filled",
+                player.SelectedCharacter?.Name,
+                slot);
+            return;
+        }
+
+        var isSoloTidesNonRepairable = SoloTides.IsEnabled(player.GameContext.Configuration)
+            && (item.IsStackable() || item.Definition?.IsAmmunition == true);
+        if (isSoloTidesNonRepairable || (byte)item.Durability == item.GetMaximumDurabilityOfOnePiece())
+        {
+            return;
+        }
+
+        if (IsMoneySufficient(player, item))
+        {
+            item.Durability = item.GetMaximumDurabilityOfOnePiece();
+            await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
+        }
+        else
+        {
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToRepair))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask RepairAllItemsCoreAsync(Player player)
     {
         if (player.OpenedNpc?.Definition.MerchantStore is null)
         {
             player.Logger.LogWarning(
                 "Player tried to repair all items without an open merchant. Character: [{0}], Account: [{1}]",
-                player.SelectedCharacter?.Name, player.Account?.LoginName);
+                player.SelectedCharacter?.Name,
+                player.Account?.LoginName);
             return;
         }
 
         // TODO: Check if NPC is able to repair all items. Maybe specified by npc dialog type
-        for (byte i = InventoryConstants.FirstEquippableItemSlotIndex; i <= InventoryConstants.LastEquippableItemSlotIndex; i++)
+        var firstSlot = InventoryConstants.FirstEquippableItemSlotIndex;
+        var lastSlot = InventoryConstants.LastEquippableItemSlotIndex;
+        for (byte i = firstSlot; i <= lastSlot; i++)
         {
             if (i == InventoryConstants.PetSlot)
             {
@@ -87,8 +103,9 @@ public class ItemRepairAction
                 continue;
             }
 
-            if ((SoloTides.IsEnabled(player.GameContext.Configuration) && (item.IsStackable() || item.Definition?.IsAmmunition == true))
-                || (int)item.Durability == item.GetMaximumDurabilityOfOnePiece())
+            var isSoloTidesNonRepairable = SoloTides.IsEnabled(player.GameContext.Configuration)
+                && (item.IsStackable() || item.Definition?.IsAmmunition == true);
+            if (isSoloTidesNonRepairable || (int)item.Durability == item.GetMaximumDurabilityOfOnePiece())
             {
                 continue;
             }
@@ -96,12 +113,13 @@ public class ItemRepairAction
             if (IsMoneySufficient(player, item))
             {
                 item.Durability = item.GetMaximumDurabilityOfOnePiece();
-                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(p => p.ItemDurabilityChangedAsync(item,
-                    false)).ConfigureAwait(false);
+                await player.InvokeViewPlugInAsync<IItemDurabilityChangedPlugIn>(
+                    p => p.ItemDurabilityChangedAsync(item, false)).ConfigureAwait(false);
             }
             else
             {
-                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToRepair)).ConfigureAwait(false);
+                await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.NotEnoughMoneyToRepair))
+                    .ConfigureAwait(false);
                 break;
             }
         }
@@ -111,11 +129,15 @@ public class ItemRepairAction
     {
         var priceCalculator = new ItemPriceCalculator();
         var npc = player.OpenedNpc?.Definition;
-        var hasRepairService = npc?.MerchantStore is not null || (npc?.NpcWindow is NpcWindow.PetTrainer && item.IsTrainablePet());
+        var hasRepairService = npc?.MerchantStore is not null
+            || (npc?.NpcWindow is NpcWindow.PetTrainer && item.IsTrainablePet());
         var price = priceCalculator.CalculateNpcRepairPrice(item, hasRepairService, player.GameContext.Configuration);
         if (price < 0 || price > int.MaxValue)
         {
-            player.Logger.LogWarning("Repair price for item {Item} is out of range ({Price}); rejecting the repair.", item, price);
+            player.Logger.LogWarning(
+                "Repair price for item {Item} is out of range ({Price}); rejecting the repair.",
+                item,
+                price);
             return false;
         }
 
