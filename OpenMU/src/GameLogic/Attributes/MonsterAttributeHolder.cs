@@ -1,4 +1,4 @@
-﻿// <copyright file="MonsterAttributeHolder.cs" company="MUnique">
+// <copyright file="MonsterAttributeHolder.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -48,7 +48,7 @@ public class MonsterAttributeHolder : IAttributeSystem
     /// Attribute dictionary of a monster instance.
     /// Most monster instances don't have additional attributes, so we just instantiate one if needed.
     /// </summary>
-    private volatile ConcurrentDictionary<AttributeDefinition, IComposableAttribute>? _attributes;
+    private volatile ConcurrentDictionary<AttributeDefinition, ComposableAttribute>? _attributes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MonsterAttributeHolder"/> class.
@@ -78,12 +78,10 @@ public class MonsterAttributeHolder : IAttributeSystem
     /// <inheritdoc/>
     public float GetValueOfAttribute(AttributeDefinition attributeDefinition)
     {
-        // Even buffed monsters normally read a template value. Only an actual override needs
-        // the writer lock; evaluate its mutable composable value before releasing that lock.
-        if (this._attributes is { } overrides && overrides.ContainsKey(attributeDefinition)
-            && this.TryReadOverride(attributeDefinition, out var overrideValue))
+        if (this._attributes is { } overrides
+            && overrides.TryGetValue(attributeDefinition, out var overrideAttribute))
         {
-            return overrideValue;
+            return overrideAttribute.Value;
         }
 
         if (this._monster is Monster monster)
@@ -135,11 +133,16 @@ public class MonsterAttributeHolder : IAttributeSystem
             if (!attributeDictionary.TryGetValue(targetAttribute, out var attribute))
             {
                 attribute = new ComposableAttribute(targetAttribute);
-                var attrValue = this.GetValueOfAttribute(targetAttribute);
-                var nullValue = element.AggregateType == AggregateType.Multiplicate ? 1 : 0;
-                attrValue = Math.Abs(attrValue) < 0.01f ? nullValue : attrValue;
-                attribute.AddElement(new SimpleElement { Value = attrValue });
+                attribute.AddElement(this.CreateBaseElement(targetAttribute, element));
+                attribute.AddElement(element);
                 attributeDictionary[targetAttribute] = attribute;
+                if (targetAttribute == Stats.InnovationDefDecrement)
+                {
+                    attribute.ValueChanged += this.OnInnovationDefDecrementChanged;
+                    this.NotifyDefenseDecrementChanged();
+                }
+
+                return;
             }
 
             attribute.AddElement(element);
@@ -159,9 +162,19 @@ public class MonsterAttributeHolder : IAttributeSystem
             if (attributes.TryGetValue(targetAttribute, out var attribute))
             {
                 attribute.RemoveElement(element);
-                if (!attribute.Elements.Skip(1).Any())
+                if (!HasNonBaseElements(attribute))
                 {
+                    if (targetAttribute == Stats.InnovationDefDecrement)
+                    {
+                        attribute.ValueChanged -= this.OnInnovationDefDecrementChanged;
+                    }
+
                     attributes.TryRemove(targetAttribute, out _);
+                }
+
+                if (targetAttribute == Stats.InnovationDefDecrement)
+                {
+                    this.NotifyDefenseDecrementChanged();
                 }
             }
 
@@ -205,23 +218,54 @@ public class MonsterAttributeHolder : IAttributeSystem
         return defense * (1 + increase);
     }
 
-    private bool TryReadOverride(AttributeDefinition definition, out float value)
+    private static bool HasNonBaseElements(IComposableAttribute attribute)
     {
-        lock (this._attributesLock)
+        if (attribute.Elements is IReadOnlyCollection<IElement> elements)
         {
-            if (this._attributes is { } attributes && attributes.TryGetValue(definition, out var attribute))
-            {
-                value = attribute.Value;
-                return true;
-            }
+            return elements.Count > 1;
+        }
 
-            value = 0;
-            return false;
+        using var enumerator = attribute.Elements.GetEnumerator();
+        return enumerator.MoveNext() && enumerator.MoveNext();
+    }
+
+    private IElement CreateBaseElement(AttributeDefinition targetAttribute, IElement incomingElement)
+    {
+        if (targetAttribute == Stats.DefenseDecrement)
+        {
+            return new DefenseDecrementBaseElement(this);
+        }
+
+        var attrValue = this.GetValueOfAttribute(targetAttribute);
+        var nullValue = incomingElement.AggregateType == AggregateType.Multiplicate ? 1 : 0;
+        attrValue = Math.Abs(attrValue) < 0.01f ? nullValue : attrValue;
+        return new SimpleElement { Value = attrValue };
+    }
+
+    private void OnInnovationDefDecrementChanged(object? sender, EventArgs args)
+        => this.NotifyDefenseDecrementChanged();
+
+    private void NotifyDefenseDecrementChanged()
+    {
+        if (this._attributes is { } attributes
+            && attributes.TryGetValue(Stats.DefenseDecrement, out var defenseDecrement)
+            && defenseDecrement.Elements is IReadOnlyList<IElement> elements
+            && elements.Count > 0
+            && elements[0] is DefenseDecrementBaseElement baseElement)
+        {
+            baseElement.NotifyChanged();
         }
     }
 
-    private ConcurrentDictionary<AttributeDefinition, IComposableAttribute> GetAttributeDictionary()
+    private ConcurrentDictionary<AttributeDefinition, ComposableAttribute> GetAttributeDictionary()
         => this._attributes ??= new();
+
+    private sealed class DefenseDecrementBaseElement(MonsterAttributeHolder owner) : SimpleElement
+    {
+        public override float Value => 1.0f - owner.GetValueOfAttribute(Stats.InnovationDefDecrement);
+
+        internal void NotifyChanged() => this.RaiseValueChanged();
+    }
 
     private sealed class SharedTemplate(MonsterDefinition definition)
     {

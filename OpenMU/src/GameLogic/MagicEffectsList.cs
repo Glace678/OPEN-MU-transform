@@ -68,14 +68,21 @@ public class MagicEffectsList : AsyncDisposable
     {
         bool added;
         MagicEffect? retired;
+        MagicEffect? replacedSubType;
         using (await this._addLock.LockAsync().ConfigureAwait(false))
         {
-            (added, retired) = this.RegisterOrRefreshEffect(effect);
+            (added, retired, replacedSubType) = this.RegisterOrRefreshEffect(effect);
         }
 
         if (retired is not null)
         {
             await retired.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (replacedSubType is not null)
+        {
+            await replacedSubType.DisposeAsync().ConfigureAwait(false);
+            await this.NotifyEffectDeactivatedAsync(replacedSubType).ConfigureAwait(false);
         }
 
         if (added)
@@ -187,6 +194,11 @@ public class MagicEffectsList : AsyncDisposable
             this.PublishSnapshot();
         }
 
+        await this.NotifyEffectDeactivatedAsync(effect).ConfigureAwait(false);
+    }
+
+    private async ValueTask NotifyEffectDeactivatedAsync(MagicEffect effect)
+    {
         if (effect.Id >= InvisibleEffectStartIndex)
         {
             return;
@@ -218,9 +230,9 @@ public class MagicEffectsList : AsyncDisposable
             return false;
         }
 
-        if (magicEffect.Value > effect.Value)
+        if (IsExistingEffectStronger(magicEffect.Value, effect.Value))
         {
-            // No de-buffing while the existing effect still owns its lifetime.
+            // No downgrading while the existing effect still owns its lifetime.
             return true;
         }
 
@@ -253,22 +265,45 @@ public class MagicEffectsList : AsyncDisposable
         return true;
     }
 
-    private (bool Added, MagicEffect? Retired) RegisterOrRefreshEffect(MagicEffect effect)
+    private static bool IsExistingEffectStronger(float existingValue, float incomingValue)
+    {
+        var sameSign = (existingValue >= 0f && incomingValue >= 0f)
+            || (existingValue <= 0f && incomingValue <= 0f);
+        if (sameSign)
+        {
+            return MathF.Abs(existingValue) > MathF.Abs(incomingValue);
+        }
+
+        return existingValue > incomingValue;
+    }
+
+    private (bool Added, MagicEffect? Retired, MagicEffect? ReplacedSubType) RegisterOrRefreshEffect(MagicEffect effect)
     {
         if (this.IsDisposed || this.IsDisposing || effect.IsExpiring)
         {
-            return (false, null);
+            return (false, null, null);
         }
 
         this._activeEffects.TryGetValue(effect.Id, out var existing);
         if (existing is not null && this.TryUpdateEffect(existing, effect))
         {
-            return (false, null);
+            return (false, null, null);
         }
 
         if (existing is not null)
         {
             this.RemoveRegisteredEffect(existing);
+        }
+
+        MagicEffect? replacedSubType = null;
+        if (effect.Definition.SubType > 0)
+        {
+            replacedSubType = this._activeEffects.Values.FirstOrDefault(
+                active => active.Definition.SubType == effect.Definition.SubType && active.Id != effect.Id);
+            if (replacedSubType is not null)
+            {
+                this.RemoveRegisteredEffect(replacedSubType);
+            }
         }
 
         this._activeEffects.Add(effect.Id, effect);
@@ -285,7 +320,7 @@ public class MagicEffectsList : AsyncDisposable
         }
 
         this.PublishSnapshot();
-        return (added, existing);
+        return (added, existing, replacedSubType);
     }
 
     private void RemoveRegisteredEffect(MagicEffect effect)

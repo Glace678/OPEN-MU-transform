@@ -1,4 +1,4 @@
-﻿// <copyright file="ApplyMagicEffectConsumeHandlerPlugIn.cs" company="MUnique">
+// <copyright file="ApplyMagicEffectConsumeHandlerPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -68,12 +68,6 @@ public class ApplyMagicEffectConsumeHandlerPlugIn : BaseConsumeHandlerPlugIn
         if (!await base.ConsumeItemAsync(player, item, targetItem, fruitUsage).ConfigureAwait(false))
         {
             return false;
-        }
-
-        if (await player.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(effectDefinition.SubType)
-            .ConfigureAwait(false) is { } existingEffect)
-        {
-            await existingEffect.DisposeAsync().ConfigureAwait(false);
         }
 
         var effect = new MagicEffect(duration, effectDefinition, boosts!);

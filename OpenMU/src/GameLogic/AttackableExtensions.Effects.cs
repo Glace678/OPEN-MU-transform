@@ -72,9 +72,9 @@ public static partial class AttackableExtensions
                 => r.CurrentAttribute == powerUpDefinition.TargetAttribute);
             if (regeneration != null)
             {
-                var regenerationValue = player.Attributes.CreateElement(powerUpDefinition);
-                var value = regenerationValue.Value + (skillEntry.Level == 0 ? 0
-                    : regenerationValue.Value * skillEntry.CalculateValue() / 100);
+                var regenerationValue = player.Attributes.EvaluateValue(powerUpDefinition);
+                var value = regenerationValue + (skillEntry.Level == 0 ? 0
+                    : regenerationValue * skillEntry.CalculateValue() / 100);
                 target.Attributes[regeneration.CurrentAttribute] = Math.Min(
                     target.Attributes[regeneration.CurrentAttribute] + value,
                     target.Attributes[regeneration.MaximumAttribute]);
@@ -248,11 +248,12 @@ public static partial class AttackableExtensions
             return;
         }
 
+        var effectClock = ResolveEffectClock(target, attacker);
         MagicEffect magicEffect;
         if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsPoisoned))
         {
-            magicEffect = new PoisonMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker,
-                target);
+            magicEffect = new PoisonMagicEffect(
+                effectClock, powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker, target);
         }
         else if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsBleeding))
         {
@@ -264,8 +265,8 @@ public static partial class AttackableExtensions
             var multiplier = magicEffectDefinition.Number == ExplosionMagicEffectNumber
                 ? attacker.Attributes[Stats.BleedingDamageMultiplier] : 0.6f;
             var damage = (hit.HealthDamage + hit.ShieldDamage) * multiplier;
-            magicEffect = new BleedingMagicEffect(powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker,
-                target, damage);
+            magicEffect = new BleedingMagicEffect(
+                effectClock, powerUps[0].Boost, magicEffectDefinition, durationSpan, attacker, target, damage);
         }
         else if (magicEffectDefinition.PowerUpDefinitions.Any(e => e.TargetAttribute == Stats.IsStunned))
         {
@@ -282,15 +283,6 @@ public static partial class AttackableExtensions
         {
             magicEffect = new MagicEffect(durationSpan, magicEffectDefinition, [.. powerUps.Select(p
                 => new MagicEffect.ElementWithTarget(p.Boost, p.Target))]);
-        }
-
-        if (magicEffect.Definition.SubType > 0
-            && await target.MagicEffectList.TryGetActiveEffectOfSubTypeAsync(magicEffect.Definition.SubType)
-                .ConfigureAwait(false) is { } existingEffect
-            && existingEffect.Id != magicEffect.Id)
-        {
-            // The new effect replaces an existing effect with a different number
-            await existingEffect.DisposeAsync().ConfigureAwait(false);
         }
 
         await target.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
@@ -315,5 +307,20 @@ public static partial class AttackableExtensions
                     MoveType.Instant), true).ConfigureAwait(false);
             }
         }
+    }
+
+    private static TimeProvider ResolveEffectClock(IAttackable target, IAttacker attacker)
+    {
+        if (target is Player targetPlayer)
+        {
+            return targetPlayer.TimeProvider;
+        }
+
+        if (attacker is Player attackerPlayer)
+        {
+            return attackerPlayer.TimeProvider;
+        }
+
+        return TimeProvider.System;
     }
 }

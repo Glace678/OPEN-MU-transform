@@ -16,12 +16,16 @@ using MUnique.OpenMU.PlugIns;
 public class MagicEffect : AsyncDisposable
 {
     private readonly ITimer _finishTimer;
+    private readonly ITimer? _periodicTimer;
     private readonly TimeProvider _clock;
+    private readonly TimeSpan _periodicTickInterval;
     private readonly object _timerGate = new();
     private long _durationTicks;
     private long _lastReset;
+    private int _isPeriodicTickRunning;
     private bool _started;
     private bool _expiring;
+    private bool _timersDisposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MagicEffect"/> class.
@@ -30,14 +34,7 @@ public class MagicEffect : AsyncDisposable
     /// <param name="definition">The definition.</param>
     /// <param name="duration">The duration.</param>
     public MagicEffect(IElement powerUp, MagicEffectDefinition definition, TimeSpan duration)
-        : this(
-            duration,
-            definition,
-            definition.PowerUpDefinitions
-                .Select(def => new ElementWithTarget(powerUp, def.TargetAttribute
-                    ?? throw new InvalidOperationException(
-                    $"MagicEffectDefinition {definition.GetId()} has no target attribute.")))
-                .ToArray())
+        : this(TimeProvider.System, powerUp, definition, duration, Timeout.InfiniteTimeSpan)
     {
     }
 
@@ -48,7 +45,7 @@ public class MagicEffect : AsyncDisposable
     /// <param name="definition">The definition.</param>
     /// <param name="powerUps">The power ups.</param>
     public MagicEffect(TimeSpan duration, MagicEffectDefinition definition, params ElementWithTarget[] powerUps)
-        : this(TimeProvider.System, duration, definition, powerUps)
+        : this(TimeProvider.System, duration, definition, Timeout.InfiniteTimeSpan, powerUps)
     {
     }
 
@@ -62,14 +59,58 @@ public class MagicEffect : AsyncDisposable
         TimeSpan duration,
         MagicEffectDefinition definition,
         params ElementWithTarget[] powerUps)
+        : this(clock, duration, definition, Timeout.InfiniteTimeSpan, powerUps)
     {
-        this._clock = clock;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MagicEffect"/> class with a dormant lifetime and optional
+    /// periodic tick timer.
+    /// </summary>
+    /// <param name="clock">The monotonic lifetime clock.</param>
+    /// <param name="powerUp">The power up element.</param>
+    /// <param name="definition">The effect definition.</param>
+    /// <param name="duration">The effect duration.</param>
+    /// <param name="periodicTickInterval">The periodic tick interval, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    internal MagicEffect(
+        TimeProvider clock,
+        IElement powerUp,
+        MagicEffectDefinition definition,
+        TimeSpan duration,
+        TimeSpan periodicTickInterval)
+        : this(clock, duration, definition, periodicTickInterval, CreatePowerUpElements(powerUp, definition))
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MagicEffect"/> class with a dormant lifetime and optional
+    /// periodic tick timer.
+    /// </summary>
+    /// <param name="clock">The monotonic lifetime clock.</param>
+    /// <param name="duration">The effect duration.</param>
+    /// <param name="definition">The effect definition.</param>
+    /// <param name="periodicTickInterval">The periodic tick interval, or <see cref="Timeout.InfiniteTimeSpan"/>.</param>
+    /// <param name="powerUps">The attribute contributions.</param>
+    internal MagicEffect(
+        TimeProvider clock,
+        TimeSpan duration,
+        MagicEffectDefinition definition,
+        TimeSpan periodicTickInterval,
+        params ElementWithTarget[] powerUps)
+    {
+        this._clock = clock ?? TimeProvider.System;
         this.PowerUpElements = powerUps;
         this.Definition = definition;
         this.Duration = duration;
+        this._periodicTickInterval = periodicTickInterval;
         // Registration and timeout subscription must precede the first possible callback.
-        this._finishTimer = clock.CreateTimer(
+        this._finishTimer = this._clock.CreateTimer(
             this.OnTimerTimeout, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        if (periodicTickInterval > TimeSpan.Zero && periodicTickInterval != Timeout.InfiniteTimeSpan)
+        {
+            this._periodicTimer = this._clock.CreateTimer(
+                this.OnPeriodicTimerTick, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
 
     /// <summary>
@@ -128,6 +169,25 @@ public class MagicEffect : AsyncDisposable
         }
     }
 
+    private bool CanRunPeriodicTick()
+    {
+        lock (this._timerGate)
+        {
+            if (this._expiring || this.IsDisposed || this.IsDisposing || !this._started)
+            {
+                return false;
+            }
+
+            if (this.Duration != Timeout.InfiniteTimeSpan
+                && this._clock.GetElapsedTime(this._lastReset) >= this.Duration)
+            {
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     /// <summary>
     /// Resets the timer.
     /// </summary>
@@ -142,20 +202,62 @@ public class MagicEffect : AsyncDisposable
     /// <returns>Whether this effect accepted the refresh.</returns>
     internal bool TryRefresh(TimeSpan duration) => this.ArmTimer(duration, start: false);
 
+    /// <summary>
+    /// Executes a single periodic tick while this effect is active and not expiring.
+    /// </summary>
+    /// <returns>A task representing the asynchronous tick operation.</returns>
+    protected virtual ValueTask OnPeriodicTickAsync() => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Handles an unhandled exception thrown during a periodic tick.
+    /// </summary>
+    /// <param name="exception">The exception thrown during the tick.</param>
+    protected virtual void OnPeriodicTickError(Exception exception)
+    {
+        Debug.Fail(exception.Message, exception.StackTrace);
+    }
+
     /// <inheritdoc/>
     protected override async ValueTask DisposeAsyncCore()
     {
-        lock (this._timerGate)
+        if (this.TryClaimTimersForDisposal(out var periodicTimer, out var finishTimer))
         {
-            this._expiring = true;
+            if (periodicTimer is not null)
+            {
+                await periodicTimer.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (finishTimer is not null)
+            {
+                await finishTimer.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
-        await this._finishTimer.DisposeAsync().ConfigureAwait(false);
         await this.OnEffectTimeOutAsync().ConfigureAwait(false);
         this.EffectTimeOut = null;
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && this.TryClaimTimersForDisposal(out var periodicTimer, out var finishTimer))
+        {
+            periodicTimer?.Dispose();
+            finishTimer?.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private static ElementWithTarget[] CreatePowerUpElements(IElement powerUp, MagicEffectDefinition definition)
+        => definition.PowerUpDefinitions
+            .Select(def => new ElementWithTarget(
+                powerUp,
+                def.TargetAttribute ?? throw new InvalidOperationException(
+                    $"MagicEffectDefinition {definition.GetId()} has no target attribute.")))
+            .ToArray();
 
     private bool ArmTimer(TimeSpan duration, bool start)
     {
@@ -166,14 +268,39 @@ public class MagicEffect : AsyncDisposable
                 return false;
             }
 
+            var wasStarted = this._started;
             this.Duration = duration;
             this._lastReset = this._clock.GetTimestamp();
             this._started |= start;
             if (this._started)
             {
                 this._finishTimer.Change(TimerDueTime(duration), Timeout.InfiniteTimeSpan);
+                if (!wasStarted && this._periodicTimer is not null)
+                {
+                    this._periodicTimer.Change(this._periodicTickInterval, this._periodicTickInterval);
+                }
             }
 
+            return true;
+        }
+    }
+
+    private bool TryClaimTimersForDisposal(out ITimer? periodicTimer, out ITimer? finishTimer)
+    {
+        lock (this._timerGate)
+        {
+            this._expiring = true;
+            if (this._timersDisposed)
+            {
+                periodicTimer = null;
+                finishTimer = null;
+                return false;
+            }
+
+            this._timersDisposed = true;
+            periodicTimer = this._periodicTimer;
+            finishTimer = this._finishTimer;
+            periodicTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return true;
         }
     }
@@ -181,6 +308,39 @@ public class MagicEffect : AsyncDisposable
     private static TimeSpan TimerDueTime(TimeSpan duration)
         => duration == Timeout.InfiniteTimeSpan ? duration
             : TimeSpan.FromMilliseconds(Math.Clamp(duration.TotalMilliseconds, 0, uint.MaxValue - 1d));
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
+        Justification = "Catching all Exceptions.")]
+    private async void OnPeriodicTimerTick(object? state)
+    {
+        if (!this.CanRunPeriodicTick())
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref this._isPeriodicTickRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!this.CanRunPeriodicTick())
+            {
+                return;
+            }
+
+            await this.OnPeriodicTickAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.OnPeriodicTickError(ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref this._isPeriodicTickRunning, 0);
+        }
+    }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
         Justification = "Catching all Exceptions.")]
@@ -204,6 +364,7 @@ public class MagicEffect : AsyncDisposable
                 }
 
                 this._expiring = true;
+                this._periodicTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             }
 
             await this.DisposeAsync().ConfigureAwait(false);

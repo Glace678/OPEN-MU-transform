@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
+using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -378,6 +379,180 @@ public class BalanceV1SkillResourceTests
             Assert.That(new PhoenixShotSkillPlugIn().Key, Is.EqualTo(270));
             Assert.That(new ChainLightningSkillPlugIn().Key, Is.EqualTo(215));
         });
+    }
+
+    /// <summary>Fixed-seed check for allowlisted outcomes, non-allowlisted physical rejection, and zero allocs.</summary>
+    [Test]
+    public async Task TryGetAbilityCostMatchesAllowlistedAndRejectsNonAllowlistedPhysicalSkillsAsync()
+    {
+        var rng = new Random(20260404);
+        var allowlistedCases = new[] { (6, 43), (8, 52), (12, 55), (24, 262) };
+        foreach (var (stage, number) in allowlistedCases.OrderBy(_ => rng.Next()))
+        {
+            var player = await this.CreatePlayerAsync(stage, 400).ConfigureAwait(false);
+            var entry = player.SkillList!.GetSkill((ushort)number)!;
+            var ap = entry.Skill!.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentAbility);
+            var cap = player.Attributes![Stats.MaximumAbility];
+            var recovery = Probe.RegenerationRate(player, Stats.AbilityRegeneration);
+            var expectedCost = (int)Math.Min(ap.MinimumValue, Math.Max(1, Math.Floor(recovery + (cap / 120))));
+
+            Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var cost), Is.True);
+            Assert.That(cost, Is.EqualTo(expectedCost));
+        }
+
+        var rfPlayer = await this.CreatePlayerAsync(24, 400).ConfigureAwait(false);
+        foreach (var number in new ushort[] { 264, 265, 268 }.OrderBy(_ => rng.Next()))
+        {
+            var entry = rfPlayer.SkillList!.GetSkill(number)!;
+            var ap = entry.Skill!.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentAbility);
+            for (var i = 0; i < 128; i++)
+            {
+                BalanceV1SkillResources.TryGetAbilityCost(rfPlayer, ap, entry, out _);
+            }
+
+            var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+            var matched = BalanceV1SkillResources.TryGetAbilityCost(rfPlayer, ap, entry, out var cost);
+            var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(matched, Is.False);
+                Assert.That(cost, Is.EqualTo(0));
+                Assert.That(allocatedBytes, Is.EqualTo(0));
+            });
+        }
+    }
+
+    /// <summary>Verifies unmet skill.Requirements entries reject TryGetAbilityCost safely.</summary>
+    [Test]
+    public async Task TryGetAbilityCostRejectsUnmetSkillRequirementsAsync()
+    {
+        var player = await this.CreatePlayerAsync(24, 400).ConfigureAwait(false);
+        var entry = player.SkillList!.GetSkill(262)!;
+        var skill = entry.Skill!;
+        var ap = skill.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentAbility);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var baselineCost), Is.True);
+        Assert.That(baselineCost, Is.GreaterThan(0));
+
+        var extraRequirement = player.PersistenceContext.CreateNew<AttributeRequirement>();
+        extraRequirement.Attribute = Stats.Level;
+        extraRequirement.MinimumValue = 401;
+        skill.Requirements.Add(extraRequirement);
+
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var unmetCost), Is.False);
+        Assert.That(unmetCost, Is.EqualTo(0));
+
+        skill.Requirements.Remove(extraRequirement);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var restoredCost), Is.True);
+        Assert.That(restoredCost, Is.EqualTo(baselineCost));
+    }
+
+    /// <summary>Verifies forged, missing, extra, or mismatched ConsumeRequirements and membership fail safely.</summary>
+    [Test]
+    public async Task TryGetAbilityCostRejectsMismatchedConsumeRequirementsAndMembershipAsync()
+    {
+        var player = await this.CreatePlayerAsync(24, 400).ConfigureAwait(false);
+        var entry = player.SkillList!.GetSkill(262)!;
+        var skill = entry.Skill!;
+        var ap = skill.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentAbility);
+        var mana = skill.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentMana);
+
+        // Forged requirement instance with matching attribute/value but not in ConsumeRequirements.
+        var forgedAp = player.PersistenceContext.CreateNew<AttributeRequirement>();
+        forgedAp.Attribute = Stats.CurrentAbility;
+        forgedAp.MinimumValue = ap.MinimumValue;
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, forgedAp, entry, out var cost), Is.False);
+        Assert.That(cost, Is.EqualTo(0));
+
+        // Mismatched mana minimum value.
+        var originalMana = mana.MinimumValue;
+        mana.MinimumValue = originalMana + 1;
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        mana.MinimumValue = originalMana;
+
+        // Extra third consume requirement (count != 2).
+        var extra = player.PersistenceContext.CreateNew<AttributeRequirement>();
+        extra.Attribute = Stats.CurrentHealth;
+        extra.MinimumValue = 1;
+        skill.ConsumeRequirements.Add(extra);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        skill.ConsumeRequirements.Remove(extra);
+
+        // Missing mana entry (count == 1) and duplicate AP entry (count == 2, 2 AP / 0 Mana).
+        skill.ConsumeRequirements.Remove(mana);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        skill.ConsumeRequirements.Add(forgedAp);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        skill.ConsumeRequirements.Remove(forgedAp);
+        skill.ConsumeRequirements.Add(mana);
+
+        // Removed from Configuration.Skills or QualifiedCharacters.
+        this._configuration.Skills.Remove(skill);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        this._configuration.Skills.Add(skill);
+
+        var characterClass = player.SelectedCharacter!.CharacterClass!;
+        skill.QualifiedCharacters.Remove(characterClass);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.False);
+        skill.QualifiedCharacters.Add(characterClass);
+
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out cost), Is.True);
+    }
+
+    /// <summary>Verifies non-positive or non-finite AP pool and negative/non-finite recovery values return false.</summary>
+    [Test]
+    public async Task TryGetAbilityCostRejectsInvalidAbilityPoolOrRecoveryValuesAsync()
+    {
+        var player = await this.CreatePlayerAsync(24, 400).ConfigureAwait(false);
+        var entry = player.SkillList!.GetSkill(262)!;
+        var ap = entry.Skill!.ConsumeRequirements.Single(value => value.Attribute == Stats.CurrentAbility);
+        var attributes = player.Attributes!;
+
+        foreach (var invalidMax in new[] { 0f, -10f })
+        {
+            var overrideMax = new SimpleElement(invalidMax - attributes[Stats.MaximumAbility], AggregateType.AddRaw);
+            attributes.AddElement(overrideMax, Stats.MaximumAbility);
+            Assert.That(attributes[Stats.MaximumAbility], Is.EqualTo(invalidMax).Within(0.001f));
+            var matched = BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var cost);
+            attributes.RemoveElement(overrideMax, Stats.MaximumAbility);
+            Assert.Multiple(() =>
+            {
+                Assert.That(matched, Is.False, $"MaximumAbility={invalidMax} must fail.");
+                Assert.That(cost, Is.EqualTo(0));
+            });
+        }
+
+        // Overflow MaximumAbility to +Infinity via finite AddRaw elements.
+        var overflowMaxA = new SimpleElement(float.MaxValue, AggregateType.AddRaw);
+        var overflowMaxB = new SimpleElement(float.MaxValue, AggregateType.AddRaw);
+        attributes.AddElement(overflowMaxA, Stats.MaximumAbility);
+        attributes.AddElement(overflowMaxB, Stats.MaximumAbility);
+        Assert.That(float.IsFinite(attributes[Stats.MaximumAbility]), Is.False);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var infMaxCost), Is.False);
+        Assert.That(infMaxCost, Is.EqualTo(0));
+        attributes.RemoveElement(overflowMaxA, Stats.MaximumAbility);
+        attributes.RemoveElement(overflowMaxB, Stats.MaximumAbility);
+
+        // Negative AP recovery.
+        var negativeRecovery = new SimpleElement(-1_000_000f, AggregateType.AddRaw);
+        attributes.AddElement(negativeRecovery, Stats.AbilityRecoveryAbsolute);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var negCost), Is.False);
+        Assert.That(negCost, Is.EqualTo(0));
+        attributes.RemoveElement(negativeRecovery, Stats.AbilityRecoveryAbsolute);
+
+        // Non-finite AP recovery via finite overflow.
+        var overflowRecA = new SimpleElement(float.MaxValue, AggregateType.AddRaw);
+        var overflowRecB = new SimpleElement(float.MaxValue, AggregateType.AddRaw);
+        attributes.AddElement(overflowRecA, Stats.AbilityRecoveryAbsolute);
+        attributes.AddElement(overflowRecB, Stats.AbilityRecoveryAbsolute);
+        Assert.That(float.IsFinite(attributes[Stats.AbilityRecoveryAbsolute]), Is.False);
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var infRecCost), Is.False);
+        Assert.That(infRecCost, Is.EqualTo(0));
+        attributes.RemoveElement(overflowRecA, Stats.AbilityRecoveryAbsolute);
+        attributes.RemoveElement(overflowRecB, Stats.AbilityRecoveryAbsolute);
+
+        Assert.That(BalanceV1SkillResources.TryGetAbilityCost(player, ap, entry, out var validCost), Is.True);
+        Assert.That(validCost, Is.GreaterThan(0));
     }
 
     private async Task<Player> CreatePlayerAsync(int stageNumber, int level)

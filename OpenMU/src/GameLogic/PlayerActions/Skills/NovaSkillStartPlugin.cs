@@ -1,4 +1,4 @@
-﻿// <copyright file="NovaSkillStartPlugin.cs" company="MUnique">
+// <copyright file="NovaSkillStartPlugin.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -124,7 +124,9 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
                     var steps = completedSteps;
                     await player.ForEachWorldObserverAsync<IShowSkillStageUpdatePlugIn>(p => p.UpdateSkillStageAsync(
                         player, this.Key, steps), true).ConfigureAwait(false);
-                    await Task.Delay(NovaStepDelay, cancellationToken).ConfigureAwait(false); // Hint: Player could cancel the nova 500 ms before end without damage loss - if he is good
+
+                    // Hint: Player could cancel the nova 500 ms before end without damage loss - if he is good
+                    await Task.Delay(NovaStepDelay, player.TimeProvider, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -159,23 +161,39 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
         await player.ForEachWorldObserverAsync<IShowSkillAnimationPlugIn>(p => p.ShowSkillAnimationAsync(player, player,
             skill.Number, true), true).ConfigureAwait(false);
         var explicitTargetId = cancellationTokenSource.ExplicitTargetId;
-        var targets = this.DetermineTargets(player, skill, explicitTargetId).ToList();
+        var attackerLife = new SkillHitLifetime(player);
+        var targets = this.DetermineTargets(player, skill, explicitTargetId)
+            .Select(t => new TrackedTarget(t, new SkillHitLifetime(t)))
+            .ToList();
 
-        await Task.Delay(500, CancellationToken.None).ConfigureAwait(false);
+        await Task.Delay(NovaStepDelay, player.TimeProvider, CancellationToken.None).ConfigureAwait(false);
 
-        if (!player.IsAlive || !player.IsActive() || player.IsAtSafezone() || player.CurrentMap != expectedMap)
+        if (!CanAttackerDetonate(player, attackerLife, expectedMap))
         {
             return;
         }
 
-        foreach (var target in targets)
+        foreach (var (target, targetLife) in targets)
         {
-            if (target.IsAlive && target.IsActive() && !target.IsAtSafezone() && target.CurrentMap == expectedMap)
+            if (!CanAttackerDetonate(player, attackerLife, expectedMap))
+            {
+                return;
+            }
+
+            if (targetLife.IsCurrent(target) && target.IsAlive && target.IsActive()
+                && !target.IsAtSafezone() && target.CurrentMap == expectedMap)
             {
                 await target.AttackByAsync(player, skillEntry, false).ConfigureAwait(false);
             }
         }
     }
+
+    private static bool CanAttackerDetonate(Player player, SkillHitLifetime attackerLife, GameMap expectedMap)
+        => attackerLife.IsCurrent(player)
+            && player.IsAlive
+            && player.IsActive()
+            && !player.IsAtSafezone()
+            && player.CurrentMap == expectedMap;
 
     private IEnumerable<IAttackable> DetermineTargets(Player player, Skill skill, ushort? explicitTargetId)
     {
@@ -230,4 +248,6 @@ public class NovaSkillStartPlugin : TargetedSkillPluginBase
 
         return targets;
     }
+
+    private readonly record struct TrackedTarget(IAttackable Target, SkillHitLifetime Lifetime);
 }

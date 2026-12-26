@@ -168,6 +168,29 @@ public class PathFinder : IPathFinder
         }
     }
 
+    private static bool ExceedsMaximumDistance(Point start, Point neighbour, Point end, int maximumDistance)
+    {
+        if (maximumDistance < 0)
+        {
+            return true;
+        }
+
+        long maxDistanceSquared = (long)maximumDistance * maximumDistance;
+        int startDistanceSquared = start.SquaredDistanceTo(neighbour);
+        if (startDistanceSquared > maxDistanceSquared)
+        {
+            return true;
+        }
+
+        int endDistanceSquared = neighbour.SquaredDistanceTo(end);
+        if (endDistanceSquared > maxDistanceSquared)
+        {
+            return true;
+        }
+
+        return Math.Sqrt(startDistanceSquared) + Math.Sqrt(endDistanceSquared) > maximumDistance;
+    }
+
     private void ClearFrontier(bool trimExcess = false)
     {
         if (trimExcess && this._frontier.EnsureCapacity(0) > MaxRetainedFrontierCapacity)
@@ -212,8 +235,8 @@ public class PathFinder : IPathFinder
         }
 
         var grid = this._network as BaseGridNetwork;
-        if (grid is not null && (!grid.Contains(start) || !grid.Contains(end) || (start != end && grid.CostAt(
-            end) == 0)))
+        if (grid is not null && (!grid.Contains(start) || !grid.Contains(end)
+            || (start != end && (grid.CostAt(end) == 0 || !grid.HasWalkableNeighbor(end, start)))))
         {
             return null;
         }
@@ -234,23 +257,27 @@ public class PathFinder : IPathFinder
         // Symmetry breaking: one monotone unit-cost route proves the grid lower bound.
         // Never skip a weighted neighbour or a wall; use weighted A* if the proof fails.
         if (grid is not null && this._customQueue is null && this.MaximumDistance == 0
-            && heuristic is MaximumDistanceOfXorYHeuristic or ManhattanHeuristic
-            && this.TryMonotone(grid, root, end, token) is { } direct)
+            && heuristic is MaximumDistanceOfXorYHeuristic or ManhattanHeuristic)
         {
-            return direct;
+            var direct = this.TryMonotone(grid, root, end, token, out var aborted);
+            if (direct is not null || aborted)
+            {
+                return direct;
+            }
         }
 
         return this.SearchFrontier(grid, root, start, end, token);
-
     }
 
-    private Node? TryMonotone(BaseGridNetwork grid, Node node, Point end, CancellationToken token)
+    private Node? TryMonotone(BaseGridNetwork grid, Node node, Point end, CancellationToken token, out bool aborted)
     {
+        aborted = false;
         int closed = 0;
         while (node.Position != end)
         {
             if (closed++ >= this.SearchLimit || token.IsCancellationRequested)
             {
+                aborted = true;
                 return null;
             }
 
@@ -271,8 +298,8 @@ public class PathFinder : IPathFinder
 
     private void Visit(Node neighbour, Node parent, Point start, Point end)
     {
-        if (this.MaximumDistance != 0 && start.EuclideanDistanceTo(
-            neighbour.Position) + neighbour.Position.EuclideanDistanceTo(end) > this.MaximumDistance)
+        int maximumDistance = this.MaximumDistance;
+        if (maximumDistance != 0 && ExceedsMaximumDistance(start, neighbour.Position, end, maximumDistance))
         {
             return;
         }

@@ -34,7 +34,10 @@ internal sealed partial class BotNavigator
 
         try
         {
-            await this.EvaluateAsync(cancellationToken).ConfigureAwait(false);
+            var evaluation = this._evaluateAsyncOverride is not null
+                ? this._evaluateAsyncOverride(cancellationToken)
+                : this.EvaluateAsync(cancellationToken);
+            await evaluation.ConfigureAwait(false);
             this._player.OnAiTickSucceeded();
         }
         catch (OperationCanceledException)
@@ -52,7 +55,7 @@ internal sealed partial class BotNavigator
         }
     }
 
-    private async ValueTask EvaluateAsync(CancellationToken cancellationToken)
+    internal async ValueTask EvaluateAsync(CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested
             || this._player.PlayerState.CurrentState != PlayerState.EnteredWorld
@@ -61,6 +64,8 @@ internal sealed partial class BotNavigator
         {
             return;
         }
+
+        this.EnsureCurrentMapState(map);
 
         // Inside a mini-game event the whole normal routine below is suspended - the event
         // dictates the pace, and every branch that could move the bot off the event map
@@ -76,6 +81,11 @@ internal sealed partial class BotNavigator
         await BotPartyHandler.ProcessAsync(this._player).ConfigureAwait(false);
 
         this.QueueInventoryMaintenance();
+
+        if (!this.TrySyncActiveMap(ref map))
+        {
+            return;
+        }
 
         var inSafezone = map.Terrain.SafezoneMap[this._player.Position.X, this._player.Position.Y];
 
@@ -101,14 +111,7 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        // A master bot invests freshly earned master points (one per master level). Queued into the
-        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
-        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
-        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
-        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
-        {
-            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
-        }
+        this.QueueMasterPointsIfDue();
 
         if (await this.TryRunPriorityErrandsAsync(map, inSafezone, cancellationToken).ConfigureAwait(false))
         {
@@ -139,9 +142,9 @@ internal sealed partial class BotNavigator
         // Periodically evaluate looted gear and equip upgrades (drops the replaced piece), so the bot's
         // equipment progresses over its lifetime like a real player's. Queued for the same reason:
         // equipping mounts/unmounts item power-ups.
-        if (DateTime.UtcNow >= this._nextEquipCheckUtc)
+        if (this.UtcNow() >= this._nextEquipCheckUtc)
         {
-            this._nextEquipCheckUtc = DateTime.UtcNow + EquipCheckInterval;
+            this._nextEquipCheckUtc = this.UtcNow() + EquipCheckInterval;
             this._player.PendingBotActions.Enqueue(() => BotEquipmentHandler.TryEquipUpgradesAsync(this._player));
 
             // Wings don't drop, so the loot-driven equipment progression above never provides them;
@@ -151,9 +154,26 @@ internal sealed partial class BotNavigator
         }
     }
 
+    private void QueueMasterPointsIfDue()
+    {
+        // A master bot invests freshly earned master points (one per master level). Queued into the
+        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
+        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
+        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
+        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
+        {
+            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
+        }
+    }
+
     private async ValueTask<(int MonstersNearby, bool Recovered)> UpdateHuntingOriginAndRecoverIfStuckAsync(
         GameMap map, bool inSafezone, CancellationToken cancellationToken)
     {
+        if (this._homingTarget is { } tracked && !ReferenceEquals(tracked.CurrentMap, map))
+        {
+            this._homingTarget = null;
+        }
+
         // Combat centre: normally the bot's own position (self-defence while travelling and at the hunting
         // ground). But while inside the safezone we aim it at the destination, so the combat handler does NOT
         // make the bot stand in town swinging at monsters just outside (which it can't damage from a safezone) -
@@ -161,31 +181,33 @@ internal sealed partial class BotNavigator
         this._player.HuntingOrigin = inSafezone && this._hasDestination ? this._destination : this._player.Position;
 
         // Watchdog bookkeeping: remember when the bot last actually changed position.
+        var nowUtc = this.UtcNow();
         if (this._player.Position != this._lastPosition)
         {
             this._lastPosition = this._player.Position;
-            this._lastMoveUtc = DateTime.UtcNow;
+            this._lastMoveUtc = nowUtc;
         }
 
-        // Only monsters the bot would actually fight count (the combat AI ignores ones failing its
-        // damage-based safety check), so a too-strong monster next to the bot neither stops its travel
-        // nor suppresses the stuck watchdog.
+        // Only monsters the bot would actually fight count (the combat AI ignores non-monster NPCs and
+        // monsters failing its damage-based safety check), so a guard or too-strong monster next to the
+        // bot neither stops its travel nor suppresses the stuck watchdog.
         var monstersNearby = map.GetAttackablesInRange(this._player.Position, TravelStopRange)
             .OfType<Monster>()
-            .Count(m => m.IsAlive && !m.IsAtSafezone() && CombatHandler.IsSafeTarget(this._player, m.Definition));
+            .Count(m => IsHuntableMonster(this._player, m));
 
         // The bot counts as stuck when it has been frozen on the spot: quickly when there is nothing to
         // fight (a wedged walk or blocked path), and after a much longer grace when huntable monsters are
         // around - standing still next to monsters usually just means fighting, but if the position stays
         // frozen well beyond that, something is wedged (e.g. a monster in range that cannot be reached).
         var stuckTimeout = monstersNearby > 0 ? StuckWithMonstersTimeout : StuckTimeout;
-        var stuck = DateTime.UtcNow - this._lastMoveUtc > stuckTimeout;
+        var stuck = nowUtc - this._lastMoveUtc > stuckTimeout;
         if (stuck)
         {
             // Break free: pick a fresh hunting ground and walk to it now. Issuing the walk resets the wedged
             // walker, and a new destination avoids re-stalling on the same blocked path.
-            this._lastMoveUtc = DateTime.UtcNow;
+            this._lastMoveUtc = nowUtc;
             this._emptyGroundSince = null;
+            this._homingTarget = null;
             await this.PickGroundAndTravelAsync(map, cancellationToken).ConfigureAwait(false);
             return (monstersNearby, true);
         }
@@ -230,6 +252,7 @@ internal sealed partial class BotNavigator
         // freezing at the gate when a monster is just outside. Only stop to fight once it has left the safezone.
         if (!inSafezone && monstersNearby > 0)
         {
+            this._homingTarget = null;
             this._emptyGroundSince = null;
             return;
         }
@@ -242,34 +265,33 @@ internal sealed partial class BotNavigator
         // gate instead of a random far-away spawn point. Only when nothing is loaded within the seek radius
         // (deep in town, or all nearby monsters too strong) does it fall back to the coarse spawn-area /
         // warp logic below to relocate.
-        if (this.TryFindNearestMonsterGround(map, out var monsterGround))
+        if (this.TryFindNearestMonsterGround(map, out var monsterGround, out var monster))
         {
-            this._destination = monsterGround;
-            this._hasDestination = true;
             if (await this.TravelTowardAsync(map, monsterGround, cancellationToken).ConfigureAwait(false))
             {
+                this.SetDestination(map, monsterGround);
                 this._emptyGroundSince = null;
                 return;
             }
 
-            // Unreachable monster (e.g. across a river): drop it and fall through to pick a spawn-area ground
-            // or warp, instead of re-targeting the same unreachable monster every tick.
-            this._hasDestination = false;
+            // Unreachable monster (e.g. across a river): drop sticky homing target, record cooldown,
+            // and fall through while preserving any active spawn-area destination and cached travel path.
+            this._homingTarget = null;
+            this.RecordUnreachableTarget(monster);
         }
 
         // Nothing to fight here. If we still have a destination to reach, keep walking towards it. If the
-        // route turns out to be impossible (e.g. across a river), drop it and fall through to pick another
-        // ground in this same tick instead of standing still.
+        // route turns out to be impossible (e.g. across a river), drop it and wait out the empty-ground grace.
         if (this._hasDestination && this._player.GetDistanceTo(this._destination) > HuntingRange)
         {
             if (!await this.TravelTowardAsync(map, this._destination, cancellationToken).ConfigureAwait(false))
             {
-                // Impossible route: drop the destination and wait out the empty-ground grace before
-                // picking another one. Re-picking immediately turned a pocket of unreachable picks
-                // into a full-tick churn - a new far-away ground every second, hammering the path
-                // finder without the bot ever moving.
+                // Impossible route: drop the destination and cached path, then wait out the empty-ground
+                // grace before picking another one. Re-picking immediately turned a pocket of unreachable
+                // picks into a full-tick churn - hammering the pathfinder without the bot ever moving.
                 this._hasDestination = false;
-                this._emptyGroundSince ??= DateTime.UtcNow;
+                this.ClearTravelPath();
+                this._emptyGroundSince ??= this.UtcNow();
             }
 
             return;
@@ -280,8 +302,9 @@ internal sealed partial class BotNavigator
         this._hasDestination = false;
         if (!inSafezone)
         {
-            this._emptyGroundSince ??= DateTime.UtcNow;
-            if (DateTime.UtcNow - this._emptyGroundSince < EmptyGroundGrace)
+            var nowUtc = this.UtcNow();
+            this._emptyGroundSince ??= nowUtc;
+            if (nowUtc - this._emptyGroundSince < EmptyGroundGrace)
             {
                 return;
             }
@@ -289,7 +312,7 @@ internal sealed partial class BotNavigator
 
         this._emptyGroundSince = null;
 
-        if (leaderToFollow is null && await this.TryWarpToBetterMapAsync().ConfigureAwait(false))
+        if (leaderToFollow is null && await this.TryWarpToBetterMapAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -316,6 +339,6 @@ internal sealed partial class BotNavigator
         // high-level bots farm level-5 mobs on Lorencia forever (with the experience penalty) instead
         // of moving on to their level's maps. TryWarpToBetterMapAsync itself only fires when another
         // map is meaningfully better (margin + cooldown), so a bot on an adequate map stays put.
-        return await this.TryWarpToBetterMapAsync().ConfigureAwait(false);
+        return await this.TryWarpToBetterMapAsync(cancellationToken).ConfigureAwait(false);
     }
 }

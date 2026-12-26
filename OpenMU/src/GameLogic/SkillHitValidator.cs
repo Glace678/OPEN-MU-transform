@@ -19,7 +19,11 @@ public class SkillHitValidator
 
     private static readonly TimeSpan MaxAnimationToHitDelay = TimeSpan.FromSeconds(10);
 
+    private static readonly TimeSpan FastHitThreshold = TimeSpan.FromSeconds(1);
+
     private readonly ILogger _logger;
+
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// The counter which keeps the expected count of the next animation and hit.
@@ -43,9 +47,11 @@ public class SkillHitValidator
     /// Initializes a new instance of the <see cref="SkillHitValidator"/> class.
     /// </summary>
     /// <param name="logger">The logger.</param>
-    public SkillHitValidator(ILogger logger)
+    /// <param name="timeProvider">The time provider used for monotonic hit timing checks.</param>
+    public SkillHitValidator(ILogger logger, TimeProvider? timeProvider = null)
     {
         this._logger = logger;
+        this._timeProvider = timeProvider ?? TimeProvider.System;
         this._counter.Reset();
     }
 
@@ -108,7 +114,12 @@ public class SkillHitValidator
         }
 
         this.LastRegisteredSkillId = skillId;
-        this._hits[animationCounter] = new HitEntry(skillId, DateTime.UtcNow, true, 0);
+        this._hits[animationCounter] = new HitEntry(
+            skillId,
+            this._timeProvider.GetTimestamp(),
+            true,
+            true,
+            0);
         return true;
     }
 
@@ -195,16 +206,18 @@ public class SkillHitValidator
             return (false, false);
         }
 
-        var now = DateTime.UtcNow;
-        var timestampDiff = now - animationEntry.TimeStamp;
-        if (timestampDiff > MaxAnimationToHitDelay)
+        var nowTimestamp = this._timeProvider.GetTimestamp();
+        var animationElapsed = this._timeProvider.GetElapsedTime(animationEntry.Timestamp, nowTimestamp);
+        if (animationElapsed > MaxAnimationToHitDelay)
         {
             this._logger.LogWarning("Possible Hacker - Skill Hit Invalid because of too high time difference between animation and hit.");
             return (false, true);
         }
 
         var currentHitEntry = this._hits[hitCounter];
-        if (!currentHitEntry.IsAnimation && currentHitEntry.TimeStamp != default && currentHitEntry.TimeStamp >= now.AddSeconds(-1))
+        if (!currentHitEntry.IsAnimation
+            && currentHitEntry.HasTimestamp
+            && this._timeProvider.GetElapsedTime(currentHitEntry.Timestamp, nowTimestamp) <= FastHitThreshold)
         {
             // probably speed too high to allow any check
             this._hits[animationCounter] = animationEntry with
@@ -212,16 +225,16 @@ public class SkillHitValidator
                 HitCount = animationEntry.HitCount + 1,
             };
             this._logger.LogDebug($"Hits are too fast, skipping validity check.");
-            this._hits[hitCounter] = new HitEntry(skillId, now, false, 0);
+            this._hits[hitCounter] = new HitEntry(skillId, nowTimestamp, true, false, 0);
             return (true, true);
         }
 
         var newCount = animationEntry.HitCount + 1;
         this._hits[animationCounter] = animationEntry with { HitCount = newCount };
-        this._hits[hitCounter] = new HitEntry(skillId, now, false, 0);
+        this._hits[hitCounter] = new HitEntry(skillId, nowTimestamp, true, false, 0);
 
         return (true, true);
     }
 
-    private record struct HitEntry(ushort Skill, DateTime TimeStamp, bool IsAnimation, int HitCount);
+    private record struct HitEntry(ushort Skill, long Timestamp, bool HasTimestamp, bool IsAnimation, int HitCount);
 }

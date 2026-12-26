@@ -126,9 +126,11 @@ public class HitAction
         {
             var powerUp = target.Attributes.CreateElement(powerUpDef);
             var powerUpDuration = target.Attributes.CreateDurationElement(effectDefinition.Duration);
+            var effectClock = target is Player targetPlayer ? targetPlayer.TimeProvider : player.TimeProvider;
+            var duration = TimeSpan.FromSeconds(powerUpDuration.Value);
             var magicEffect = powerUpDef.TargetAttribute == Stats.IsPoisoned
-                ? new PoisonMagicEffect(powerUp, effectDefinition, TimeSpan.FromSeconds(powerUpDuration.Value), player, target)
-                : new MagicEffect(powerUp, effectDefinition, TimeSpan.FromSeconds(powerUpDuration.Value));
+                ? new PoisonMagicEffect(effectClock, powerUp, effectDefinition, duration, player, target)
+                : new MagicEffect(powerUp, effectDefinition, duration);
             await target.MagicEffectList.AddEffectAsync(magicEffect).ConfigureAwait(false);
             effectApplied = true;
         }

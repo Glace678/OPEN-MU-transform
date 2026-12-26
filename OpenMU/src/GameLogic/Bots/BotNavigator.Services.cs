@@ -23,27 +23,28 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
-    /// <summary>Manhattan distance between the center of the spawn area and the given point.</summary>
     /// <summary>
     /// Returns the time of the next supply check, spread around <see cref="ShoppingCooldown"/> so that bots
     /// which just shopped together don't queue up at the merchant together again.
     /// </summary>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
     /// <returns>The time of the next supply check.</returns>
-    private static DateTime NextShoppingCheckUtc()
+    private static DateTime NextShoppingCheckUtc(DateTime nowUtc)
     {
         var spread = 1 + (((Rand.NextDouble() * 2) - 1) * ShoppingSpread);
-        return DateTime.UtcNow + (ShoppingCooldown * spread);
+        return nowUtc + (ShoppingCooldown * spread);
     }
 
     /// <summary>
     /// Returns the time of the next buff consideration, spread around <see cref="BuffCooldown"/> so that bots
     /// which just went to the buff NPC together don't line up there again.
     /// </summary>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
     /// <returns>The time of the next buff consideration.</returns>
-    private static DateTime NextBuffCheckUtc()
+    private static DateTime NextBuffCheckUtc(DateTime nowUtc)
     {
         var spread = 1 + (((Rand.NextDouble() * 2) - 1) * BuffSpread);
-        return DateTime.UtcNow + (BuffCooldown * spread);
+        return nowUtc + (BuffCooldown * spread);
     }
 
     /// <summary>
@@ -52,48 +53,25 @@ internal sealed partial class BotNavigator
     /// walks up to it and trades - selling junk loot and restocking potions with Zen.
     /// </summary>
     /// <returns>True, if the shopping trip consumed this tick.</returns>
-    private async ValueTask<bool> TryShoppingAsync(GameMap map, bool inSafezone, CancellationToken cancellationToken)
+    internal async ValueTask<bool> TryShoppingAsync(GameMap map, bool inSafezone, CancellationToken cancellationToken)
     {
-        if (this._shoppingTarget is { } target)
+        if (!ReferenceEquals(this._player.CurrentMap, map))
         {
-            if (this._player.GetDistanceTo(target) > MerchantTalkRange)
-            {
-                if (!await this.TravelTowardAsync(map, target, cancellationToken).ConfigureAwait(false))
-                {
-                    // No way to the merchant from here - give up this trip and don't retry every
-                    // check interval (an unreachable merchant stays unreachable for a while; a bot
-                    // retrying twice a minute wastes its hunting time on futile marches).
-                    this._player.Logger.LogDebug(
-                        "Bot '{Name}' gives up its shopping trip: no route to the merchant at {Target}.",
-                        this._player.Name, target);
-                    this._shoppingTarget = null;
-                    this._player.IsOnShoppingTrip = false;
-                    this._nextShoppingCheckUtc = NextShoppingCheckUtc();
-                }
-
-                return true;
-            }
-
-            // The trade itself runs in the MU Helper tick, not here: selling and buying mutate the
-            // inventory and the Zen of a character whose combat tick may be running at this very moment
-            // (the open NPC dialog only holds off the NEXT tick) - and both write through the same,
-            // not-thread-safe persistence context. The same rule as for every other bot-initiated mutation,
-            // see PendingBotActions. The jewels are spent right after the trade, in the same tick.
-            this._player.PendingBotActions.Enqueue(() => this.TradeAndUpgradeAsync(map, target));
-
-            this._shoppingTarget = null;
-            this._player.IsOnShoppingTrip = false;
-            this._nextShoppingCheckUtc = NextShoppingCheckUtc();
-            this._lastMoveUtc = DateTime.UtcNow; // standing at the shop is not "stuck"
-            return true;
+            this.ResetNavigationState(this._player.CurrentMap);
+            return false;
         }
 
-        if (DateTime.UtcNow < this._nextShoppingCheckUtc)
+        if (this._shoppingTarget is { } target)
+        {
+            return await this.TryAdvanceShoppingTripAsync(map, target, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (this.UtcNow() < this._nextShoppingCheckUtc)
         {
             return false;
         }
 
-        this._nextShoppingCheckUtc = DateTime.UtcNow + ShoppingCheckInterval;
+        this._nextShoppingCheckUtc = this.UtcNow() + ShoppingCheckInterval;
         if (!BotShoppingHandler.NeedsShopping(this._player))
         {
             return false;
@@ -107,10 +85,10 @@ internal sealed partial class BotNavigator
             // hometown and shops there; the better-map logic takes it back hunting afterward.
             if (this.TryGetHomeEscapeGate(out var homeGate, out var homeMap, out _))
             {
-                this._travelPath = null;
-                this._hasDestination = false;
-                this._lastWarpUtc = DateTime.UtcNow;
-                this._nextShoppingCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
+                this.ResetNavigationState(null);
+                this.ResetWarpScanBackoff();
+                this._lastWarpUtc = this.UtcNow();
+                this._nextShoppingCheckUtc = this.UtcNow(); // start the trip on the new map right away
                 this._player.Logger.LogDebug(
                     "Bot '{Name}' warps home to {Map} for a shopping trip - no merchant on its map.", this._player.Name,
                     homeMap.Name);
@@ -118,15 +96,69 @@ internal sealed partial class BotNavigator
                 return true;
             }
 
-            this._nextShoppingCheckUtc = NextShoppingCheckUtc();
+            this._nextShoppingCheckUtc = NextShoppingCheckUtc(this.UtcNow());
             return false;
         }
 
         await this.TryWarpIntoTownAsync(map, inSafezone).ConfigureAwait(false);
+        if (!ReferenceEquals(this._player.CurrentMap, map))
+        {
+            this.ResetNavigationState(this._player.CurrentMap);
+            return true;
+        }
 
+        this._navigationMap = map;
         this._shoppingTarget = merchantPosition;
         this._player.IsOnShoppingTrip = true;
         this._player.Logger.LogDebug("Bot '{Name}' heads to the merchant for a shopping trip.", this._player.Name);
+        return true;
+    }
+
+    private async ValueTask<bool> TryAdvanceShoppingTripAsync(
+        GameMap map, Point target, CancellationToken cancellationToken)
+    {
+        if (!ReferenceEquals(this._player.CurrentMap, map) || !ReferenceEquals(this._navigationMap, map))
+        {
+            this.ResetNavigationState(this._player.CurrentMap);
+            return false;
+        }
+
+        if (this._player.GetDistanceTo(target) > MerchantTalkRange)
+        {
+            if (!await this.TravelTowardAsync(map, target, cancellationToken).ConfigureAwait(false))
+            {
+                if (!ReferenceEquals(this._player.CurrentMap, map))
+                {
+                    this.ResetNavigationState(this._player.CurrentMap);
+                    return true;
+                }
+
+                // No way to the merchant from here - give up this trip and don't retry every
+                // check interval (an unreachable merchant stays unreachable for a while; a bot
+                // retrying twice a minute wastes its hunting time on futile marches).
+                this._player.Logger.LogDebug(
+                    "Bot '{Name}' gives up its shopping trip: no route to the merchant at {Target}.",
+                    this._player.Name, target);
+                this._shoppingTarget = null;
+                this._player.IsOnShoppingTrip = false;
+                this._nextShoppingCheckUtc = NextShoppingCheckUtc(this.UtcNow());
+            }
+
+            return true;
+        }
+
+        // The trade itself runs in the MU Helper tick, not here: selling and buying mutate the
+        // inventory and the Zen of a character whose combat tick may be running at this very moment
+        // (the open NPC dialog only holds off the NEXT tick) - and both write through the same,
+        // not-thread-safe persistence context. The same rule as for every other bot-initiated mutation,
+        // see PendingBotActions. The jewels are spent right after the trade, in the same tick.
+        this._player.PendingBotActions.Enqueue(() => this.TradeAndUpgradeAsync(map, target));
+
+        var nowUtc = this.UtcNow();
+        this._shoppingTarget = null;
+        this._player.IsOnShoppingTrip = false;
+        this._nextShoppingCheckUtc = NextShoppingCheckUtc(nowUtc);
+        this._lastMoveUtc = nowUtc; // standing at the shop is not "stuck"
         return true;
     }
 
@@ -135,10 +167,20 @@ internal sealed partial class BotNavigator
     /// potions and - still standing safely at the shop with the dialog closed - spend a few of the
     /// looted jewels on the own gear, the player-like moment for it (see <see cref="BotJewelHandler"/>).
     /// </summary>
-    private async ValueTask TradeAndUpgradeAsync(GameMap map, Point merchantPosition)
+    internal async ValueTask TradeAndUpgradeAsync(GameMap map, Point merchantPosition)
     {
+        if (!ReferenceEquals(this._player.CurrentMap, map))
+        {
+            return;
+        }
+
         if (await BotShoppingHandler.TryTradeAsync(this._player, map, merchantPosition).ConfigureAwait(false))
         {
+            if (!ReferenceEquals(this._player.CurrentMap, map))
+            {
+                return;
+            }
+
             await BotJewelHandler.TryUpgradeGearAsync(this._player).ConfigureAwait(false);
         }
     }
@@ -154,46 +196,25 @@ internal sealed partial class BotNavigator
     /// <param name="inSafezone">Indicates whether the bot currently is in the safezone of the map.</param>
     /// <param name="cancellationToken">The token which aborts the travel wait on shutdown.</param>
     /// <returns>True, if the buff trip consumed this tick.</returns>
-    private async ValueTask<bool> TryBuffTripAsync(GameMap map, bool inSafezone, CancellationToken cancellationToken)
+    internal async ValueTask<bool> TryBuffTripAsync(GameMap map, bool inSafezone, CancellationToken cancellationToken)
     {
-        if (this._buffTarget is { } target)
+        if (!ReferenceEquals(this._player.CurrentMap, map))
         {
-            if (this._player.GetDistanceTo(target) > MerchantTalkRange)
-            {
-                if (!await this.TravelTowardAsync(map, target, cancellationToken).ConfigureAwait(false))
-                {
-                    // No way to the buff NPC from here - give up this trip and don't retry every
-                    // check interval: an unreachable NPC stays unreachable for a while, and a bot
-                    // retrying twice a minute wastes its hunting time on futile marches.
-                    this._player.Logger.LogDebug(
-                        "Bot '{Name}' gives up its buff trip: no route to the buff NPC at {Target}.", this._player.Name,
-                        target);
-                    this._buffTarget = null;
-                    this._player.IsOnBuffTrip = false;
-                    this._nextBuffCheckUtc = NextBuffCheckUtc();
-                }
-
-                return true;
-            }
-
-            // The dialog itself runs in the MU Helper tick, not here: it pauses the combat AI on the
-            // next tick and applies the effect to the character, a player-state mutation which must run
-            // where all other bot mutations run (see PendingBotActions).
-            this._player.PendingBotActions.Enqueue(() => this.ClaimBuffAsync(map, target));
-
-            this._buffTarget = null;
-            this._player.IsOnBuffTrip = false;
-            this._nextBuffCheckUtc = NextBuffCheckUtc();
-            this._lastMoveUtc = DateTime.UtcNow; // standing at the buff NPC is not "stuck"
-            return true;
+            this.ResetNavigationState(this._player.CurrentMap);
+            return false;
         }
 
-        if (DateTime.UtcNow < this._nextBuffCheckUtc)
+        if (this._buffTarget is { } target)
+        {
+            return await this.TryAdvanceBuffTripAsync(map, target, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (this.UtcNow() < this._nextBuffCheckUtc)
         {
             return false;
         }
 
-        this._nextBuffCheckUtc = DateTime.UtcNow + BuffCheckInterval;
+        this._nextBuffCheckUtc = this.UtcNow() + BuffCheckInterval;
         if (BotBuffHandler.TryGetApplicableBuff(this._player) is null)
         {
             // No buff dialog NPC configured (data without an Elf Soldier) or the bot does not qualify
@@ -208,25 +229,77 @@ internal sealed partial class BotNavigator
             // hunting afterward.
             if (this.TryGetHomeEscapeGate(out var homeGate, out var homeMap, out _))
             {
-                this._travelPath = null;
-                this._hasDestination = false;
-                this._lastWarpUtc = DateTime.UtcNow;
-                this._nextBuffCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
+                this.ResetNavigationState(null);
+                this.ResetWarpScanBackoff();
+                this._lastWarpUtc = this.UtcNow();
+                this._nextBuffCheckUtc = this.UtcNow(); // start the trip on the new map right away
                 this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.",
                     this._player.Name, homeMap.Name);
                 await this._player.WarpToAsync(homeGate).ConfigureAwait(false);
                 return true;
             }
 
-            this._nextBuffCheckUtc = NextBuffCheckUtc();
+            this._nextBuffCheckUtc = NextBuffCheckUtc(this.UtcNow());
             return false;
         }
 
         await this.TryWarpIntoTownAsync(map, inSafezone).ConfigureAwait(false);
+        if (!ReferenceEquals(this._player.CurrentMap, map))
+        {
+            this.ResetNavigationState(this._player.CurrentMap);
+            return true;
+        }
 
+        this._navigationMap = map;
         this._buffTarget = buffNpcPosition;
         this._player.IsOnBuffTrip = true;
         this._player.Logger.LogDebug("Bot '{Name}' heads to the buff NPC for its free buff.", this._player.Name);
+        return true;
+    }
+
+    private async ValueTask<bool> TryAdvanceBuffTripAsync(
+        GameMap map, Point target, CancellationToken cancellationToken)
+    {
+        if (!ReferenceEquals(this._player.CurrentMap, map) || !ReferenceEquals(this._navigationMap, map))
+        {
+            this.ResetNavigationState(this._player.CurrentMap);
+            return false;
+        }
+
+        if (this._player.GetDistanceTo(target) > MerchantTalkRange)
+        {
+            if (!await this.TravelTowardAsync(map, target, cancellationToken).ConfigureAwait(false))
+            {
+                if (!ReferenceEquals(this._player.CurrentMap, map))
+                {
+                    this.ResetNavigationState(this._player.CurrentMap);
+                    return true;
+                }
+
+                // No way to the buff NPC from here - give up this trip and don't retry every
+                // check interval: an unreachable NPC stays unreachable for a while, and a bot
+                // retrying twice a minute wastes its hunting time on futile marches.
+                this._player.Logger.LogDebug(
+                    "Bot '{Name}' gives up its buff trip: no route to the buff NPC at {Target}.", this._player.Name,
+                    target);
+                this._buffTarget = null;
+                this._player.IsOnBuffTrip = false;
+                this._nextBuffCheckUtc = NextBuffCheckUtc(this.UtcNow());
+            }
+
+            return true;
+        }
+
+        // The dialog itself runs in the MU Helper tick, not here: it pauses the combat AI on the
+        // next tick and applies the effect to the character, a player-state mutation which must run
+        // where all other bot mutations run (see PendingBotActions).
+        this._player.PendingBotActions.Enqueue(() => this.ClaimBuffAsync(map, target));
+
+        var nowUtc = this.UtcNow();
+        this._buffTarget = null;
+        this._player.IsOnBuffTrip = false;
+        this._nextBuffCheckUtc = NextBuffCheckUtc(nowUtc);
+        this._lastMoveUtc = nowUtc; // standing at the buff NPC is not "stuck"
         return true;
     }
 
@@ -236,8 +309,13 @@ internal sealed partial class BotNavigator
     /// </summary>
     /// <param name="map">The current map.</param>
     /// <param name="buffNpcPosition">The position of the buff NPC.</param>
-    private async ValueTask ClaimBuffAsync(GameMap map, Point buffNpcPosition)
+    internal async ValueTask ClaimBuffAsync(GameMap map, Point buffNpcPosition)
     {
+        if (!ReferenceEquals(this._player.CurrentMap, map))
+        {
+            return;
+        }
+
         await BotBuffHandler.TryRequestBuffAsync(this._player, map, buffNpcPosition).ConfigureAwait(false);
     }
 
@@ -365,8 +443,7 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        this._travelPath = null;
-        this._hasDestination = false;
+        this.ResetNavigationState(map);
         await this._player.WarpToAsync(townGate).ConfigureAwait(false);
     }
 }

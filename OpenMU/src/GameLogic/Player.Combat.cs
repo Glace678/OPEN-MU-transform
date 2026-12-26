@@ -45,7 +45,8 @@ public partial class Player
     /// <summary>
     /// Gets the skill hit validator.
     /// </summary>
-    public SkillHitValidator SkillHitValidator => this._skillHitValidator ??= new SkillHitValidator(this.Logger);
+    public SkillHitValidator SkillHitValidator =>
+        this._skillHitValidator ??= new SkillHitValidator(this.Logger, this.TimeProvider);
 
     /// <summary>
     /// Gets the magic effect list.

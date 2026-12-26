@@ -1,4 +1,4 @@
-﻿// <copyright file="Point.cs" company="MUnique">
+// <copyright file="Point.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -51,12 +51,24 @@ public record struct Point(byte X, byte Y)
     /// <returns>The distance between this point and another point.</returns>
     public double EuclideanDistanceTo(Point otherPoint)
     {
-        return Math.Sqrt(Math.Pow(Math.Abs(this.X - otherPoint.X), 2) + Math.Pow(Math.Abs(this.Y - otherPoint.Y), 2));
+        return Math.Sqrt(this.SquaredDistanceTo(otherPoint));
     }
 
     /// <inheritdoc/>
     public override string ToString()
     {
         return $"{this.X}, {this.Y}";
+    }
+
+    /// <summary>
+    /// Gets the squared euclidean distance between this point and another point.
+    /// </summary>
+    /// <param name="otherPoint">The other point.</param>
+    /// <returns>The squared distance between this point and another point.</returns>
+    internal int SquaredDistanceTo(Point otherPoint)
+    {
+        int dx = this.X - otherPoint.X;
+        int dy = this.Y - otherPoint.Y;
+        return (dx * dx) + (dy * dy);
     }
 }

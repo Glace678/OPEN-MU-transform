@@ -134,13 +134,23 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// <summary>Search limit for the travel pathfinder, generous enough for a full cross-map route.</summary>
     private const int TravelSearchLimit = 20000;
 
-    /// <summary>Heuristic weight while traveling: high enough to make the A* search greedy and cheap over long routes.</summary>
-    private const int TravelHeuristicWeight = 12;
+    /// <summary>
+    /// Heuristic weight while traveling: keeps weighted A* fast on obstructed maps without severe distortion.
+    /// </summary>
+    private const int TravelHeuristicWeight = 2;
 
     private const int MaxPointPickAttempts = 25;
 
     /// <summary>A party member keeps within this distance (tiles) of its leader; beyond it, it walks back.</summary>
     private const int FollowDistance = 10;
+
+    /// <summary>
+    /// Distance (tiles) a cooled-down target must move from its failed position to reset its cooldown early.
+    /// </summary>
+    private const int UnreachableTargetMoveResetDistance = 4;
+
+    /// <summary>Maximum number of per-bot unreachable target cooldown entries retained at once.</summary>
+    private const int MaxUnreachableTargetCooldowns = 64;
 
     /// <summary>
     /// Hunting grounds closer than this (tiles) to a recent death site are avoided after the same
@@ -199,6 +209,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
     private static readonly TimeSpan WarpCooldown = TimeSpan.FromMinutes(3);
 
     /// <summary>
+    /// Backoff after a warp scan finds no better map, avoiding full-world scans on every 1-second tick
+    /// while stationary on an optimal map. Bypassed immediately on level, map, defense, or barren changes.
+    /// </summary>
+    internal static readonly TimeSpan WarpNoCandidateBackoff = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// How long a bot may go without landing a single hit before it treats its map as barren and steps
     /// down (see <see cref="TryPickEasierMap"/>). Long enough that a walk across a map, a merchant trip
     /// or a quiet stretch between spawns does not count as one.
@@ -239,6 +255,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     private static readonly TimeSpan StuckWithMonstersTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>Cooldown before retrying whole-map pathfinding to a previously unreachable monster or event target.</summary>
+    private static readonly TimeSpan UnreachableTargetCooldownDuration = TimeSpan.FromSeconds(15);
+
+    /// <summary>Cooldown before retrying whole-map pathfinding to a previously unreachable party leader.</summary>
+    private static readonly TimeSpan UnreachableLeaderCooldownDuration = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// A pool of full-map pathfinders for long-distance travel. The pooled (scoped) pathfinder rejects
     /// start/end further apart than ~16 tiles, so travel uses a <see cref="FullGridNetwork"/> which resolves
@@ -249,26 +271,56 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     private static readonly int TravelPathFinderPoolSize = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
 
-    private static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize,
+    internal static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize,
         TravelPathFinderPoolSize);
 
     private static readonly ConcurrentBag<PathFinder> TravelPathFinders = CreateTravelPathFinderPool();
 
     private readonly OfflinePlayer _player;
 
+    private readonly TimeProvider _timeProvider;
+
+    private readonly Func<CancellationToken, ValueTask>? _evaluateAsyncOverride;
+
+    private readonly Func<DateTime>? _utcNowProvider;
+
     private readonly CancellationTokenSource _cts = new();
 
-    private Timer? _timer;
+    private readonly Dictionary<ushort, UnreachableTargetCooldown> _unreachableTargets = new();
+
+    private readonly PeriodicTimer _timer;
+
+    private LeaderFollowCooldown? _leaderFollowCooldown;
+
+    private Task? _loopTask;
 
     private DateTime? _emptyGroundSince;
 
     private int _isEvaluating;
 
+    private GameMap? _navigationMap;
+
     private Point _destination;
 
     private bool _hasDestination;
 
+    private Monster? _homingTarget;
+
     private DateTime _lastWarpUtc = DateTime.MinValue;
+
+    private DateTime _nextWarpScanUtc = DateTime.MinValue;
+
+    private GameMapDefinition? _lastWarpScanMap;
+
+    private int _lastWarpScanPlainLevel = -1;
+
+    private bool _lastWarpScanWasBarren;
+
+    private float _lastWarpScanDefensePvm;
+
+    private float _lastWarpScanMaxHealth;
+
+    private readonly List<(WarpInfo Warp, GameMapDefinition Map, int Level)> _warpCandidates = new();
 
     private Point _lastPosition;
 
@@ -291,7 +343,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// When the bot considers a buff trip again. Like the shopping check, the first one is spread over the
     /// cooldown (not "now"), so bots don't all march to the Elf Soldier at once.
     /// </summary>
-    private DateTime _nextBuffCheckUtc = DateTime.UtcNow + (BuffCooldown * Rand.NextDouble());
+    private DateTime _nextBuffCheckUtc;
 
     /// <summary>
     /// When this bot looks at its supplies again. Bots come up with the server, so starting them all at
@@ -299,11 +351,11 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// was the same for everyone, nothing ever broke that herd apart again. The first check is therefore
     /// spread over the cooldown, and every following one is spread around it.
     /// </summary>
-    private DateTime _nextShoppingCheckUtc = DateTime.UtcNow + (ShoppingCooldown * Rand.NextDouble());
+    private DateTime _nextShoppingCheckUtc;
 
     private DateTime? _resetDueAtUtc;
 
-    private short _leaderMapNumber;
+    private short? _leaderMapNumber;
 
     private DateTime _leaderOnMapSinceUtc = DateTime.MinValue;
 
@@ -312,32 +364,208 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     /// <param name="player">The bot player.</param>
     public BotNavigator(OfflinePlayer player)
+        : this(player, null, null, null)
     {
-        this._player = player;
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="timeProvider">The optional time provider for periodic ticks and settle timing.</param>
+    public BotNavigator(OfflinePlayer player, TimeProvider? timeProvider)
+        : this(player, timeProvider, null, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class with an optional UTC clock override.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="utcNowProvider">Optional UTC clock override for deterministic tests.</param>
+    public BotNavigator(OfflinePlayer player, Func<DateTime>? utcNowProvider)
+        : this(player, null, null, utcNowProvider)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class with an optional evaluation hook for tests.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="timeProvider">The optional time provider for periodic ticks and settle timing.</param>
+    /// <param name="evaluateAsyncOverride">Optional evaluation callback used by deterministic concurrency tests.</param>
+    internal BotNavigator(
+        OfflinePlayer player,
+        TimeProvider? timeProvider,
+        Func<CancellationToken, ValueTask>? evaluateAsyncOverride)
+        : this(player, timeProvider, evaluateAsyncOverride, null)
+    {
+    }
+
+    private BotNavigator(
+        OfflinePlayer player,
+        TimeProvider? timeProvider,
+        Func<CancellationToken, ValueTask>? evaluateAsyncOverride,
+        Func<DateTime>? utcNowProvider)
+    {
+        this._player = player;
+        this._timeProvider = timeProvider ?? player.TimeProvider;
+        this._evaluateAsyncOverride = evaluateAsyncOverride;
+        this._utcNowProvider = utcNowProvider;
+        this._timer = new PeriodicTimer(EvaluationInterval, this._timeProvider);
+        var nowUtc = this.UtcNow();
+        this._nextBuffCheckUtc = nowUtc + (BuffCooldown * Rand.NextDouble());
+        this._nextShoppingCheckUtc = nowUtc + (ShoppingCooldown * Rand.NextDouble());
+    }
+
+    internal int FailedTravelPathSearchCount { get; private set; }
+
+    internal int UnreachableTargetCooldownCount => this._unreachableTargets.Count;
+
+    internal bool HasLeaderFollowCooldown => this._leaderFollowCooldown.HasValue;
+
+    /// <summary>Gets the active sticky homing target, if any.</summary>
+    internal Monster? HomingTarget => this._homingTarget;
+
+    internal GameMap? NavigationMap => this._navigationMap;
+
+    internal bool HasDestination => this._hasDestination;
+
+    internal Point Destination => this._destination;
+
+    /// <summary>Gets the currently cached travel path, if any.</summary>
+    internal IList<PathResultNode>? TravelPath => this._travelPath;
+
+    internal int TravelPathIndex => this._travelPathIndex;
+
+    internal Point TravelPathTarget => this._travelPathTarget;
+
+    internal Point? ShoppingTarget => this._shoppingTarget;
+
+    internal Point? BuffTarget => this._buffTarget;
+
+    internal DateTime? ResetDueAtUtc
+    {
+        get => this._resetDueAtUtc;
+        set => this._resetDueAtUtc = value;
+    }
     /// <summary>
     /// Starts the periodic navigation evaluation. The start delay is jittered per bot, so hundreds of
     /// navigators do not all fire on the same second boundary (smoother load, less robotic synchrony).
     /// </summary>
     public void Start()
     {
-        // The token is captured ONCE, not read from the (later disposed) source on every shot: a timer
-        // callback which is already running when Dispose gets rid of the source would throw an
-        // ObjectDisposedException right in the callback - unhandled, on a thread pool thread, taking the
-        // whole server process down with it. Same pattern as the MU Helper tick.
-        var cancellationToken = this._cts.Token;
-        this._timer ??= new Timer(
-            state => _ = this.SafeEvaluateAsync(cancellationToken),
-            null,
-            TimeSpan.FromMilliseconds(2000 + Rand.NextInt(0, 1500)),
-            EvaluationInterval);
+        if (this._loopTask is not null || this.IsDisposing || this.IsDisposed)
+        {
+            return;
+        }
+
+        this._loopTask = this.RunLoopAsync(this._cts.Token);
+    }
+
+    internal void SetMapScopedStateForTest(
+        GameMap map,
+        Point? destination = null,
+        Point? shoppingTarget = null,
+        Point? buffTarget = null)
+    {
+        this._navigationMap = map;
+        if (destination is { } dest)
+        {
+            this._destination = dest;
+            this._hasDestination = true;
+        }
+
+        if (shoppingTarget is { } shop)
+        {
+            this._shoppingTarget = shop;
+            this._player.IsOnShoppingTrip = true;
+        }
+
+        if (buffTarget is { } buff)
+        {
+            this._buffTarget = buff;
+            this._player.IsOnBuffTrip = true;
+        }
+    }
+
+    /// <summary>
+    /// Clears all map-scoped navigation state and associates subsequent state with <paramref name="map"/>.
+    /// </summary>
+    private void ResetNavigationState(GameMap? map)
+    {
+        this._navigationMap = map;
+        this._destination = default;
+        this._hasDestination = false;
+        this._homingTarget = null;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
+        this._shoppingTarget = null;
+        this._buffTarget = null;
+        this._player.IsOnShoppingTrip = false;
+        this._player.IsOnBuffTrip = false;
+        this._emptyGroundSince = null;
+    }
+
+    /// <summary>
+    /// Detects map transitions and resets all map-scoped navigation state when the active map changed.
+    /// </summary>
+    /// <returns>True, if a map transition was detected and state was reset.</returns>
+    private bool EnsureCurrentMapState(GameMap currentMap)
+    {
+        if (ReferenceEquals(this._navigationMap, currentMap))
+        {
+            return false;
+        }
+
+        this.ResetNavigationState(currentMap);
+        this._lastPosition = this._player.Position;
+        this._lastMoveUtc = this.UtcNow();
+        return true;
+    }
+
+    private bool TrySyncActiveMap(ref GameMap map)
+    {
+        if (this._player.CurrentMap is not { } liveMap)
+        {
+            this.ResetNavigationState(null);
+            return false;
+        }
+
+        if (!ReferenceEquals(liveMap, map))
+        {
+            map = liveMap;
+            this.EnsureCurrentMapState(map);
+        }
+
+        return true;
+    }
+
+    private void SetDestination(GameMap map, Point destination)
+    {
+        this._navigationMap = map;
+        this._destination = destination;
+        this._hasDestination = true;
     }
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
-        await this._cts.CancelAsync().ConfigureAwait(false);
+        this._timer.Dispose();
+        try
+        {
+            await this._cts.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already cancelled and disposed synchronously.
+        }
+
+        await this.AwaitLoopShutdownAsync().ConfigureAwait(false);
+        this._navigationMap = null;
+        this._homingTarget = null;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
@@ -346,23 +574,183 @@ internal sealed partial class BotNavigator : AsyncDisposable
     {
         if (disposing)
         {
-            this._timer?.Dispose();
-            this._timer = null;
+            this._timer.Dispose();
+            try
+            {
+                this._cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ignore if already disposed.
+            }
+
+            this._navigationMap = null;
+            this._homingTarget = null;
+            this.ClearTravelPath();
+            this.ClearUnreachableCooldowns();
             this._cts.Dispose();
         }
 
         base.Dispose(disposing);
     }
 
-    /// <summary>
-    /// A Manhattan distance heuristic (the pathfinder applies its own estimate multiplier), used to turn the
-    /// otherwise unguided search into A* for long-distance bot travel.
-    /// </summary>
-    private sealed class ManhattanTravelHeuristic : IHeuristic
-    {
-        public int HeuristicEstimateMultiplier { get; set; }
+    private DateTime UtcNow() => this._utcNowProvider?.Invoke() ?? this._timeProvider.GetUtcNow().UtcDateTime;
 
-        public int CalculateHeuristicDistance(Point location, Point target)
-            => this.HeuristicEstimateMultiplier * (Math.Abs(location.X - target.X) + Math.Abs(location.Y - target.Y));
+    private void ClearTravelPath()
+    {
+        this._travelPath = null;
+        this._travelPathIndex = 0;
+        this._travelPathTarget = default;
     }
+
+    private void ClearUnreachableCooldowns()
+    {
+        this._unreachableTargets.Clear();
+        this._leaderFollowCooldown = null;
+    }
+
+    private void ClearLeaderFollowCooldown()
+    {
+        this._leaderFollowCooldown = null;
+    }
+
+    private bool IsTargetOnUnreachableCooldown(IAttackable target, DateTime nowUtc)
+    {
+        if (!this._unreachableTargets.TryGetValue(target.Id, out var cooldown))
+        {
+            return false;
+        }
+
+        if (nowUtc >= cooldown.ExpiresAtUtc
+            || target.Position.EuclideanDistanceTo(cooldown.Position) > UnreachableTargetMoveResetDistance)
+        {
+            this._unreachableTargets.Remove(target.Id);
+            return false;
+        }
+
+        return true;
+    }
+
+    private void RecordUnreachableTarget(IAttackable target)
+    {
+        var nowUtc = this.UtcNow();
+        if (!this._unreachableTargets.ContainsKey(target.Id)
+            && this._unreachableTargets.Count >= MaxUnreachableTargetCooldowns)
+        {
+            this.PruneOrEvictUnreachableTargets(nowUtc);
+        }
+
+        this._unreachableTargets[target.Id] = new UnreachableTargetCooldown(
+            nowUtc + UnreachableTargetCooldownDuration,
+            target.Position);
+    }
+
+    private void PruneOrEvictUnreachableTargets(DateTime nowUtc)
+    {
+        List<ushort>? expired = null;
+        ushort oldestKey = 0;
+        var oldestExpiry = DateTime.MaxValue;
+        var hasOldest = false;
+
+        foreach (var entry in this._unreachableTargets)
+        {
+            if (entry.Value.ExpiresAtUtc <= nowUtc)
+            {
+                expired ??= new List<ushort>();
+                expired.Add(entry.Key);
+            }
+            else if (!hasOldest || entry.Value.ExpiresAtUtc < oldestExpiry)
+            {
+                oldestKey = entry.Key;
+                oldestExpiry = entry.Value.ExpiresAtUtc;
+                hasOldest = true;
+            }
+        }
+
+        if (expired is not null)
+        {
+            foreach (var key in expired)
+            {
+                this._unreachableTargets.Remove(key);
+            }
+        }
+
+        if (this._unreachableTargets.Count >= MaxUnreachableTargetCooldowns && hasOldest)
+        {
+            this._unreachableTargets.Remove(oldestKey);
+        }
+    }
+
+    private bool IsLeaderFollowOnCooldown(Player leader, GameMap map)
+    {
+        if (this._leaderFollowCooldown is not { } cooldown)
+        {
+            return false;
+        }
+
+        var nowUtc = this.UtcNow();
+        if (cooldown.LeaderId != leader.Id
+            || cooldown.MapNumber != map.Definition.Number
+            || nowUtc >= cooldown.ExpiresAtUtc
+            || leader.Position.EuclideanDistanceTo(cooldown.Position) > UnreachableTargetMoveResetDistance)
+        {
+            this._leaderFollowCooldown = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private void RecordUnreachableLeader(Player leader, GameMap map)
+    {
+        this._leaderFollowCooldown = new LeaderFollowCooldown(
+            leader.Id,
+            map.Definition.Number,
+            leader.Position,
+            this.UtcNow() + UnreachableLeaderCooldownDuration);
+    }
+
+    private async Task RunLoopAsync(CancellationToken cancellationToken)
+    {
+        var initialDelay = TimeSpan.FromMilliseconds(2000 + Rand.NextInt(0, 1500));
+        await Task.Delay(initialDelay, this._timeProvider, cancellationToken).ConfigureAwait(false);
+
+        while (await this._timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await this.SafeEvaluateAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask AwaitLoopShutdownAsync()
+    {
+        if (this._loopTask is not { } loopTask)
+        {
+            return;
+        }
+
+        try
+        {
+            await loopTask.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Expected during shutdown.
+        }
+        catch (Exception ex)
+        {
+            this._player.Logger.LogError(
+                ex,
+                "Error in bot navigator loop task for {Account}.",
+                this._player.AccountLoginName);
+        }
+    }
+
+    private readonly record struct UnreachableTargetCooldown(DateTime ExpiresAtUtc, Point Position);
+
+    private readonly record struct LeaderFollowCooldown(
+        ushort LeaderId,
+        short MapNumber,
+        Point Position,
+        DateTime ExpiresAtUtc);
 }

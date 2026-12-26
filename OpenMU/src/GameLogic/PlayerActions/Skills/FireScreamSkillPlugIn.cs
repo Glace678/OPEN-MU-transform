@@ -1,4 +1,4 @@
-﻿// <copyright file="FireScreamSkillPlugIn.cs" company="MUnique">
+// <copyright file="FireScreamSkillPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -21,6 +21,8 @@ using MUnique.OpenMU.PlugIns;
 [Guid("7E2F9B4A-D6C1-4F8E-A3B5-21E8C7F9D541")]
 public class FireScreamSkillPlugIn : IAreaSkillPlugIn
 {
+    private static readonly TimeSpan ExplosionDelay = TimeSpan.FromMilliseconds(100);
+
     /// <inheritdoc />
     public short Key => 78;
 
@@ -78,26 +80,77 @@ public class FireScreamSkillPlugIn : IAreaSkillPlugIn
             return false;
         }
 
-        var explosionTargets = target.CurrentMap?
+        var expectedMap = target.CurrentMap;
+        var explosionTargets = expectedMap?
             .GetAttackablesInRange(target.Position, this.Radius)
             .Where(a => a.GetDistanceTo(target) <= this.Radius)
             .Where(FilterTarget)
+            .Select(a => new TrackedTarget(a, new SkillHitLifetime(a)))
             .ToList() ?? [];
-        if (explosionTargets.Count == 0)
+        if (explosionTargets.Count == 0 || expectedMap is null)
         {
             return;
         }
 
-        // Delay the explosion a little bit, so the client can show the hit values staggered
-        await Task.Delay(100).ConfigureAwait(false);
+        var attackerLife = attacker is IAttackable attackableAttacker
+            ? new SkillHitLifetime(attackableAttacker)
+            : default;
+        var timeProvider = attacker is Player attackerPlayer ? attackerPlayer.TimeProvider : TimeProvider.System;
+        await ApplyExplosionAsync(attacker, attackerLife, expectedMap, explosionTargets, explosionDamage, timeProvider)
+            .ConfigureAwait(false);
+    }
 
-        foreach (var explosionTarget in explosionTargets)
+    private static async ValueTask ApplyExplosionAsync(
+        IAttacker attacker,
+        SkillHitLifetime attackerLife,
+        GameMap expectedMap,
+        List<TrackedTarget> explosionTargets,
+        uint explosionDamage,
+        TimeProvider timeProvider)
+    {
+        // Delay the explosion a little bit, so the client can show the hit values staggered
+        await Task.Delay(ExplosionDelay, timeProvider).ConfigureAwait(false);
+
+        if (!CanAttackerApplyExplosion(attacker, attackerLife, expectedMap))
         {
-            if (explosionTarget.IsActive() && explosionTarget.IsAlive && !explosionTarget.IsAtSafezone())
+            return;
+        }
+
+        foreach (var (explosionTarget, targetLife) in explosionTargets)
+        {
+            if (!CanAttackerApplyExplosion(attacker, attackerLife, expectedMap))
             {
-                // We just need to apply the damage, so we can resort to the bleeding damage method which has DamageAttributes.Undefined
+                return;
+            }
+
+            if (targetLife.IsCurrent(explosionTarget)
+                && explosionTarget.IsActive()
+                && explosionTarget.IsAlive
+                && !explosionTarget.IsAtSafezone()
+                && explosionTarget.CurrentMap == expectedMap)
+            {
+                // Resort to the bleeding damage method which has DamageAttributes.Undefined.
                 await explosionTarget.ApplyBleedingDamageAsync(attacker, explosionDamage).ConfigureAwait(false);
             }
         }
     }
+
+    private static bool CanAttackerApplyExplosion(
+        IAttacker attacker,
+        SkillHitLifetime attackerLife,
+        GameMap expectedMap)
+    {
+        if (attacker is IAttackable attackableAttacker)
+        {
+            return attackerLife.IsCurrent(attackableAttacker)
+                && attackableAttacker.IsAlive
+                && attackableAttacker.IsActive()
+                && !attackableAttacker.IsAtSafezone()
+                && attackableAttacker.CurrentMap == expectedMap;
+        }
+
+        return true;
+    }
+
+    private readonly record struct TrackedTarget(IAttackable Target, SkillHitLifetime Lifetime);
 }

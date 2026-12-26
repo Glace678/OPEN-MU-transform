@@ -149,14 +149,15 @@ public static partial class AttackableExtensions
             }
         }
 
+        var sanitizedModifier = Math.Clamp(float.IsFinite(modifier) ? modifier : 1f, 0f, 1f);
         if (BalanceV1SkillResources.TryGetAbilityCost(attacker, attributeRequirement, skillEntry,
             out var routineAbilityCost))
         {
             // A positive reviewed AP cost remains positive even with stacked reduction effects.
-            return Math.Max(1, (int)(routineAbilityCost * Math.Clamp(float.IsFinite(modifier) ? modifier : 1, 0, 1)));
+            return Math.Max(1, (int)(routineAbilityCost * sanitizedModifier));
         }
 
-        return (int)((attributeRequirement.MinimumValue + extraCost) * modifier);
+        return Math.Max(0, (int)((attributeRequirement.MinimumValue + extraCost) * sanitizedModifier));
     }
 
     /// <summary>
@@ -231,21 +232,42 @@ public static partial class AttackableExtensions
             return skillAttributes;
         }
 
-        var baseSkills = new List<Skill> { skill };
-        baseSkills.AddRange(skillEntry.Skill.GetBaseSkills());
-
-        if (baseSkills.All(s => s.AttributeRelationships.Count == 0))
+        var current = skill;
+        while (current is not null && current.AttributeRelationships.Count == 0)
         {
-            return skillAttributes;
+            current = current.MasterDefinition?.ReplacedSkill;
         }
 
-        skillAttributes = skillEntry.Attributes = new AttributeSystem([], [], []);
+        if (current is null)
+        {
+            return null;
+        }
+
+        return CreateSkillAttributes(skillEntry, current, attackerSystem);
+    }
+
+    private static IAttributeSystem CreateSkillAttributes(
+        SkillEntry skillEntry,
+        Skill firstSkillWithRelationships,
+        IAttributeSystem attackerSystem)
+    {
+        var skillAttributes = skillEntry.Attributes = new AttributeSystem([], [], []);
         var levelElement = new SimpleElement(skillEntry.Level, AggregateType.AddRaw);
         skillEntry.PropertyChanged += (_, _) => levelElement.Value = skillEntry.Level;
         skillAttributes.AddElement(levelElement, Stats.SkillLevel);
-        foreach (var relationship in baseSkills.SelectMany(s => s.AttributeRelationships))
+
+        var current = firstSkillWithRelationships;
+        while (current is not null)
         {
-            skillAttributes.AddAttributeRelationship(relationship, attackerSystem, relationship.AggregateType);
+            if (current.AttributeRelationships.Count > 0)
+            {
+                foreach (var relationship in current.AttributeRelationships)
+                {
+                    skillAttributes.AddAttributeRelationship(relationship, attackerSystem, relationship.AggregateType);
+                }
+            }
+
+            current = current.MasterDefinition?.ReplacedSkill;
         }
 
         return skillAttributes;
