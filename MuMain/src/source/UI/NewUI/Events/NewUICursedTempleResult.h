@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "UI/NewUI/NewUIBase.h"
 #include "UI/NewUI/NewUIManager.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"
@@ -90,7 +92,7 @@ public:
     void SetMyTeam(SEASON3A::eCursedTempleTeam myteam);
 
 public:
-    void ReceiveCursedTempleGameResult(const BYTE* ReceiveBuffer);
+    void ReceiveCursedTempleGameResult(std::span<const BYTE> ReceiveBuffer);
     void ResetGameResultInfo();
 
 private:

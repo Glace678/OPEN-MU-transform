@@ -217,6 +217,169 @@ bool TempleSkillContract()
         && CheckFrame(legacy, Wire::ReadTempleSkill, verify, "legacy skill reply");
 }
 
+template<std::size_t PartyCount>
+std::array<BYTE, 14 + PartyCount * 5> TempleStateFrame(BYTE type = 0xC1)
+{
+    auto bytes = Frame<14 + PartyCount * 5>(0xBF, type);
+    bytes[3] = 0x01;
+    PutU16(bytes, 4, 420);
+    PutU16(bytes, 6, 0x0345);
+    bytes[8] = 171;
+    bytes[9] = 89;
+    bytes[10] = 3;
+    bytes[11] = 2;
+    bytes[12] = 0;
+    bytes[13] = static_cast<BYTE>(PartyCount);
+    for (std::size_t i = 0; i < PartyCount; ++i)
+    {
+        const std::size_t offset = 14 + i * 5;
+        PutU16(bytes, offset, static_cast<std::uint16_t>(1000 + i));
+        bytes[offset + 2] = static_cast<BYTE>(45 + (i % 2));
+        bytes[offset + 3] = static_cast<BYTE>(120 + i * 3);
+        bytes[offset + 4] = static_cast<BYTE>(60 + i * 4);
+    }
+    return bytes;
+}
+
+bool VerifyTempleState(const Wire::TempleStateUpdate& update, std::size_t expectedCount)
+{
+    const auto& header = update.header;
+    if (header.h.m_Header.HeadCode != 0xBF || header.h.m_bySubCode != 0x01 || header.wRemainSec != 420 ||
+        header.btUserIndex != 0x0345 || header.btX != 171 || header.btY != 89 ||
+        header.btAlliedPoint != 3 || header.btIllusionPoint != 2 || header.btMyTeam != 0 ||
+        header.btPartyCount != expectedCount || update.partyCount != expectedCount)
+        return false;
+    const auto members = update.PartyMembers();
+    if (members.size() != expectedCount)
+        return false;
+    for (std::size_t i = 0; i < expectedCount; ++i)
+    {
+        if (members[i].wPartyUserIndex != static_cast<WORD>(1000 + i) ||
+            members[i].byMapNumber != static_cast<BYTE>(45 + (i % 2)) ||
+            members[i].btX != static_cast<BYTE>(120 + i * 3) ||
+            members[i].btY != static_cast<BYTE>(60 + i * 4))
+            return false;
+    }
+    return true;
+}
+
+bool TempleStateContract()
+{
+    auto truncated = Frame<23>(0xBF);
+    truncated[3] = 0x01;
+    truncated[13] = 2;
+    auto tooMany = Frame<44>(0xBF);
+    tooMany[3] = 0x01;
+    tooMany[13] = 6;
+    auto wrongSub = TempleStateFrame<1>();
+    wrongSub[3] = 0x02;
+    return CheckFrame(TempleStateFrame<0>(), Wire::ReadTempleState,
+                      [](const Wire::TempleStateUpdate& u) { return VerifyTempleState(u, 0); },
+                      "illusion temple state 0 party") &&
+           CheckFrame(TempleStateFrame<1>(), Wire::ReadTempleState,
+                      [](const Wire::TempleStateUpdate& u) { return VerifyTempleState(u, 1); },
+                      "illusion temple state 1 party") &&
+           CheckFrame(TempleStateFrame<5>(), Wire::ReadTempleState,
+                      [](const Wire::TempleStateUpdate& u) { return VerifyTempleState(u, 5); },
+                      "illusion temple state 5 party") &&
+           CheckFrame(TempleStateFrame<1>(0xC3), Wire::ReadTempleState,
+                      [](const Wire::TempleStateUpdate& u) { return VerifyTempleState(u, 1); },
+                      "illusion temple state C3 header") &&
+           Check(!Wire::ReadTempleState(truncated), "truncated temple state accepted") &&
+           Check(!Wire::ReadTempleState(tooMany), "out-of-range party count accepted") &&
+           Check(!Wire::ReadTempleState(wrongSub), "wrong subcode accepted for temple state");
+}
+
+struct ExpectedTemplePlayer
+{
+    std::string_view name;
+    BYTE mapNumber;
+    BYTE team;
+    BYTE classCode;
+    std::uint32_t addedExp;
+};
+
+constexpr std::array<ExpectedTemplePlayer, 3> SampleTemplePlayers{{
+    {"Knight0001", 45, 0, 16, 1'234'567u},
+    {"ElfHero", 45, 1, 32, 890'123u},
+    {"Wizard9", 46, 0, 0, 45'000u},
+}};
+
+template<std::size_t PlayerCount>
+std::array<BYTE, 10 + PlayerCount * 17> TempleResultFrame(BYTE type = 0xC1)
+{
+    auto bytes = Frame<10 + PlayerCount * 17>(0xBF, type);
+    bytes[3] = 0x04;
+    bytes[4] = 4;
+    bytes[5] = 2;
+    bytes[6] = static_cast<BYTE>(PlayerCount);
+    bytes[7] = 0xAA;
+    bytes[8] = 0xBB;
+    bytes[9] = 0xCC;
+    for (std::size_t i = 0; i < PlayerCount; ++i)
+    {
+        const auto& src = SampleTemplePlayers[i];
+        const std::size_t offset = 10 + i * 17;
+        std::copy(src.name.begin(), src.name.end(), bytes.begin() + offset);
+        bytes[offset + 10] = src.mapNumber;
+        bytes[offset + 11] = src.team;
+        bytes[offset + 12] = src.classCode;
+        PutU32(bytes, offset + 13, src.addedExp);
+    }
+    return bytes;
+}
+
+bool VerifyTempleResult(const Wire::TempleResultUpdate& update, std::size_t expectedCount)
+{
+    if (update.header.h.m_Header.HeadCode != 0xBF || update.header.h.m_bySubCode != 0x04 ||
+        update.header.btAlliedPoint != 4 || update.header.btIllusionPoint != 2 ||
+        update.header.btUserCount != expectedCount || update.playerCount != expectedCount)
+        return false;
+    const auto players = update.Players();
+    if (players.size() != expectedCount)
+        return false;
+    for (std::size_t i = 0; i < expectedCount; ++i)
+    {
+        const auto& expected = SampleTemplePlayers[i];
+        const auto actualName = std::string_view(players[i].GameId, sizeof(players[i].GameId));
+        const auto suffix = actualName.substr(expected.name.size());
+        if (!actualName.starts_with(expected.name) ||
+            !std::all_of(suffix.begin(), suffix.end(), [](char c) { return c == '\0'; }) ||
+            players[i].byMapNumber != expected.mapNumber || players[i].btTeam != expected.team ||
+            static_cast<BYTE>(players[i].btClass) != expected.classCode ||
+            static_cast<std::uint32_t>(players[i].nAddExp) != expected.addedExp)
+            return false;
+    }
+    return true;
+}
+
+bool TempleResultContract()
+{
+    auto shortHeader = Frame<7>(0xBF);
+    shortHeader[3] = 0x04;
+    auto truncated = Frame<43>(0xBF);
+    truncated[3] = 0x04;
+    truncated[6] = 2;
+    auto tooMany = Frame<255>(0xBF);
+    tooMany[3] = 0x04;
+    tooMany[6] = 15;
+    auto wrongSub = TempleResultFrame<1>();
+    wrongSub[3] = 0x01;
+    return CheckFrame(TempleResultFrame<0>(), Wire::ReadTempleResult,
+                      [](const Wire::TempleResultUpdate& u) { return VerifyTempleResult(u, 0); },
+                      "illusion temple result 0 players") &&
+           CheckFrame(TempleResultFrame<3>(), Wire::ReadTempleResult,
+                      [](const Wire::TempleResultUpdate& u) { return VerifyTempleResult(u, 3); },
+                      "illusion temple result 3 players") &&
+           CheckFrame(TempleResultFrame<1>(0xC3), Wire::ReadTempleResult,
+                      [](const Wire::TempleResultUpdate& u) { return VerifyTempleResult(u, 1); },
+                      "illusion temple result C3 header") &&
+           Check(!Wire::ReadTempleResult(shortHeader), "7-byte short result header accepted") &&
+           Check(!Wire::ReadTempleResult(truncated), "truncated temple result accepted") &&
+           Check(!Wire::ReadTempleResult(tooMany), "out-of-range player count accepted") &&
+           Check(!Wire::ReadTempleResult(wrongSub), "wrong subcode accepted for temple result");
+}
+
 bool SoccerTimeContract()
 {
     auto packed = Frame<6>(0xF3);
@@ -239,8 +402,9 @@ int main()
 {
     const bool valid = BuyContract() && RepairContract() && UpgradeContract() && CrownContract() &&
                        HuntContract() && LetterContract() && GuildRelationshipContract() &&
-                       SoccerTimeContract() && TempleSkillContract();
+                       SoccerTimeContract() && TempleSkillContract() && TempleStateContract() &&
+                       TempleResultContract();
     if (valid)
-        std::puts("9 wire layouts: packed, legacy, and span bounds verified");
+        std::puts("11 wire layouts: packed, legacy, and span bounds verified");
     return valid ? 0 : 1;
 }

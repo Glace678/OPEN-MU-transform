@@ -25,6 +25,7 @@
 #include "UI/NewUI/Inventory/NewUIInventoryCtrl.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "GameLogic/Skills/SkillManager.h"
+#include "Network/Server/PacketWireAdapters.h"
 
 extern int     TextNum;
 extern wchar_t TextList[50][100];
@@ -1406,45 +1407,36 @@ void SEASON3B::CNewUICursedTempleSystem::ReceiveCursedTempUnRegisterSkill(const 
     }
 }
 
-void SEASON3B::CNewUICursedTempleSystem::ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
+void SEASON3B::CNewUICursedTempleSystem::ReceiveCursedTempleInfo(std::span<const BYTE> ReceiveBuffer)
 {
-    if (ReceiveBuffer == nullptr)
+    static_assert(Network::Server::Wire::MaxTemplePartyMembers == MAX_PARTYS);
+    const auto state = Network::Server::Wire::ReadTempleState(ReceiveBuffer);
+    if (!state)
         return;
 
-    const int packetSize =
-        (ReceiveBuffer[0] == 0xC1 || ReceiveBuffer[0] == 0xC3)
-            ? static_cast<int>(ReceiveBuffer[1])
-            : ((static_cast<int>(ReceiveBuffer[1]) << 8) | static_cast<int>(ReceiveBuffer[2]));
-    if (packetSize < static_cast<int>(sizeof(PMSG_CURSED_TAMPLE_STATE)))
-        return;
+    const auto& data = state->header;
+    m_EventMapTime   = data.wRemainSec;
 
-    auto data = (LPPMSG_CURSED_TAMPLE_STATE)ReceiveBuffer;
-
-    m_EventMapTime = data->wRemainSec;
-
-    if (data->btUserIndex == 0xffff)
+    if (data.btUserIndex == 0xffff)
     {
         memset(&m_HolyItemPlayerName, 0, sizeof(char));
     }
 
-    m_HolyItemPlayerIndex = data->btUserIndex;
-    m_HolyItemPlayerPosX  = data->btX;
-    m_HolyItemPlayerPosY  = data->btY;
-    m_MyTeam              = static_cast<SEASON3A::eCursedTempleTeam>(data->btMyTeam);
-
-    wchar_t message[200];
-    memset(&message, 0, sizeof(char));
+    m_HolyItemPlayerIndex = data.btUserIndex;
+    m_HolyItemPlayerPosX  = data.btX;
+    m_HolyItemPlayerPosY  = data.btY;
+    m_MyTeam              = static_cast<SEASON3A::eCursedTempleTeam>(data.btMyTeam);
 
     if (m_MyTeam == SEASON3A::eTeam_Allied)
     {
-        if (m_AlliedPoint != data->btAlliedPoint)
+        if (m_AlliedPoint != data.btAlliedPoint)
         {
             PlayBuffer(SOUND_CURSEDTEMPLE_GAMESYSTEM4);
             StartScoreEffect();
             g_pSystemLogBox->AddText(I18N::Game::TheAlliesAreAdvancingOnWeAreNotFarFromTheVictoryChargeOn,
                                      SEASON3B::TYPE_ERROR_MESSAGE);
         }
-        else if (m_IllusionPoint != data->btIllusionPoint)
+        else if (m_IllusionPoint != data.btIllusionPoint)
         {
             PlayBuffer(SOUND_CURSEDTEMPLE_GAMESYSTEM4);
             StartScoreEffect();
@@ -1453,13 +1445,13 @@ void SEASON3B::CNewUICursedTempleSystem::ReceiveCursedTempleInfo(const BYTE* Rec
     }
     else
     {
-        if (m_IllusionPoint != data->btIllusionPoint)
+        if (m_IllusionPoint != data.btIllusionPoint)
         {
             PlayBuffer(SOUND_CURSEDTEMPLE_GAMESYSTEM4);
             StartScoreEffect();
             g_pSystemLogBox->AddText(I18N::Game::HoorayForTheIllusionSorceryWe, SEASON3B::TYPE_ERROR_MESSAGE);
         }
-        else if (m_AlliedPoint != data->btAlliedPoint)
+        else if (m_AlliedPoint != data.btAlliedPoint)
         {
             PlayBuffer(SOUND_CURSEDTEMPLE_GAMESYSTEM4);
             StartScoreEffect();
@@ -1467,39 +1459,17 @@ void SEASON3B::CNewUICursedTempleSystem::ReceiveCursedTempleInfo(const BYTE* Rec
         }
     }
 
-    m_AlliedPoint   = data->btAlliedPoint;
-    m_IllusionPoint = data->btIllusionPoint;
+    m_AlliedPoint             = data.btAlliedPoint;
+    m_IllusionPoint           = data.btIllusionPoint;
+    m_CursedTempleMyTeamCount = static_cast<WORD>(state->partyCount);
 
-    // #14: btPartyCount is attacker-controlled; reject a malformed packet
-    // whose declared entry count exceeds the fixed array capacity or packet size.
-    int partyCount = data->btPartyCount;
-    if (partyCount < 0 || partyCount > MAX_PARTYS)
-        return;
-    if (static_cast<int>(sizeof(PMSG_CURSED_TAMPLE_STATE)) +
-            partyCount * static_cast<int>(sizeof(PMSG_CURSED_TAMPLE_PARTY_POS)) >
-        packetSize)
+    const auto partyMembers = state->PartyMembers();
+    for (std::size_t i = 0; i < partyMembers.size(); ++i)
     {
-        return;
-    }
-    m_CursedTempleMyTeamCount = (WORD)partyCount;
-
-    int Offset = sizeof(PMSG_CURSED_TAMPLE_STATE);
-
-    for (int i = 0; i < partyCount; i++)
-    {
-        auto data2 = (LPPMSG_CURSED_TAMPLE_PARTY_POS)(ReceiveBuffer + Offset);
-
-        if (data2->wPartyUserIndex != 0xffff)
+        if (partyMembers[i].wPartyUserIndex != 0xffff)
         {
-            PMSG_CURSED_TAMPLE_PARTY_POS* p = &m_CursedTempleMyTeam[i];
-
-            p->wPartyUserIndex = data2->wPartyUserIndex;
-            p->byMapNumber     = data2->byMapNumber;
-            p->btX             = data2->btX;
-            p->btY             = data2->btY;
+            m_CursedTempleMyTeam[i] = partyMembers[i];
         }
-
-        Offset += sizeof(PMSG_CURSED_TAMPLE_PARTY_POS);
     }
 }
 

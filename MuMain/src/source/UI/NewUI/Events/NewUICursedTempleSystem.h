@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "UI/NewUI/NewUIBase.h"
 #include "UI/NewUI/Dialogs/NewUIMessageBox.h"
 #include "UI/NewUI/Widgets/NewUIButton.h"
@@ -117,7 +119,7 @@ public:
     void SetCursedTempleSkill(CHARACTER* c, OBJECT* o, DWORD selectcharacterindex);
     void ReceiveCursedTempRegisterSkill(const BYTE* ReceiveBuffer);
     void ReceiveCursedTempUnRegisterSkill(const BYTE* ReceiveBuffer);
-    void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer);
+    void ReceiveCursedTempleInfo(std::span<const BYTE> ReceiveBuffer);
     void ReceiveCursedTempSkillPoint(const BYTE* ReceiveBuffer);
     void ReceiveCursedTempleHolyItemRelics(const BYTE* ReceiveBuffer);
 

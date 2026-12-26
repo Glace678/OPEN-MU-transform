@@ -1984,7 +1984,7 @@ void ReceiveCursedTempleEnterResult(const BYTE* ReceiveBuffer)
     g_CursedTemple->UpdateTempleSystemMsg(data->Result);
 }
 
-void ReceiveCursedTempleInfo(const BYTE* ReceiveBuffer)
+void ReceiveCursedTempleInfo(std::span<const BYTE> ReceiveBuffer)
 {
     g_pCursedTempleWindow->ReceiveCursedTempleInfo(ReceiveBuffer);
     g_CursedTemple->ReceiveCursedTempleInfo(ReceiveBuffer);
@@ -2016,22 +2016,19 @@ void ReceiveCursedTempleHolyItemRelics(const BYTE* ReceiveBuffer)
     g_pCursedTempleWindow->ReceiveCursedTempleHolyItemRelics(ReceiveBuffer);
 }
 
-void ReceiveCursedTempleGameResult(const BYTE* ReceiveBuffer)
+void ReceiveCursedTempleGameResult(std::span<const BYTE> ReceiveBuffer)
 {
+    if (!Network::Server::Wire::ReadTempleResult(ReceiveBuffer))
+        return;
     g_pNewUISystem->HideAll();
-
     if (g_pNewUISystem->IsVisible(SEASON3B::INTERFACE_CURSEDTEMPLE_GAMESYSTEM))
     {
         g_pCursedTempleResultWindow->ResetGameResultInfo();
         g_pCursedTempleResultWindow->SetMyTeam(g_pCursedTempleWindow->GetMyTeam());
-
         g_pNewUISystem->Hide(SEASON3B::INTERFACE_CURSEDTEMPLE_GAMESYSTEM);
     }
-
     PlayBuffer(SOUND_CURSEDTEMPLE_GAMESYSTEM5);
-
     g_pNewUISystem->Show(SEASON3B::INTERFACE_CURSEDTEMPLE_RESULT);
-
     g_pCursedTempleResultWindow->ReceiveCursedTempleGameResult(ReceiveBuffer);
 }
 
