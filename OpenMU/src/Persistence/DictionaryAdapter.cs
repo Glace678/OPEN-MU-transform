@@ -117,8 +117,24 @@ public class DictionaryAdapter<TKey, TClass, TPersistent> : IDictionary<TKey, TC
     /// <inheritdoc/>
     public void CopyTo(KeyValuePair<TKey, TClass>[] array, int arrayIndex)
     {
-        var keyValuePairs = this.ToList();
-        keyValuePairs.CopyTo(array, arrayIndex);
+        ArgumentNullException.ThrowIfNull(array);
+        if (arrayIndex < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(arrayIndex), "The array index must not be negative.");
+        }
+
+        if (array.Length - arrayIndex < this._innerDictionary.Count)
+        {
+            throw new ArgumentException(
+                "The destination array does not have enough space starting at arrayIndex.",
+                nameof(array));
+        }
+
+        var index = arrayIndex;
+        foreach (var entry in this._innerDictionary)
+        {
+            array[index++] = new KeyValuePair<TKey, TClass>(entry.Key, entry.Value);
+        }
     }
 
     /// <inheritdoc/>
@@ -143,7 +159,7 @@ public class DictionaryAdapter<TKey, TClass, TPersistent> : IDictionary<TKey, TC
     /// <inheritdoc/>
     public bool ContainsKey(TKey key)
     {
-        return this._innerDictionary.Any(join => object.Equals(join.Key, key));
+        return this._innerDictionary.ContainsKey(key);
     }
 
     /// <inheritdoc/>
