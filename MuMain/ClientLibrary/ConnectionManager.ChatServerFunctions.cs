@@ -55,12 +55,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@roomId, @token: (nint)@token, tokenByteLength), static (pipeWriter, state) =>
             {
                 var length = AuthenticateRef.Length;
                 var packet = new AuthenticateRef(pipeWriter.GetSpan(length)[..length]);
-                packet.RoomId = @roomId;
-                CopyBinaryField(@token, tokenByteLength, packet.Token);
+                packet.RoomId = state.@roomId;
+                CopyBinaryField((byte*)state.@token, state.tokenByteLength, packet.Token);
 
                 return length;
             });
@@ -91,12 +91,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@clientIndex, @name), static (pipeWriter, state) =>
             {
                 var length = ChatRoomClientJoinedRef.Length;
                 var packet = new ChatRoomClientJoinedRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ClientIndex = @clientIndex;
-                packet.Name = NativeInterop.PtrToWideString(@name);
+                packet.ClientIndex = state.@clientIndex;
+                packet.Name = NativeInterop.PtrToWideString(state.@name);
 
                 return length;
             });
@@ -125,7 +125,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LeaveChatRoomRef.Length;
                 var packet = new LeaveChatRoomRef(pipeWriter.GetSpan(length)[..length]);
@@ -158,12 +158,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@clientIndex, @name), static (pipeWriter, state) =>
             {
                 var length = ChatRoomClientLeftRef.Length;
                 var packet = new ChatRoomClientLeftRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ClientIndex = @clientIndex;
-                packet.Name = NativeInterop.PtrToWideString(@name);
+                packet.ClientIndex = state.@clientIndex;
+                packet.Name = NativeInterop.PtrToWideString(state.@name);
 
                 return length;
             });
@@ -197,13 +197,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@senderIndex, @messageLength, @message: (nint)@message, messageByteLength), static (pipeWriter, state) =>
             {
-                var length = ChatMessageRef.GetRequiredSize((int)messageByteLength);
+                var length = ChatMessageRef.GetRequiredSize((int)state.messageByteLength);
                 var packet = new ChatMessageRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SenderIndex = @senderIndex;
-                packet.MessageLength = @messageLength;
-                CopyBinaryField(@message, messageByteLength, packet.Message);
+                packet.SenderIndex = state.@senderIndex;
+                packet.MessageLength = state.@messageLength;
+                CopyBinaryField((byte*)state.@message, state.messageByteLength, packet.Message);
 
                 return length;
             });
@@ -232,7 +232,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = KeepAliveRef.Length;
                 var packet = new KeepAliveRef(pipeWriter.GetSpan(length)[..length]);

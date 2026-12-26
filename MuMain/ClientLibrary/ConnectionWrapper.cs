@@ -206,6 +206,35 @@ public sealed class ConnectionWrapper : IDisposable
         this.EnqueueSend(buffer, length);
     }
 
+    /// <summary>
+    /// Sends a packet created from caller-supplied state without allocating a capturing closure.
+    /// </summary>
+    /// <typeparam name="TState">The state type forwarded to <paramref name="packetFactory"/>.</typeparam>
+    /// <param name="state">The state value forwarded to <paramref name="packetFactory"/>.</param>
+    /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
+    public void CreateAndSend<TState>(TState state, Func<PipeWriter, TState, int> packetFactory)
+    {
+        if (Volatile.Read(ref this._closed) != StateOpen)
+        {
+            return;
+        }
+
+        using var writer = new PooledPacketPipeWriter();
+        var length = packetFactory(writer, state);
+        if (length <= 0)
+        {
+            return;
+        }
+
+        var buffer = writer.DetachBuffer();
+        if (buffer is null)
+        {
+            return;
+        }
+
+        this.EnqueueSend(buffer, length);
+    }
+
     /// <summary>Reports a transport failure asynchronously without blocking the caller on the callback gate.</summary>
     internal void DisconnectAfterFailure()
     {

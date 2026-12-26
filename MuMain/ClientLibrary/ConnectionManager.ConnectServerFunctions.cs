@@ -53,11 +53,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@serverId), static (pipeWriter, state) =>
             {
                 var length = ConnectionInfoRequest075Ref.Length;
                 var packet = new ConnectionInfoRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.ServerId = @serverId;
+                packet.ServerId = state.Item1;
 
                 return length;
             });
@@ -87,11 +87,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@serverId), static (pipeWriter, state) =>
             {
                 var length = ConnectionInfoRequestRef.Length;
                 var packet = new ConnectionInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ServerId = @serverId;
+                packet.ServerId = state.Item1;
 
                 return length;
             });
@@ -122,12 +122,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@ipAddress, @port), static (pipeWriter, state) =>
             {
                 var length = ConnectionInfoRef.Length;
                 var packet = new ConnectionInfoRef(pipeWriter.GetSpan(length)[..length]);
-                packet.IpAddress = NativeInterop.PtrToWideString(@ipAddress);
-                packet.Port = @port;
+                packet.IpAddress = NativeInterop.PtrToWideString(state.@ipAddress);
+                packet.Port = state.@port;
 
                 return length;
             });
@@ -156,7 +156,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ServerListRequestRef.Length;
                 var packet = new ServerListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -188,7 +188,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ServerListRequestOldRef.Length;
                 var packet = new ServerListRequestOldRef(pipeWriter.GetSpan(length)[..length]);
@@ -220,7 +220,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = HelloRef.Length;
                 var packet = new HelloRef(pipeWriter.GetSpan(length)[..length]);
@@ -254,13 +254,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@majorVersion, @minorVersion, @patchVersion), static (pipeWriter, state) =>
             {
                 var length = PatchCheckRequestRef.Length;
                 var packet = new PatchCheckRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.MajorVersion = @majorVersion;
-                packet.MinorVersion = @minorVersion;
-                packet.PatchVersion = @patchVersion;
+                packet.MajorVersion = state.@majorVersion;
+                packet.MinorVersion = state.@minorVersion;
+                packet.PatchVersion = state.@patchVersion;
 
                 return length;
             });
@@ -289,7 +289,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = PatchVersionOkayRef.Length;
                 var packet = new PatchVersionOkayRef(pipeWriter.GetSpan(length)[..length]);
@@ -322,12 +322,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@patchVersion, @patchAddress), static (pipeWriter, state) =>
             {
                 var length = ClientNeedsPatchRef.Length;
                 var packet = new ClientNeedsPatchRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PatchVersion = @patchVersion;
-                packet.PatchAddress = NativeInterop.PtrToWideString(@patchAddress);
+                packet.PatchVersion = state.@patchVersion;
+                packet.PatchAddress = NativeInterop.PtrToWideString(state.@patchAddress);
 
                 return length;
             });
