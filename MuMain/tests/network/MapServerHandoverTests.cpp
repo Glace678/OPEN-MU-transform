@@ -23,7 +23,8 @@ int                  LogIn                                  = 0;
 wchar_t              LogInID[MAX_USERNAME_SIZE + 1]         = {};
 int                  HeroKey                                = 0;
 BYTE                 Version[SIZE_PROTOCOLVERSION]          = {1, 2, 3, 4, 5};
-BYTE                 Serial[SIZE_PROTOCOLSERIAL + 1]        = {'S','E','R','I','A','L','0','1','2','3','4','5','6','7','8','9',0};
+BYTE Serial[SIZE_PROTOCOLSERIAL + 1] = {
+    'S', 'E', 'R', 'I', 'A', 'L', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 0};
 BOOL                 g_bGameServerConnected                 = FALSE;
 Connection*          SocketClient                           = nullptr;
 CHARACTER_ATTRIBUTE* CharacterAttribute                     = nullptr;

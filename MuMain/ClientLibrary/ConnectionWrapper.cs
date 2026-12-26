@@ -651,9 +651,17 @@ public sealed class ConnectionWrapper : IDisposable
         public override void Advance(int bytes)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+            if (bytes == 0)
+            {
+                return;
+            }
+
             if (this._buffer is null || bytes > this._buffer.Length - this._written)
             {
-                throw new ArgumentOutOfRangeException(nameof(bytes), bytes, "Advance exceeds available buffer capacity.");
+                throw new ArgumentOutOfRangeException(
+                    nameof(bytes),
+                    bytes,
+                    "Advance exceeds available buffer capacity.");
             }
 
             this._written += bytes;

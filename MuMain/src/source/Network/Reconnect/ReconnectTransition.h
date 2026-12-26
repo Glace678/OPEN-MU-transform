@@ -36,6 +36,13 @@ inline bool ShouldAutoConnectLoginScene(bool isOfflineGamepadAcceptance, bool is
     return !isOfflineGamepadAcceptance && !isReconnectActive;
 }
 
+inline bool ShouldResetLoginProtocolState(bool isReconnectActive)
+{
+    // Active reconnect already reset CurrentProtocolState before opening its
+    // game-server socket; a fast hello can arrive before CreateLogInScene runs.
+    return !isReconnectActive;
+}
+
 template <typename Hooks>
 void ExecuteAbortTransition(TransitionState& state, Hooks&& hooks)
 {

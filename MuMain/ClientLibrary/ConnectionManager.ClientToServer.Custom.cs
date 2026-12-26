@@ -105,9 +105,11 @@ public unsafe partial class ConnectionManager
                     }
 
                     packet.ClientVersion.Clear();
-                    new Span<byte>((byte*)state.clientVersion, packet.ClientVersion.Length).CopyTo(packet.ClientVersion);
+                    new Span<byte>((byte*)state.clientVersion, packet.ClientVersion.Length)
+                        .CopyTo(packet.ClientVersion);
                     packet.ClientSerial.Clear();
-                    new Span<byte>((byte*)state.clientSerial, packet.ClientSerial.Length).CopyTo(packet.ClientSerial);
+                    new Span<byte>((byte*)state.clientSerial, packet.ClientSerial.Length)
+                        .CopyTo(packet.ClientSerial);
 
                     return length;
                 });

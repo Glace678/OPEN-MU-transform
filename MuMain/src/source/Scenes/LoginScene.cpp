@@ -352,9 +352,14 @@ void CreateLogInScene()
 
     CUIMng::Instance().CreateLoginScene();
 
-    CurrentProtocolState = REQUEST_JOIN_SERVER;
+    const bool isReconnectActive = ReconnectManager::Instance().IsActive();
+    if (Network::Reconnect::ShouldResetLoginProtocolState(isReconnectActive))
+    {
+        CurrentProtocolState = REQUEST_JOIN_SERVER;
+    }
+
     if (Network::Reconnect::ShouldAutoConnectLoginScene(Core::Input::IsVirtualGamepadOfflineLoginAcceptance(),
-                                                        ReconnectManager::Instance().IsActive()))
+                                                        isReconnectActive))
     {
         CreateSocket(szServerIpAddress, g_ServerPort);
     }

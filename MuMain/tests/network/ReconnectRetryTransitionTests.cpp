@@ -15,10 +15,11 @@
 namespace
 {
 
-constexpr int kRequestJoinServer     = 0;
-constexpr int kReceiveLogInSuccess   = 3;
-constexpr int kRequestCharactersList = 4;
-constexpr int kReceiveCharactersList = 5;
+constexpr int kRequestJoinServer          = 0;
+constexpr int kReceiveJoinServerSuccess   = 1;
+constexpr int kReceiveLogInSuccess        = 3;
+constexpr int kRequestCharactersList      = 4;
+constexpr int kReceiveCharactersList      = 5;
 
 struct FakeRetryHarness
 {
@@ -83,9 +84,12 @@ struct FakeRetryHarness
         if (!initLogIn)
         {
             initLogIn = true;
-            if (Network::Reconnect::ShouldAutoConnectLoginScene(false, reconnectActive))
+            if (Network::Reconnect::ShouldResetLoginProtocolState(reconnectActive))
             {
                 protocolState = kRequestJoinServer;
+            }
+            if (Network::Reconnect::ShouldAutoConnectLoginScene(false, reconnectActive))
+            {
                 CreateSocket(connectServerIp, connectServerPort);
             }
         }
@@ -254,4 +258,43 @@ TEST_CASE("Failed socket reopen still resets scene without mutating ConnectServe
     CHECK(std::wstring(harness.connectServerIp) == L"127.0.0.1");
     CHECK(harness.connectServerPort == 44405);
     CHECK(harness.resetCalls == 1);
+}
+
+TEST_CASE("Fast game-server hello arriving before next-frame CreateLogInScene is not clobbered during retry")
+{
+    FakeRetryHarness harness;
+    harness.sceneFlag     = CHARACTER_SCENE;
+    harness.loginFlag     = 1;
+    harness.protocolState = kReceiveCharactersList;
+
+    const Network::Reconnect::RetryTargetEndpoint target{L"10.0.0.42", 55901};
+    Network::Reconnect::RetryClientState          state{
+        harness.sceneFlag,
+        harness.loginFlag,
+        harness.protocolState,
+    };
+
+    REQUIRE(Network::Reconnect::ExecuteRetryTransition(target, state, kRequestJoinServer, harness));
+    CHECK_FALSE(harness.initLogIn);
+
+    // Frame N+1 DrainIncomingPackets runs before NewMoveLogInScene -> CreateLogInScene.
+    harness.protocolState = kReceiveJoinServerSuccess;
+
+    // CreateLogInScene runs with reconnect active: must preserve RECEIVE_JOIN_SERVER_SUCCESS
+    // so UpdateConnecting can send login on this frame without a 10s timeout stall.
+    if (!harness.initLogIn)
+    {
+        harness.initLogIn = true;
+        if (Network::Reconnect::ShouldResetLoginProtocolState(harness.reconnectActive))
+        {
+            harness.protocolState = kRequestJoinServer;
+        }
+        if (Network::Reconnect::ShouldAutoConnectLoginScene(false, harness.reconnectActive))
+        {
+            harness.CreateSocket(harness.connectServerIp, harness.connectServerPort);
+        }
+    }
+
+    CHECK(harness.protocolState == kReceiveJoinServerSuccess);
+    CHECK(harness.createCalls == 1);
 }

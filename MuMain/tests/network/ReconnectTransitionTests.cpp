@@ -243,4 +243,6 @@ TEST_CASE("ShouldAutoConnectLoginScene preserves offline gamepad acceptance and 
     CHECK_FALSE(Network::Reconnect::ShouldAutoConnectLoginScene(false, true));
     CHECK_FALSE(Network::Reconnect::ShouldAutoConnectLoginScene(true, false));
     CHECK_FALSE(Network::Reconnect::ShouldAutoConnectLoginScene(true, true));
+    CHECK(Network::Reconnect::ShouldResetLoginProtocolState(false));
+    CHECK_FALSE(Network::Reconnect::ShouldResetLoginProtocolState(true));
 }

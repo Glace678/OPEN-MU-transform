@@ -468,6 +468,7 @@ struct CastleSiegeRegisteredGuildList
 [[nodiscard]] inline std::optional<CastleSiegeRegisteredGuildList> ReadCastleSiegeRegisteredGuildList(
     std::span<const BYTE> bytes)
 {
+    static_assert(MAX_GUILDNAME == 8);
     const auto header = Detail::SelectC2ListLayout(bytes, Detail::CastleSiegeRegisteredGuildListFormat);
     if (!header)
         return std::nullopt;
@@ -502,6 +503,7 @@ struct CastleSiegeGuildList
 
 [[nodiscard]] inline std::optional<CastleSiegeGuildList> ReadCastleSiegeGuildList(std::span<const BYTE> bytes)
 {
+    static_assert(MAX_GUILDNAME == 8);
     const auto header = Detail::SelectC2ListLayout(bytes, Detail::CastleSiegeGuildListFormat);
     if (!header)
         return std::nullopt;
