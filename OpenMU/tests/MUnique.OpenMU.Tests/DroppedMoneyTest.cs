@@ -4,9 +4,11 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.Pathfinding;
+using MUnique.OpenMU.PlugIns;
 using NUnit.Framework;
 
 /// <summary>
@@ -116,6 +118,214 @@ public class DroppedMoneyTest
         Assert.That(await money.TryPickUpByAsync(big).ConfigureAwait(false), Is.True);
         Assert.That(big.Money, Is.EqualTo(800));
         Assert.That(small.Money, Is.EqualTo(200));
+    }
+
+    /// <summary>
+    /// Tests that concurrent pickup and disposal either pay Zen once or expire without paying,
+    /// and remove the drop from the map only once.
+    /// </summary>
+    [Test]
+    public async Task ConcurrentPickUpAndDisposePaysOnceOrExpiresOnceAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        var map = player.CurrentMap!;
+
+        for (var iteration = 0; iteration < 50; iteration++)
+        {
+            player.Money = 0;
+            var money = new DroppedMoney(DroppedAmount, new Point(100, 100), map);
+            await map.AddAsync(money).ConfigureAwait(false);
+
+            var removedCount = 0;
+            AsyncEventHandler<(GameMap Map, ILocateable Object)> handler = args =>
+            {
+                if (ReferenceEquals(args.Object, money))
+                {
+                    Interlocked.Increment(ref removedCount);
+                }
+
+                return ValueTask.CompletedTask;
+            };
+
+            map.ObjectRemoved += handler;
+            try
+            {
+                var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var pickUpTask = Task.Run(async () =>
+                {
+                    await startGate.Task.ConfigureAwait(false);
+                    return await money.TryPickUpByAsync(player).ConfigureAwait(false);
+                });
+                var disposeTask = Task.Run(async () =>
+                {
+                    await startGate.Task.ConfigureAwait(false);
+                    await money.DisposeAsync().ConfigureAwait(false);
+                });
+
+                startGate.SetResult();
+                await Task.WhenAll(pickUpTask, disposeTask).ConfigureAwait(false);
+
+                var pickedUp = await pickUpTask.ConfigureAwait(false);
+                var expectedMoney = pickedUp ? (int)DroppedAmount : 0;
+                Assert.That(player.Money, Is.EqualTo(expectedMoney));
+                Assert.That(removedCount, Is.EqualTo(1));
+                Assert.That(map.GetDrop(money.Id), Is.Not.SameAs(money));
+                Assert.That(await money.TryPickUpByAsync(player).ConfigureAwait(false), Is.False);
+                Assert.That(player.Money, Is.EqualTo(expectedMoney));
+            }
+            finally
+            {
+                map.ObjectRemoved -= handler;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tests that concurrent pickup and expiry timer firing pay at most once and remove the drop once.
+    /// </summary>
+    [Test]
+    public async Task ConcurrentPickUpAndExpiryTimerPaysOnceOrExpiresOnceAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        var shortExpiryMap = new GameMap(player.CurrentMap!.Definition, TimeSpan.FromMilliseconds(5), 8);
+
+        for (var iteration = 0; iteration < 25; iteration++)
+        {
+            player.Money = 0;
+            var removedCount = 0;
+            var removedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            DroppedMoney? money = null;
+
+            AsyncEventHandler<(GameMap Map, ILocateable Object)> handler = args =>
+            {
+                if (ReferenceEquals(args.Object, money))
+                {
+                    Interlocked.Increment(ref removedCount);
+                    removedSignal.TrySetResult();
+                }
+
+                return ValueTask.CompletedTask;
+            };
+
+            shortExpiryMap.ObjectRemoved += handler;
+            try
+            {
+                money = new DroppedMoney(DroppedAmount, new Point(100, 100), shortExpiryMap);
+                await shortExpiryMap.AddAsync(money).ConfigureAwait(false);
+
+                await Task.Delay(iteration % 8).ConfigureAwait(false);
+                var pickedUp = await money.TryPickUpByAsync(player).ConfigureAwait(false);
+
+                await removedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                await Task.Delay(15).ConfigureAwait(false);
+
+                var expectedMoney = pickedUp ? (int)DroppedAmount : 0;
+                Assert.That(player.Money, Is.EqualTo(expectedMoney));
+                Assert.That(removedCount, Is.EqualTo(1));
+                Assert.That(await money.TryPickUpByAsync(player).ConfigureAwait(false), Is.False);
+            }
+            finally
+            {
+                shortExpiryMap.ObjectRemoved -= handler;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tests that calling <see cref="AsyncDisposable.DisposeAsync"/> twice invokes map removal only once.
+    /// </summary>
+    [Test]
+    public async Task DisposeTwiceRemovesFromMapOnceAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var map = player.CurrentMap!;
+        var money = new DroppedMoney(DroppedAmount, new Point(100, 100), map);
+        await map.AddAsync(money).ConfigureAwait(false);
+
+        var removedCount = 0;
+        AsyncEventHandler<(GameMap Map, ILocateable Object)> handler = args =>
+        {
+            if (ReferenceEquals(args.Object, money))
+            {
+                Interlocked.Increment(ref removedCount);
+            }
+
+            return ValueTask.CompletedTask;
+        };
+
+        map.ObjectRemoved += handler;
+        try
+        {
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstDispose = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.DisposeAsync().ConfigureAwait(false);
+            });
+            var secondDispose = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.DisposeAsync().ConfigureAwait(false);
+            });
+
+            startGate.SetResult();
+            await Task.WhenAll(firstDispose, secondDispose).ConfigureAwait(false);
+            await money.DisposeAsync().ConfigureAwait(false);
+
+            Assert.That(removedCount, Is.EqualTo(1));
+            Assert.That(money.IsDisposed, Is.True);
+            Assert.That(map.GetDrop(money.Id), Is.Not.SameAs(money));
+        }
+        finally
+        {
+            map.ObjectRemoved -= handler;
+        }
+    }
+
+    /// <summary>
+    /// Tests that a failed pickup keeps the drop available so the expiry timer can still clean it up.
+    /// </summary>
+    [Test]
+    public async Task FailedPickUpStillAllowsExpiryAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        player.Money = int.MaxValue;
+
+        var shortExpiryMap = new GameMap(player.CurrentMap!.Definition, TimeSpan.FromMilliseconds(30), 8);
+        var removedCount = 0;
+        var removedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DroppedMoney? money = null;
+
+        AsyncEventHandler<(GameMap Map, ILocateable Object)> handler = args =>
+        {
+            if (ReferenceEquals(args.Object, money))
+            {
+                Interlocked.Increment(ref removedCount);
+                removedSignal.TrySetResult();
+            }
+
+            return ValueTask.CompletedTask;
+        };
+
+        shortExpiryMap.ObjectRemoved += handler;
+        try
+        {
+            money = new DroppedMoney(DroppedAmount, new Point(100, 100), shortExpiryMap);
+            await shortExpiryMap.AddAsync(money).ConfigureAwait(false);
+
+            Assert.That(await money.TryPickUpByAsync(player).ConfigureAwait(false), Is.False);
+
+            await removedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(removedCount, Is.EqualTo(1));
+            Assert.That(money.IsDisposed, Is.True);
+        }
+        finally
+        {
+            shortExpiryMap.ObjectRemoved -= handler;
+        }
     }
 
     private static Party CreateParty()
