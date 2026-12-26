@@ -1,4 +1,4 @@
-﻿// <copyright file="CompactPathsSerializer.cs" company="MUnique">
+// <copyright file="CompactPathsSerializer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -13,28 +13,14 @@ using System.IO;
 /// </summary>
 internal class CompactPathsSerializer : IPathsSerializer
 {
+    private const int ElementSize = 4;
+    private const int CompactOffsetBias = 8;
+
     /// <inheritdoc/>
     public IEnumerable<PathInfo> Deserialize(Stream source)
     {
-        const int elementSize = 4;
-        const int CompactOffsetBias = 8;
-
-        while (source.Position + elementSize <= source.Length)
-        {
-            byte startX = (byte)source.ReadByte();
-            byte startY = (byte)source.ReadByte();
-            byte startEndDiff = (byte)source.ReadByte();
-            byte startNextStepDiff = (byte)source.ReadByte();
-            var start = new Point(startX, startY);
-            int xOffset = startEndDiff >> 4 & 0x0F;
-            int yOffset = startEndDiff & 0x0F;
-            var end = new Point((byte)(startX + xOffset - CompactOffsetBias), (byte)(startY + yOffset - CompactOffsetBias));
-
-            int xOffsetNext = startNextStepDiff >> 4 & 0x0F;
-            int yOffsetNext = startNextStepDiff & 0x0F;
-            var nextStep = new Point((byte)(startX + xOffsetNext - CompactOffsetBias), (byte)(startY + yOffsetNext - CompactOffsetBias));
-            yield return new PathInfo(new PointCombination(start, end), nextStep);
-        }
+        ArgumentNullException.ThrowIfNull(source);
+        return DeserializeCore(source);
     }
 
     /// <inheritdoc/>
@@ -49,10 +35,39 @@ internal class CompactPathsSerializer : IPathsSerializer
         }
     }
 
+    private static IEnumerable<PathInfo> DeserializeCore(Stream source)
+    {
+        var buffer = new byte[ElementSize];
+        while (PathsSerializeExtensions.TryReadRecord(source, buffer))
+        {
+            var startX = buffer[0];
+            var startY = buffer[1];
+            var start = new Point(startX, startY);
+            var end = DecodePoint(startX, startY, buffer[2], "end");
+            var nextStep = DecodePoint(startX, startY, buffer[3], "nextStep");
+            yield return new PathInfo(new PointCombination(start, end), nextStep);
+        }
+    }
+
+    private static Point DecodePoint(byte startX, byte startY, byte diffByte, string pointName)
+    {
+        var xOffset = (diffByte >> 4) & 0x0F;
+        var yOffset = diffByte & 0x0F;
+        var decodedX = startX + xOffset - CompactOffsetBias;
+        var decodedY = startY + yOffset - CompactOffsetBias;
+        if (decodedX is < byte.MinValue or > byte.MaxValue || decodedY is < byte.MinValue or > byte.MaxValue)
+        {
+            throw new InvalidDataException(
+                $"Decoded compact {pointName} ({decodedX}, {decodedY}) from ({startX}, {startY}) is out of range.");
+        }
+
+        return new Point((byte)decodedX, (byte)decodedY);
+    }
+
     private static byte CalcDiff(Point start, Point end)
     {
-        int diffX = end.X - start.X + 8;
-        int diffY = end.Y - start.Y + 8;
+        int diffX = end.X - start.X + CompactOffsetBias;
+        int diffY = end.Y - start.Y + CompactOffsetBias;
         if (diffX is < 0 or > 15)
         {
             throw new ArgumentException(

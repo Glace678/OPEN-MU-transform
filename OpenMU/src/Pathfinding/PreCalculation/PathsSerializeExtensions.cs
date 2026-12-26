@@ -1,4 +1,4 @@
-﻿// <copyright file="PathsSerializeExtensions.cs" company="MUnique">
+// <copyright file="PathsSerializeExtensions.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -37,8 +37,16 @@ public static class PathsSerializeExtensions
     /// <param name="format">The format.</param>
     public static void SerializeToStream(this IEnumerable<PathInfo> pathInfos, Stream target, PathInfoFormat format)
     {
-        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer(
-            ) as IPathsSerializer : new NormalPathsSerializer();
+        ArgumentNullException.ThrowIfNull(pathInfos);
+        ArgumentNullException.ThrowIfNull(target);
+
+        IPathsSerializer serializer = format switch
+        {
+            PathInfoFormat.Compact => new CompactPathsSerializer(),
+            PathInfoFormat.Normal => new NormalPathsSerializer(),
+            _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unsupported path info format."),
+        };
+
         target.WriteByte((byte)format);
         serializer.Serialize(pathInfos, target);
     }
@@ -50,9 +58,51 @@ public static class PathsSerializeExtensions
     /// <returns>The path infos.</returns>
     public static IEnumerable<PathInfo> DeserializeFromStream(this Stream source)
     {
-        var format = (PathInfoFormat)source.ReadByte();
-        IPathsSerializer serializer = format == PathInfoFormat.Compact ? new CompactPathsSerializer(
-            ) as IPathsSerializer : new NormalPathsSerializer();
+        ArgumentNullException.ThrowIfNull(source);
+
+        var formatByte = source.ReadByte();
+        if (formatByte < 0)
+        {
+            throw new EndOfStreamException("The source stream ended before a path info format header could be read.");
+        }
+
+        IPathsSerializer serializer = (PathInfoFormat)formatByte switch
+        {
+            PathInfoFormat.Compact => new CompactPathsSerializer(),
+            PathInfoFormat.Normal => new NormalPathsSerializer(),
+            _ => throw new InvalidDataException($"Unknown path info format byte: 0x{formatByte:X2}."),
+        };
+
         return serializer.Deserialize(source);
+    }
+
+    /// <summary>
+    /// Reads a complete serialized record into <paramref name="buffer"/> sequentially without seeking.
+    /// </summary>
+    /// <param name="source">The source stream.</param>
+    /// <param name="buffer">The destination buffer sized to one serialized record.</param>
+    /// <returns><see langword="true"/> when a full record was read; <see langword="false"/> on clean EOF.</returns>
+    /// <exception cref="EndOfStreamException">Thrown when EOF occurs mid-record.</exception>
+    internal static bool TryReadRecord(Stream source, byte[] buffer)
+    {
+        var totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            var bytesRead = source.Read(buffer, totalRead, buffer.Length - totalRead);
+            if (bytesRead == 0 && totalRead == 0)
+            {
+                return false;
+            }
+
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException(
+                    $"Unexpected end of stream after reading {totalRead} of {buffer.Length} record bytes.");
+            }
+
+            totalRead += bytesRead;
+        }
+
+        return true;
     }
 }
