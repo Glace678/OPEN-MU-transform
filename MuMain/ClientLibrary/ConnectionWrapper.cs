@@ -38,6 +38,7 @@ public sealed class ConnectionWrapper : IDisposable
     /// </summary>
     private readonly unsafe delegate* unmanaged<int, void> _onDisconnected;
 
+    private InspectingPipeWriter? _outputInspector;
     private int _receiveStarted;
     private int _closed;
     private int _callbackDepth;
@@ -157,15 +158,27 @@ public sealed class ConnectionWrapper : IDisposable
     /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
     public void CreateAndSend(Func<PipeWriter, int> packetFactory)
     {
+        ArgumentNullException.ThrowIfNull(packetFactory);
+
         using var l = this._connection.OutputLock.Lock();
         if (Volatile.Read(ref this._closed) != 0)
         {
             return;
         }
 
-        var length = packetFactory(this._connection.Output);
-        this._connection.Output.Advance(length);
-        this.FlushOutput();
+        var inspector = this._outputInspector ??= new InspectingPipeWriter(this._connection.Output);
+        inspector.Reset();
+        try
+        {
+            var length = packetFactory(inspector);
+            ValidateFrame(inspector.LastMemory.Span, length);
+            this._connection.Output.Advance(length);
+            this.FlushOutput();
+        }
+        finally
+        {
+            inspector.Reset();
+        }
     }
 
     /// <summary>Reports a transport failure exactly once before releasing native callback ownership.</summary>
@@ -195,6 +208,74 @@ public sealed class ConnectionWrapper : IDisposable
                 this.ReleaseHandleIfIdle();
             }
         }
+    }
+
+    private static void ValidateFrame(ReadOnlySpan<byte> buffer, int length)
+    {
+        if (length < 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(length), length, "Packet header requires at least 2 bytes.");
+        }
+
+        if (length > buffer.Length)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(length),
+                length,
+                $"Packet length {length} exceeds written buffer capacity {buffer.Length}.");
+        }
+
+        var headerType = buffer[0];
+        if (headerType is 0xC1 or 0xC3)
+        {
+            // PROTO-4: C1/C3 frames encode length in one byte; larger frames clamp to 255 and desync framing.
+            if (length > byte.MaxValue)
+            {
+                throw new ArgumentException(
+                    $"Length {length} exceeds one-byte packet limit {byte.MaxValue}.",
+                    nameof(length));
+            }
+
+            var encodedLength = buffer[1];
+            if (encodedLength != length)
+            {
+                throw new ArgumentException(
+                    $"Encoded header length {encodedLength} does not match frame length {length}.",
+                    nameof(length));
+            }
+
+            return;
+        }
+
+        if (headerType is 0xC2 or 0xC4)
+        {
+            if (length < 3)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(length),
+                    length,
+                    "Long packet header requires at least 3 bytes.");
+            }
+
+            if (length > ushort.MaxValue)
+            {
+                throw new ArgumentException(
+                    $"Length {length} exceeds two-byte packet limit {ushort.MaxValue}.",
+                    nameof(length));
+            }
+
+            var encodedLength = (buffer[1] << 8) | buffer[2];
+            if (encodedLength != length)
+            {
+                throw new ArgumentException(
+                    $"Encoded header length {encodedLength} does not match frame length {length}.",
+                    nameof(length));
+            }
+
+            return;
+        }
+
+        throw new ArgumentException($"Unsupported packet header type 0x{headerType:X2}.", nameof(length));
     }
 
     private void ReleaseHandleIfIdle()
@@ -344,5 +425,42 @@ public sealed class ConnectionWrapper : IDisposable
     {
         this.DisconnectAfterFailure();
         return ValueTask.CompletedTask;
+    }
+
+    private sealed class InspectingPipeWriter : PipeWriter
+    {
+        private readonly PipeWriter _target;
+        private Memory<byte> _lastMemory;
+
+        public InspectingPipeWriter(PipeWriter target) => this._target = target;
+
+        public ReadOnlyMemory<byte> LastMemory => this._lastMemory;
+
+        public void Reset() => this._lastMemory = default;
+
+        public override void Advance(int bytes) => this._target.Advance(bytes);
+
+        public override void CancelPendingFlush() => this._target.CancelPendingFlush();
+
+        public override void Complete(Exception? exception = null) => this._target.Complete(exception);
+
+        public override ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
+            => this._target.FlushAsync(cancellationToken);
+
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            var memory = this._target.GetMemory(sizeHint);
+            this._lastMemory = memory;
+            return memory;
+        }
+
+        public override Span<byte> GetSpan(int sizeHint = 0)
+        {
+            // Match ExtendedPipeWriter.GetSpan zero-initialization while retaining a view for validation.
+            var memory = this._target.GetMemory(sizeHint);
+            memory.Span.Clear();
+            this._lastMemory = memory;
+            return memory.Span;
+        }
     }
 }
