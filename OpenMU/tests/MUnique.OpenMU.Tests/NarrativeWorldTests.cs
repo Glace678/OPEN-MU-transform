@@ -933,6 +933,196 @@ public sealed class NarrativeWorldTests
         return player;
     }
 
+    [Test]
+    public async Task PublicTurnsKeepQuestNoticePrivateInOfflineAndFallbackModesAsync()
+    {
+        var questDone = NarrativeLocale.For("en").Text("quest.done");
+        var bot = new StorySpeaker("bot:01", "Mira", "skeptic", true);
+        var ana = new StorySpeaker("ana", "Ana", "keeper");
+        var beren = new StorySpeaker("beren", "Beren", "skeptic");
+        var heroId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        // 1. perform completing pursue: offline StoryHost.RunAsync and stubbed ModelCluster fallback
+        var root = Path.Combine(Path.GetTempPath(), "openmu-quest-privacy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new ChronicleStore(root);
+            var pursueView = new StoryView("house", heroId, true, "0", "Lorencia", ["2"], [bot], 20, "en", now,
+                new CombatSample(Kills: 3, Epoch: Guid.NewGuid()));
+            var seeded = new WorldChronicle();
+            seeded.Heroes[heroId] = new WorldChronicle.HeroArc
+            {
+                Anchor = "0",
+                Assignment = new QuestBoard.Job("pursue", "0", 0, 3, 0),
+            };
+            await store.UpdateAsync("slot-perform", _ => ValueTask.FromResult(
+                new ChronicleStore.Change<bool>(true, seeded)), default).ConfigureAwait(false);
+
+            var offlinePerform = await StoryHost.RunAsync(root, "slot-perform", pursueView, "perform party", false,
+                () => ValueTask.FromResult(true), default).ConfigureAwait(false);
+            Assert.That(offlinePerform.Performance.PublicPerformance, Is.True);
+            Assert.That(offlinePerform.Performance.Text, Does.Not.Contain(questDone));
+            Assert.That(offlinePerform.Performance.PrivateNotice, Is.EqualTo(questDone));
+
+            // 2. scene completing parley: offline StoryHost.RunAsync
+            var parleyView = new StoryView("house", heroId, true, "0", "Lorencia", ["2"], [ana, beren], 20, "en", now,
+                new CombatSample());
+            var parleyWorld = new WorldChronicle();
+            parleyWorld.Heroes[heroId] = new WorldChronicle.HeroArc
+            {
+                Anchor = "0",
+                Assignment = new QuestBoard.Job("parley", "0", 0, 1, 0),
+            };
+            await store.UpdateAsync("slot-scene", _ => ValueTask.FromResult(
+                new ChronicleStore.Change<bool>(true, parleyWorld)), default).ConfigureAwait(false);
+
+            var offlineScene = await StoryHost.RunAsync(root, "slot-scene", parleyView, "scene", false,
+                () => ValueTask.FromResult(true), default).ConfigureAwait(false);
+            Assert.That(offlineScene.Performance.Text, Does.Not.Contain(questDone));
+            Assert.That(offlineScene.Performance.PrivateNotice, Is.EqualTo(questDone));
+
+            // 3. Stubbed model-fallback mode for both perform and scene
+            var capturedBodies = new List<string>();
+            using var client = new HttpClient(new StubHttpHandler(async (request, token) =>
+            {
+                capturedBodies.Add(await request.Content!.ReadAsStringAsync(token).ConfigureAwait(false));
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"invalid\"}}]}",
+                        Encoding.UTF8, "application/json"),
+                };
+            }));
+            var route = new ModelRoute("stub", "openai", "https://fixture.invalid/v1", "stub-model", ["*"], 4096, 1000);
+            var cluster = new ModelCluster([route], client);
+
+            var fallbackPerformWorld = new WorldChronicle();
+            fallbackPerformWorld.Heroes[heroId] = new WorldChronicle.HeroArc
+            {
+                Anchor = "0",
+                Assignment = new QuestBoard.Job("pursue", "0", 0, 3, 0),
+            };
+            var performTurn = StoryDirector.Step(fallbackPerformWorld, pursueView, "perform party");
+            Assert.That(performTurn.PublicScene, Is.True);
+            Assert.That(performTurn.Text, Does.Not.Contain(questDone));
+            Assert.That(performTurn.PrivateNotice, Is.EqualTo(questDone));
+
+            var fallbackPerform = await cluster.PerformAsync(fallbackPerformWorld, pursueView, performTurn, "", default)
+                .ConfigureAwait(false);
+            Assert.That(fallbackPerform.Text, Does.Not.Contain(questDone));
+            Assert.That(fallbackPerform.PrivateNotice, Is.EqualTo(questDone));
+
+            var fallbackSceneWorld = new WorldChronicle();
+            fallbackSceneWorld.Heroes[heroId] = new WorldChronicle.HeroArc
+            {
+                Anchor = "0",
+                Assignment = new QuestBoard.Job("parley", "0", 0, 1, 0),
+            };
+            var sceneTurn = StoryDirector.Step(fallbackSceneWorld, parleyView, "scene");
+            Assert.That(sceneTurn.PublicScene, Is.True);
+            Assert.That(sceneTurn.Text, Does.Not.Contain(questDone));
+            Assert.That(sceneTurn.PrivateNotice, Is.EqualTo(questDone));
+
+            var sceneCluster = new ModelCluster([route], client);
+            capturedBodies.Clear();
+            var fallbackScene = await sceneCluster.PerformAsync(fallbackSceneWorld, parleyView, sceneTurn, "", default)
+                .ConfigureAwait(false);
+            Assert.That(fallbackScene.Text, Does.Not.Contain(questDone));
+            Assert.That(fallbackScene.PrivateNotice, Is.EqualTo(questDone));
+            Assert.That(capturedBodies, Is.Not.Empty);
+            Assert.That(capturedBodies.All(body => !body.Contains(questDone, StringComparison.Ordinal)), Is.True,
+                "Second speaker prompt must never receive private quest completion notice");
+
+            // 4. Non-completing public turn keeps PrivateNotice null
+            var quietTurn = StoryDirector.Step(fallbackSceneWorld, parleyView, "scene");
+            Assert.That(quietTurn.PrivateNotice, Is.Null);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public async Task PerformPacketBroadcastsPublicTextWhileDeliveringQuestNoticePrivatelyAsync()
+    {
+        var questDone = NarrativeLocale.For("en").Text("quest.done");
+        var root = Path.Combine(Path.GetTempPath(), "openmu-perform-wire-" + Guid.NewGuid().ToString("N"));
+        var previousStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var (listener, listenerOutput) = await PlayerOnAsync(game).ConfigureAwait(false);
+        var seed = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed.SelectedCharacter!.Id = Guid.NewGuid();
+        seed.SelectedCharacter.Name = "Mira";
+        var bot = new MUnique.OpenMU.GameLogic.Bots.BotPlayer(game) { Account = seed.Account };
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await bot.SetSelectedCharacterAsync(seed.SelectedCharacter).ConfigureAwait(false);
+        bot.IsAlive = true;
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        try
+        {
+            foreach (var member in new Player[] { leader, listener, bot })
+            {
+                Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+                if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                    await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+            }
+
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            var handler = new StoryPacketHandlerPlugIn();
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(1, "start party 0"))).ConfigureAwait(false);
+            _ = await ReadAsync(leaderOutput, 1).ConfigureAwait(false);
+
+            var leaderSession = StorySession.For(leader);
+            var listenerSession = StorySession.For(listener);
+            listenerSession.Select(listener.SelectedCharacter!.Id, "party", 0);
+            leaderSession.SetAudience(true);
+            listenerSession.SetAudience(true);
+
+            var worldKey = StoryCapture.World(leader, "party", 0, out _)!;
+            var store = new ChronicleStore(root);
+            await store.UpdateAsync(worldKey, current =>
+            {
+                current!.Heroes[leader.SelectedCharacter!.Id].Assignment =
+                    new QuestBoard.Job("pursue", "0", 0, 1, 0);
+                return ValueTask.FromResult(new ChronicleStore.Change<bool>(true, current));
+            }, default).ConfigureAwait(false);
+
+            leaderSession.Battle(leader.SelectedCharacter!.Id, 25, "0", true, false);
+            await Task.Delay(250).ConfigureAwait(false);
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(2, "perform party"))).ConfigureAwait(false);
+
+            var privateReply = await ReadAsync(leaderOutput, 2).ConfigureAwait(false);
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var heard = await listenerOutput.ReadAsync(stop.Token).ConfigureAwait(false);
+            var broadcast = Encoding.UTF8.GetString(heard.Buffer.ToArray());
+            listenerOutput.AdvanceTo(heard.Buffer.End);
+
+            Assert.That(broadcast, Does.Contain("~[Chronicle]"));
+            Assert.That(broadcast, Does.Not.Contain(questDone));
+            Assert.That(privateReply, Does.Contain(questDone));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previousStore);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await listenerOutput.CompleteAsync().ConfigureAwait(false);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            send(request, ct);
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);

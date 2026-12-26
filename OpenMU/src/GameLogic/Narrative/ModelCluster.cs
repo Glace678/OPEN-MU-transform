@@ -56,7 +56,7 @@ public sealed class ModelCluster
 
     public sealed record Performance(string Text,string Act="say",string? Proposal=null,bool PublicPerformance=false,
         BlueprintPatch? Blueprint=null,
-        ChroniclePanel? Panel=null,string? PrivateLine=null);
+        ChroniclePanel? Panel=null,string? PrivateLine=null,string? PrivateNotice=null);
     public sealed record Usage(long Requests,long InputTokens,long CachedTokens,long RepeatedPrefixes,long Fallbacks);
     public Usage? RouteUsage(string name) => this._routes.FirstOrDefault(r => r.Route.Name == name)?.Stats.Read();
     public long LocalReplies => Interlocked.Read(ref this._offline.Value);
@@ -75,7 +75,7 @@ public sealed class ModelCluster
     public async Task<Performance> PerformAsync(WorldChronicle w,StoryView v,StoryTurn t,string input,
         CancellationToken ct)
     {
-        if (!t.Generate) return new(t.Text,Panel:t.Panel);
+        if (!t.Generate) return new(t.Text, Panel: t.Panel, PrivateNotice: t.PrivateNotice);
         StorySpeaker? partner = !t.MakeBlueprint && t.Partner != null ? v.Speakers.FirstOrDefault(s
             => s.Key == t.Partner) : null;
         bool hasSecond = partner != null && (t.PublicScene || partner.Companion && this.HasDedicatedCompanion(
@@ -103,7 +103,8 @@ public sealed class ModelCluster
             result = await this.OneAsync(w,v,t,input,ct).ConfigureAwait(false);
         }
 
-        if (t.MakeBlueprint) return new(t.Text,Blueprint:result?.Blueprint,Panel:t.Panel);
+        if (t.MakeBlueprint)
+            return new(t.Text, Blueprint: result?.Blueprint, Panel: t.Panel, PrivateNotice: t.PrivateNotice);
         var speech = result?.Speech;
         var line = speech?.Line ?? t.Text;
         var privateLine = speech?.Line;
@@ -128,7 +129,8 @@ public sealed class ModelCluster
 
         var order = input.Trim().ToLowerInvariant();
         var localAct = t.Role == "companion" && !t.PublicScene && order is "escort" or "hold" ? order : "say";
-        return new(line,speech?.Act ?? localAct,speech?.Proposal,Panel:t.Panel,PrivateLine:privateLine);
+        return new(line, speech?.Act ?? localAct, speech?.Proposal, Panel: t.Panel, PrivateLine: privateLine,
+            PrivateNotice: t.PrivateNotice);
     }
 
     public async Task<string?> ReflectAsync(WorldChronicle w,StoryView v,WitnessNetwork.DigestTarget target,
