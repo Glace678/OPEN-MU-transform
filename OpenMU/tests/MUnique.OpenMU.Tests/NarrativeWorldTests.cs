@@ -5,7 +5,10 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -163,6 +166,240 @@ public sealed class NarrativeWorldTests
         Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
+    [Test]
+    public void ModelRegistryReloadsImmediatelyOnPathSwitchAndClear()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reg-switch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var firstPath = Path.Combine(root, "first.json");
+        var secondPath = Path.Combine(root, "second.json");
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using var client = new HttpClient(new StubHttpHandler((_, _) => throw new InvalidOperationException()));
+        var registry = new ModelRegistry(client, time);
+        try
+        {
+            File.WriteAllText(firstPath, SerializeSingleRoute("alpha"));
+            File.WriteAllText(secondPath, SerializeSingleRoute("beta"));
+
+            Assert.That(registry.Check(firstPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("alpha"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(1));
+
+            // Same path within 2s stays throttled.
+            File.WriteAllText(firstPath, SerializeSingleRoute("gamma"));
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            Assert.That(registry.Check(firstPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("alpha"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(1));
+
+            // Switching paths within 2s bypasses throttle immediately.
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            Assert.That(registry.Check(secondPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("beta"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(2));
+
+            // Clearing configured path within 2s switches immediately to empty routes.
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            Assert.That(registry.Check("   "), Is.True);
+            Assert.That(registry.Current.Routes, Is.Empty);
+            Assert.That(registry.Current.Generation, Is.EqualTo(3));
+
+            // Switching back within 2s reloads immediately.
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            Assert.That(registry.Check(firstPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("gamma"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(4));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void ModelRouteEnforces65536ByteLimit()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reg-limit-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var exactPath = Path.Combine(root, "exact.json");
+        var overPath = Path.Combine(root, "over.json");
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        using var client = new HttpClient(new StubHttpHandler((_, _) => throw new InvalidOperationException()));
+        var registry = new ModelRegistry(client, time);
+        try
+        {
+            var payload = SerializeSingleRoute("alpha");
+            var exactContent = payload + new string(' ', ModelRoute.MaxRegistryBytes - Encoding.UTF8.GetByteCount(payload));
+            var overContent = exactContent + " ";
+            File.WriteAllText(exactPath, exactContent, new UTF8Encoding(false));
+            File.WriteAllText(overPath, overContent, new UTF8Encoding(false));
+
+            var loaded = ModelRoute.Load(exactPath);
+            Assert.That(loaded.Single().Name, Is.EqualTo("alpha"));
+            Assert.Throws<InvalidDataException>(() => ModelRoute.Load(overPath));
+
+            Assert.That(registry.Check(exactPath), Is.True);
+            var validSnapshot = registry.Current;
+            Assert.That(registry.Check(overPath), Is.False);
+            Assert.That(registry.Current, Is.SameAs(validSnapshot));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void ModelRegistryDetectsSameLengthSameTickOverwriteAndPreservesSnapshotOnInvalidJson()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reg-hash-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var configPath = Path.Combine(root, "routes.json");
+        var fixedTimestampUtc = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var time = new ManualTimeProvider(new DateTimeOffset(fixedTimestampUtc));
+        using var client = new HttpClient(new StubHttpHandler((_, _) => throw new InvalidOperationException()));
+        var registry = new ModelRegistry(client, time);
+        try
+        {
+            var firstJson = SerializeSingleRoute("alpha");
+            var secondJson = SerializeSingleRoute("bravo");
+            Assert.That(Encoding.UTF8.GetByteCount(secondJson), Is.EqualTo(Encoding.UTF8.GetByteCount(firstJson)));
+
+            File.WriteAllText(configPath, firstJson, new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(configPath, fixedTimestampUtc);
+            Assert.That(registry.Check(configPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("alpha"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(1));
+
+            // Overwrite with identical byte length and identical mtime tick.
+            File.WriteAllText(configPath, secondJson, new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(configPath, fixedTimestampUtc);
+            Assert.That(new FileInfo(configPath).LastWriteTimeUtc, Is.EqualTo(fixedTimestampUtc));
+
+            time.Advance(TimeSpan.FromMilliseconds(2001));
+            Assert.That(registry.Check(configPath), Is.True);
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("bravo"));
+            Assert.That(registry.Current.Generation, Is.EqualTo(2));
+
+            // Invalid JSON preserves last-good snapshot.
+            var goodSnapshot = registry.Current;
+            File.WriteAllText(configPath, "{broken", new UTF8Encoding(false));
+            time.Advance(TimeSpan.FromMilliseconds(2001));
+            Assert.That(registry.Check(configPath), Is.False);
+            Assert.That(registry.Current, Is.SameAs(goodSnapshot));
+            Assert.That(registry.Current.Routes.Single().Name, Is.EqualTo("bravo"));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ModelClusterResetsTrippedBreakerWhenGeminiCacheFieldsChangeAsync(bool changeCachedContent)
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var attempts = 0;
+        var speechJson = JsonSerializer.Serialize(new
+        {
+            line = "The lantern steadies at the gate.",
+            act = "say",
+            facts = new[] { 0 },
+        });
+        var geminiOk = JsonSerializer.Serialize(new
+        {
+            candidates = new[] { new { content = new { parts = new[] { new { text = speechJson } } } } },
+        });
+        using var client = new HttpClient(new StubHttpHandler(async (req, ct) =>
+        {
+            Interlocked.Increment(ref attempts);
+            var body = await req.Content!.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (body.Contains("cachedContents/stale", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(geminiOk, Encoding.UTF8, "application/json"),
+            };
+        }));
+
+        var world = new WorldChronicle();
+        var heroId = Guid.NewGuid();
+        var view = new StoryView(
+            "solo",
+            heroId,
+            CanDirect: true,
+            MapKey: "0",
+            MapName: "Lorencia",
+            Neighbours: ["Noria"],
+            Speakers: [new StorySpeaker("guard", "Guard", "steady", false)],
+            Level: 20,
+            Language: "en-US",
+            Now: time.GetUtcNow(),
+            Combat: new CombatSample());
+        var turn = new StoryTurn("actor", "guard", "Fallback line.", ["Gate is quiet."], Generate: true);
+        var prompt = PromptBook.Build(world, view, turn, "hello", 4096, "auto", 4096)!;
+
+        var staleRoute = new ModelRoute(
+            "gem",
+            "gemini",
+            "https://fixture.invalid/gem",
+            "gemini-2.5-flash",
+            ["*"],
+            4096,
+            1000,
+            Cache: "gemini",
+            CachedContent: "cachedContents/stale",
+            CachedHash: prompt.Hash);
+
+        var cluster = new ModelCluster([staleRoute], client, time);
+        Assert.That((await cluster.PerformAsync(world, view, turn, "hello", default).ConfigureAwait(false)).Text,
+            Is.EqualTo("Fallback line."));
+        Assert.That((await cluster.PerformAsync(world, view, turn, "hello", default).ConfigureAwait(false)).Text,
+            Is.EqualTo("Fallback line."));
+        Assert.That(attempts, Is.EqualTo(2));
+
+        // Unchanged route keeps the tripped breaker open.
+        var unchangedCluster = new ModelCluster([staleRoute], client, time, cluster);
+        Assert.That((await unchangedCluster.PerformAsync(world, view, turn, "hello", default).ConfigureAwait(false)).Text,
+            Is.EqualTo("Fallback line."));
+        Assert.That(attempts, Is.EqualTo(2));
+
+        // Changing CachedContent or CachedHash resets the circuit breaker immediately.
+        var fixedRoute = changeCachedContent
+            ? staleRoute with { CachedContent = "cachedContents/fresh" }
+            : staleRoute with { CachedHash = "updated-prefix-hash" };
+        var recoveredCluster = new ModelCluster([fixedRoute], client, time, unchangedCluster);
+        var reply = await recoveredCluster.PerformAsync(world, view, turn, "hello", default).ConfigureAwait(false);
+        Assert.That(attempts, Is.EqualTo(3));
+        Assert.That(reply.Text, Does.Contain("The lantern steadies at the gate."));
+    }
+
+    private static string SerializeSingleRoute(string name) =>
+        JsonSerializer.Serialize(new[]
+        {
+            new ModelRoute(name, "openai", "https://fixture.invalid/" + name, "fixture", ["*"]),
+        });
+
+    private sealed class ManualTimeProvider(DateTimeOffset initialUtc) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = initialUtc;
+
+        public override DateTimeOffset GetUtcNow() => this._utcNow;
+
+        public void Advance(TimeSpan delta) => this._utcNow += delta;
+    }
+
+    private sealed class StubHttpHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            sendAsync(request, ct);
     }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
