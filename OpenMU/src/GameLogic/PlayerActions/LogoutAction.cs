@@ -1,4 +1,4 @@
-﻿// <copyright file="LogoutAction.cs" company="MUnique">
+// <copyright file="LogoutAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,21 +18,20 @@ public class LogoutAction
     /// <param name="logoutType">Type of the logout.</param>
     public async ValueTask LogoutAsync(Player player, LogoutType logoutType)
     {
-        await player.RemoveFromGameAsync().ConfigureAwait(false);
-
         if (logoutType == LogoutType.CloseGame)
         {
             await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
             await player.DisconnectAsync().ConfigureAwait(false);
+            return;
         }
-        else
-        {
-            if (logoutType == LogoutType.BackToCharacterSelection)
-            {
-                await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
-            }
 
-            await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
+        await player.RemoveFromGameAsync().ConfigureAwait(false);
+
+        if (logoutType == LogoutType.BackToCharacterSelection)
+        {
+            await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
         }
+
+        await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
     }
 }
