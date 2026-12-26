@@ -3,6 +3,7 @@ mu_add_test(
     SOURCES
         LegacyWindowGeometryTests.cpp
         WinSdkMacroHeaderContract.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/UI/Widgets/GaugeBar.cpp
         ${CMAKE_SOURCE_DIR}/src/source/UI/Widgets/Win.cpp
         ${CMAKE_SOURCE_DIR}/src/source/Core/Utilities/PList.cpp
     LINK_LIBS SDL3::SDL3

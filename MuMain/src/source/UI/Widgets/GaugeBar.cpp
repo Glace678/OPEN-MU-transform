@@ -48,6 +48,7 @@ void CGaugeBar::Create(int nGaugeWidth, int nGaugeHeight, int nGaugeTexID, const
     if (nBackTexID >= 0)
     {
         m_backgroundSprite = std::make_unique<CSprite>();
+        m_backgroundSprite->SetCenteredArt(m_centeredArt);
         m_backgroundSprite->Create(nBackWidth, nBackHeight, nBackTexID, 0, nullptr, 0, 0, false, SPR_SIZING_DATUMS_LT,
                                    fScaleX, fScaleY);
         m_responseSize.reset();
@@ -63,8 +64,8 @@ void CGaugeBar::Create(int nGaugeWidth, int nGaugeHeight, int nGaugeTexID, const
         m_backgroundSprite.reset();
     }
 
-    m_nXPos = 0;
-    m_nYPos = 0;
+    m_artPosX = 0.0f;
+    m_artPosY = 0.0f;
 }
 
 void CGaugeBar::Release()
@@ -72,6 +73,8 @@ void CGaugeBar::Release()
     m_sprGauge.Release();
     m_backgroundSprite.reset();
     m_responseSize.reset();
+    m_artPosX = 0.0f;
+    m_artPosY = 0.0f;
 }
 
 void CGaugeBar::SetPosition(int nXCoord, int nYCoord)
@@ -83,17 +86,36 @@ void CGaugeBar::SetPosition(int nXCoord, int nYCoord)
 
 void CGaugeBar::SetPositionArt(float fXCoord, float fYCoord)
 {
+    // Retain art-space origin so getters and hit-testing track live resolution resizes.
+    m_artPosX = fXCoord;
+    m_artPosY = fYCoord;
+
     if (m_backgroundSprite)
     {
         m_backgroundSprite->SetPositionArt(fXCoord, fYCoord);
     }
 
     m_sprGauge.SetPositionArt(fXCoord + m_gaugeRect.left, fYCoord + m_gaugeRect.top);
+}
 
-    // Stored device-space so the fallback hit-test math (which scales the art
-    // rect by the effective scale) offsets consistently.
-    m_nXPos = static_cast<int>(m_sprGauge.GetDeviceX(fXCoord));
-    m_nYPos = static_cast<int>(fYCoord * m_sprGauge.GetScaleY());
+int CGaugeBar::GetXPos() const
+{
+    if (m_backgroundSprite)
+    {
+        return m_backgroundSprite->GetXPos();
+    }
+
+    return static_cast<int>(m_sprGauge.GetDeviceX(m_artPosX));
+}
+
+int CGaugeBar::GetYPos() const
+{
+    if (m_backgroundSprite)
+    {
+        return m_backgroundSprite->GetYPos();
+    }
+
+    return static_cast<int>(m_artPosY * m_sprGauge.GetScaleY());
 }
 
 int CGaugeBar::GetWidth() const
@@ -103,12 +125,8 @@ int CGaugeBar::GetWidth() const
         return m_backgroundSprite->GetWidth();
     }
 
-    if (m_responseSize)
-    {
-        return m_responseSize->width;
-    }
-
-    return m_gaugeRect.right - m_gaugeRect.left;
+    const Rect deviceRect = DeviceRect();
+    return deviceRect.right - deviceRect.left;
 }
 
 int CGaugeBar::GetHeight() const
@@ -118,12 +136,8 @@ int CGaugeBar::GetHeight() const
         return m_backgroundSprite->GetHeight();
     }
 
-    if (m_responseSize)
-    {
-        return m_responseSize->height;
-    }
-
-    return m_gaugeRect.bottom - m_gaugeRect.top;
+    const Rect deviceRect = DeviceRect();
+    return deviceRect.bottom - deviceRect.top;
 }
 
 void CGaugeBar::SetValue(std::uint32_t dwNow, std::uint32_t dwTotal)
@@ -154,24 +168,9 @@ bool CGaugeBar::CursorInObject()
         return m_backgroundSprite->CursorInObject() != FALSE;
     }
 
-    const float fScaleX = m_sprGauge.GetScaleX();
-    float fScaleY = m_sprGauge.GetScaleY();
-
-    CInput& rInput = CInput::Instance();
-
-    if (m_responseSize)
-    {
-        Rect scaledRect{0, 0, m_responseSize->width, m_responseSize->height};
-        scaledRect           = ScaleRect(scaledRect, fScaleX, fScaleY);
-        scaledRect           = OffsetRect(scaledRect, m_nXPos, m_nYPos);
-        const auto cursorPos = rInput.GetCursorPos();
-        return Contains(scaledRect, cursorPos.x, cursorPos.y);
-    }
-
-    Rect scaledRect      = ScaleRect(m_gaugeRect, fScaleX, fScaleY);
-    scaledRect           = OffsetRect(scaledRect, m_nXPos, m_nYPos);
-    const auto cursorPos = rInput.GetCursorPos();
-    return Contains(scaledRect, cursorPos.x, cursorPos.y);
+    const Rect deviceRect = DeviceRect();
+    const auto cursorPos  = CInput::Instance().GetCursorPos();
+    return Contains(deviceRect, cursorPos.x, cursorPos.y);
 }
 
 void CGaugeBar::SetAlpha(std::uint8_t byAlpha)
@@ -207,20 +206,34 @@ void CGaugeBar::Render()
     m_sprGauge.Render();
 }
 
+CGaugeBar::Rect CGaugeBar::ActiveArtRect() const
+{
+    if (m_responseSize)
+    {
+        return Rect{0, 0, m_responseSize->width, m_responseSize->height};
+    }
+
+    return m_gaugeRect;
+}
+
+CGaugeBar::Rect CGaugeBar::DeviceRect() const
+{
+    const Rect  artRect = ActiveArtRect();
+    const float scaleY  = m_sprGauge.GetScaleY();
+
+    // Derive half-open device bounds directly from CSprite::GetDeviceX so
+    // centered widescreen PanelCanvas offsets and resizes match CSprite::Render.
+    return Rect{
+        static_cast<int>(m_sprGauge.GetDeviceX(m_artPosX + static_cast<float>(artRect.left))),
+        static_cast<int>((m_artPosY + static_cast<float>(artRect.top)) * scaleY),
+        static_cast<int>(m_sprGauge.GetDeviceX(m_artPosX + static_cast<float>(artRect.right))),
+        static_cast<int>((m_artPosY + static_cast<float>(artRect.bottom)) * scaleY),
+    };
+}
+
 CGaugeBar::Rect CGaugeBar::ConvertRect(const RECT& source)
 {
     return Rect{source.left, source.top, source.right, source.bottom};
-}
-
-CGaugeBar::Rect CGaugeBar::ScaleRect(const Rect& rect, float scaleX, float scaleY)
-{
-    return Rect{static_cast<int>(rect.left * scaleX), static_cast<int>(rect.top * scaleY),
-                static_cast<int>(rect.right * scaleX), static_cast<int>(rect.bottom * scaleY)};
-}
-
-CGaugeBar::Rect CGaugeBar::OffsetRect(const Rect& rect, int offsetX, int offsetY)
-{
-    return Rect{rect.left + offsetX, rect.top + offsetY, rect.right + offsetX, rect.bottom + offsetY};
 }
 
 bool CGaugeBar::Contains(const Rect& rect, long x, long y)
