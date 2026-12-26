@@ -11,6 +11,10 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Collections.Concurrent;
+using System.Net.Sockets;
+using Microsoft.Extensions.Logging;
+using MUnique.OpenMU.GameLogic.NPC;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -1887,15 +1891,213 @@ public sealed class NarrativeWorldTests
         }
     }
 
-    private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
+    [Test]
+    public async Task BackgroundReflectionReleasesActiveAndSurvivesFollowUpCommandsAsync()
+    {
+        var reflectionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReflection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stub = new LocalModelStub(async path =>
+        {
+            if (path == "/actor")
+            {
+                return "{\"act\":\"say\",\"line\":\"The lanterns stay lit.\",\"facts\":[0]}";
+            }
+
+            reflectionStarted.TrySetResult();
+            await releaseReflection.Task.ConfigureAwait(false);
+            return "{\"act\":\"say\",\"line\":\"She remembers the lantern vow.\",\"facts\":[0]}";
+        });
+
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reflect-ok-" + Guid.NewGuid().ToString("N"));
+        var routesPath = Path.Combine(root, "models.json");
+        var oldStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var oldModels = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS");
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        await using var npc = await SpawnWitnessAsync(player).ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Directory.CreateDirectory(root);
+            WriteStubRoutes(routesPath, stub.BaseUrl);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS", routesPath);
+            StoryHost.Routing(NarrativeLocale.For("en-US"), true, true);
+
+            await SendAndReadAsync(player, handler, output, 1, "start family 0").ConfigureAwait(false);
+            await SendAndReadAsync(player, handler, output, 2, "online").ConfigureAwait(false);
+            var session = StorySession.For(player);
+            var world = StoryCapture.World(player, session.Scope, session.Slot, out var founder)!;
+            await SeedLettersForCompactionAsync(root, world, StoryCapture.Snapshot(player, session, founder))
+                .ConfigureAwait(false);
+            await Task.Delay(250).ConfigureAwait(false);
+
+            var firstReply = await SendAndReadAsync(player, handler, output, 3, "talk remember the lantern")
+                .ConfigureAwait(false);
+            Assert.That(firstReply, Does.Contain("The lanterns stay lit."));
+
+            await reflectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            var cue = session.BeginCue(player.SelectedCharacter!.Id, out _);
+            Assert.That(cue, Is.Not.Null, "StorySession._active must release before background reflection finishes");
+            session.Finish(cue!);
+
+            await Task.Delay(250).ConfigureAwait(false);
+            var followUpReply = await SendAndReadAsync(player, handler, output, 4, "talk still watching the road")
+                .ConfigureAwait(false);
+            Assert.That(followUpReply, Does.Contain("The lanterns stay lit."));
+            Assert.That(session.LifecycleToken.IsCancellationRequested, Is.False);
+
+            releaseReflection.TrySetResult();
+            var impression = await WaitForDigestImpressionAsync(root, world, TimeSpan.FromSeconds(5))
+                .ConfigureAwait(false);
+            Assert.That(impression, Is.EqualTo("She remembers the lantern vow."));
+        }
+        finally
+        {
+            releaseReflection.TrySetResult();
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", oldStore);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS", oldModels);
+            await output.CompleteAsync().ConfigureAwait(false);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public async Task ReflectionFailureLogsWarningAndNeverEmitsDuplicateErrorFrameAsync()
+    {
+        var reflectionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReflection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stub = new LocalModelStub(async path =>
+        {
+            if (path == "/actor")
+            {
+                return "{\"act\":\"say\",\"line\":\"The watchtower bell rings.\",\"facts\":[0]}";
+            }
+
+            reflectionStarted.TrySetResult();
+            await releaseReflection.Task.ConfigureAwait(false);
+            return "{\"act\":\"say\",\"line\":\"She keeps the bell in mind.\",\"facts\":[0]}";
+        });
+
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reflect-err-" + Guid.NewGuid().ToString("N"));
+        var storeDir = Path.Combine(root, "store");
+        var routesPath = Path.Combine(root, "models.json");
+        var oldStore = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var oldModels = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS");
+        using var loggerFactory = new RecordingLoggerFactory();
+        var (player, output) = await PlayerAsync(loggerFactory).ConfigureAwait(false);
+        await using var npc = await SpawnWitnessAsync(player).ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Directory.CreateDirectory(storeDir);
+            WriteStubRoutes(routesPath, stub.BaseUrl);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", storeDir);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS", routesPath);
+            StoryHost.Routing(NarrativeLocale.For("en-US"), true, true);
+
+            await SendAndReadAsync(player, handler, output, 1, "start family 0").ConfigureAwait(false);
+            await SendAndReadAsync(player, handler, output, 2, "online").ConfigureAwait(false);
+            var session = StorySession.For(player);
+            var world = StoryCapture.World(player, session.Scope, session.Slot, out var founder)!;
+            await SeedLettersForCompactionAsync(storeDir, world, StoryCapture.Snapshot(player, session, founder))
+                .ConfigureAwait(false);
+            await Task.Delay(250).ConfigureAwait(false);
+
+            var reply = await SendAndReadAsync(player, handler, output, 3, "talk ring the bell")
+                .ConfigureAwait(false);
+            Assert.That(reply, Does.Contain("The watchtower bell rings."));
+
+            await reflectionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Directory.Delete(storeDir, true);
+            File.WriteAllText(storeDir, "block-directory-creation");
+            releaseReflection.TrySetResult();
+
+            var warningLogged = await loggerFactory.WaitForWarningAsync(
+                "Narrative reflection failed",
+                TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(warningLogged, Is.True, "Reflection failure must log a warning");
+
+            await Task.Delay(150).ConfigureAwait(false);
+            Assert.That(output.TryRead(out _), Is.False, "Reflection failure must never emit a duplicate wire frame");
+        }
+        finally
+        {
+            releaseReflection.TrySetResult();
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", oldStore);
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_MODELS", oldModels);
+            await output.CompleteAsync().ConfigureAwait(false);
+            if (File.Exists(storeDir)) File.Delete(storeDir);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public async Task SessionResetCancelsInFlightBackgroundReflectionAsync()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = new HttpClient(new DelegateHttpHandler(async (_, ct) =>
+        {
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
+                throw new InvalidOperationException();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                canceled.TrySetResult();
+                throw;
+            }
+        }));
+
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reflect-cancel-" + Guid.NewGuid().ToString("N"));
+        using var loggerFactory = new RecordingLoggerFactory();
+        try
+        {
+            var session = StorySession.For(player);
+            session.Select(player.SelectedCharacter!.Id, "family", 0);
+            var route = new ModelRoute("reflect", "openai", "https://fixture.invalid/reflect", "reflect",
+                ["reflection"], 4096, 5000);
+            var cluster = new ModelCluster([route], client);
+            var view = StoryCapture.Snapshot(player, session, true);
+            var target = new WitnessNetwork.DigestTarget(view.Character, "npc:test", Guid.NewGuid(), ["vow"]);
+            var job = new StoryHost.Reflection(new ChronicleStore(root), "world", 1, new WorldChronicle(), view,
+                cluster, target);
+
+            var queued = StoryHost.TryQueueReflection(
+                job,
+                () => ValueTask.FromResult(true),
+                session.LifecycleToken,
+                loggerFactory.CreateLogger("test"));
+            Assert.That(queued, Is.True);
+
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            session.Reset(false);
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            await Task.Delay(100).ConfigureAwait(false);
+            Assert.That(loggerFactory.Warnings, Is.Empty);
+        }
+        finally
+        {
+            await output.CompleteAsync().ConfigureAwait(false);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    private static async Task<(RemotePlayer, PipeReader)> PlayerAsync(ILoggerFactory? loggerFactory = null)
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
         var config = seed.GameContext.Configuration;
         Mock.Get(config.Maps.Single()).Setup(m => m.EnterGates).Returns(new List<EnterGate>());
         var init = new MapInitializer(config, new NullLogger<MapInitializer>(), NullDropGenerator.Instance, null);
+        var factory = loggerFactory ?? NullLoggerFactory.Instance;
         var game = new GameServerContext(new Basic.GameServerDefinition { GameConfiguration = config, ServerConfiguration = new Basic.GameServerConfiguration() },
             Mock.Of<IGuildServer>(), Mock.Of<IEventPublisher>(), Mock.Of<ILoginServer>(), Mock.Of<IFriendServer>(),
-            new InMemoryPersistenceContextProvider(), init, NullLoggerFactory.Instance, new PlugInManager(null, NullLoggerFactory.Instance, null, null),
+            new InMemoryPersistenceContextProvider(), init, factory, new PlugInManager(null, factory, null, null),
             NullDropGenerator.Instance, new ConfigurationChangeMediator());
         init.PlugInManager = game.PlugInManager; init.PathFinderPool = game.PathFinderPool;
         ((PlugInManager)game.PlugInManager).RegisterPlugIn<MUnique.OpenMU.GameLogic.Views.IViewPlugIn, ChatViewPlugIn>();
@@ -1961,6 +2163,197 @@ public sealed class NarrativeWorldTests
             }
             output.AdvanceTo(read.Buffer.GetPosition(i),read.Buffer.End);
             if (final) return text.ToString();
+        }
+    }
+
+    private static async Task<string> SendAndReadAsync(
+        RemotePlayer player,
+        StoryPacketHandlerPlugIn handler,
+        PipeReader output,
+        uint id,
+        string command)
+    {
+        await player.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(player, Request(id, command)))
+            .ConfigureAwait(false);
+        return await ReadAsync(output, id).ConfigureAwait(false);
+    }
+
+    private static async Task<NonPlayerCharacter> SpawnWitnessAsync(RemotePlayer player)
+    {
+        var definition = new Basic.MonsterDefinition
+        {
+            Number = 254,
+            ObjectKind = NpcObjectKind.PassiveNpc,
+            Designation = "Pasi",
+        };
+        var spawn = new Basic.MonsterSpawnArea
+        {
+            MonsterDefinition = definition,
+            X1 = player.Position.X,
+            Y1 = player.Position.Y,
+        };
+        var npc = new NonPlayerCharacter(spawn, definition, player.CurrentMap!) { Position = player.Position };
+        await player.CurrentMap!.AddAsync(npc).ConfigureAwait(false);
+        return npc;
+    }
+
+    private static void WriteStubRoutes(string path, string baseUrl)
+    {
+        var routes = new[]
+        {
+            new ModelRoute("actor", "openai", baseUrl + "actor", "actor", ["actor", "director", "*"], 4096, 5000),
+            new ModelRoute("reflection", "openai", baseUrl + "reflection", "reflection", ["reflection"], 4096, 5000),
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(routes));
+    }
+
+    private static async Task SeedLettersForCompactionAsync(string root, string world, StoryView view)
+    {
+        var npc = view.Speakers.First();
+        var store = new ChronicleStore(root);
+        await store.UpdateAsync(world, current =>
+        {
+            var chronicle = current ?? new WorldChronicle();
+            chronicle.Witnesses.Meet(view);
+            for (int i = 0; i < 12; i++)
+            {
+                chronicle.Witnesses.WriteLetter(view, npc, "promise " + i);
+            }
+
+            return ValueTask.FromResult(new ChronicleStore.Change<bool>(true, chronicle));
+        }, default).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> WaitForDigestImpressionAsync(string root, string world, TimeSpan timeout)
+    {
+        var store = new ChronicleStore(root);
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var chronicle = await store.ReadAsync(world, default).ConfigureAwait(false);
+            var impression = chronicle?.Witnesses.Digests.Values
+                .SelectMany(list => list)
+                .Select(digest => digest.Impression)
+                .FirstOrDefault(text => !string.IsNullOrEmpty(text));
+            if (impression != null) return impression;
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    private sealed class DelegateHttpHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            handler(request, ct);
+    }
+
+    private sealed class LocalModelStub : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Func<string, Task<string>> _respond;
+
+        public LocalModelStub(Func<string, Task<string>> respond)
+        {
+            this._respond = respond;
+            int port;
+            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            this.BaseUrl = $"http://127.0.0.1:{port}/";
+            this._listener.Prefixes.Add(this.BaseUrl);
+            this._listener.Start();
+            _ = Task.Run(this.ServeAsync);
+        }
+
+        public string BaseUrl { get; }
+
+        private async Task ServeAsync()
+        {
+            while (!this._stop.IsCancellationRequested)
+            {
+                HttpListenerContext context;
+                try { context = await this._listener.GetContextAsync().ConfigureAwait(false); }
+                catch (ObjectDisposedException) { break; }
+                catch (HttpListenerException) { break; }
+
+                _ = Task.Run(() => this.HandleAsync(context));
+            }
+        }
+
+        private async Task HandleAsync(HttpListenerContext context)
+        {
+            try
+            {
+                var content = await this._respond(context.Request.Url?.AbsolutePath ?? "/").ConfigureAwait(false);
+                var payload = JsonSerializer.Serialize(new
+                {
+                    choices = new[] { new { message = new { content } } },
+                });
+                var bytes = Encoding.UTF8.GetBytes(payload);
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/json";
+                context.Response.ContentLength64 = bytes.Length;
+                await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+                context.Response.Close();
+            }
+            catch (Exception)
+            {
+                try { context.Response.Abort(); }
+                catch (Exception) { }
+            }
+        }
+
+        public void Dispose()
+        {
+            this._stop.Cancel();
+            this._listener.Close();
+            this._stop.Dispose();
+        }
+    }
+
+    private sealed class RecordingLoggerFactory : ILoggerFactory
+    {
+        public ConcurrentQueue<string> Warnings { get; } = new();
+
+        public void AddProvider(ILoggerProvider provider) { }
+        public ILogger CreateLogger(string categoryName) => new RecordingLogger(this.Warnings);
+        public void Dispose() { }
+
+        public async Task<bool> WaitForWarningAsync(string fragment, TimeSpan timeout)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (this.Warnings.Any(message => message.Contains(fragment, StringComparison.Ordinal))) return true;
+                await Task.Delay(25).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+
+        private sealed class RecordingLogger(ConcurrentQueue<string> warnings) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel >= LogLevel.Warning)
+                {
+                    warnings.Enqueue(formatter(state, exception));
+                }
+            }
         }
     }
 }

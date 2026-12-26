@@ -104,23 +104,25 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
         string command,CancellationTokenSource job,bool cue)
     {
         var view=StoryCapture.Snapshot(p,s,founder);
-        if (command.StartsWith("talk ",StringComparison.OrdinalIgnoreCase) && s.Online && view.Speakers.Any(x
+        var online=s.Online;
+        if (command.StartsWith("talk ",StringComparison.OrdinalIgnoreCase) && online && view.Speakers.Any(x
             =>x.Companion))
             view=view with { PermitInterjection=s.MayInterject() };
-        var scope=s.Scope; var slot=s.Slot; var online=s.Online; var map=p.CurrentMap; var panel=s.NativePanel;
-        ValueTask<bool> Authorized() => p.RunPersistenceExclusiveAsync(() => ValueTask.FromResult(
-            !job.IsCancellationRequested &&
+        var scope=s.Scope; var slot=s.Slot; var map=p.CurrentMap; var panel=s.NativePanel;
+        var lifecycle=s.LifecycleToken;
+        ValueTask<bool> Authorized(CancellationToken ct) => p.RunPersistenceExclusiveAsync(() => ValueTask.FromResult(
+            !ct.IsCancellationRequested &&
             p.Connection is { Connected:true } && p.SelectedCharacter?.Id==view.Character && p.CurrentMap==map
                 && s.Enabled && s.Scope==scope && s.Slot==slot &&
-            StoryCapture.World(p,scope,slot,out var mustDirect)==world && mustDirect==view.CanDirect),job.Token);
+            StoryCapture.World(p,scope,slot,out var mustDirect)==world && mustDirect==view.CanDirect),ct);
 
         if (!StoryHost.TryQueue(async () =>
         {
             try
             {
-                var result=await StoryHost.RunAsync(root,world,view,command,online,Authorized,job.Token).ConfigureAwait(
-                    false);
-                if (!await Authorized().ConfigureAwait(false)) return;
+                var result=await StoryHost.RunAsync(root,world,view,command,online,() => Authorized(job.Token),
+                    job.Token).ConfigureAwait(false);
+                if (!await Authorized(job.Token).ConfigureAwait(false)) return;
                 var reply=result.Performance;
                 if (result.AwardedSeals > 0)
                 {
@@ -148,8 +150,8 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
                     : reply.Text + "\n\n" + reply.PrivateNotice;
                 await StoryHost.SendAsync(p,id,playerText,job.Token,cue,panel ? reply.Panel : null).ConfigureAwait(
                     false);
-                if (result.Background is { } work && s.Online)
-                    await StoryHost.ReflectAsync(work,Authorized,job.Token).ConfigureAwait(false);
+                if (result.Background is { } work && online)
+                    StoryHost.TryQueueReflection(work,() => Authorized(lifecycle),lifecycle,p.Logger);
             }
             catch (OperationCanceledException) when (job.IsCancellationRequested) { }
             catch (Exception ex)
