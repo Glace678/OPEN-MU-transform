@@ -185,7 +185,8 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
 
     private static int WriteWalk(
         IConnection connection,
-        (byte Code, ushort ObjectId, Point TargetPoint, Memory<Direction> Steps, Direction Rotation, int StepsLength) state)
+        (byte Code, ushort ObjectId, Point TargetPoint, Memory<Direction> Steps, Direction Rotation,
+            int StepsLength) state)
     {
         var stepsSize = state.StepsLength == 0 ? 0 : (state.StepsLength / 2) + 2;
         var size = ObjectWalkedRef.GetRequiredSize(stepsSize);

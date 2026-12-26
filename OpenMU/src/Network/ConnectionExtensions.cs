@@ -113,7 +113,14 @@ public static class ConnectionExtensions
 
         if (!lockTask.IsCompletedSuccessfully)
         {
-            return SendSlowAsync(connection, state, packetBuilder, lockTask, disconnectToken, effectiveToken, linkedCts);
+            return SendSlowAsync(
+                connection,
+                state,
+                packetBuilder,
+                lockTask,
+                disconnectToken,
+                effectiveToken,
+                linkedCts);
         }
 
         // Guaranteed non-blocking because lockTask.IsCompletedSuccessfully is true.

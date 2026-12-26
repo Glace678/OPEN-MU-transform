@@ -189,7 +189,8 @@ public class DefaultTcpGameServerListener : IGameServerListener
                 || this._gameContext.PlayerCount >= this._gameContext.ServerConfiguration.MaximumPlayers)
             {
                 this.Log(l => l.LogDebug(
-                    $"Rejecting accepted game client {remoteEndPoint} because the listener stopped or the server reached capacity."));
+                    $"Rejecting accepted game client {remoteEndPoint} because the listener stopped "
+                    + "or the server reached capacity."));
                 await connection.DisconnectAsync().ConfigureAwait(false);
                 connection.Dispose();
                 return;
@@ -302,6 +303,7 @@ public class DefaultTcpGameServerListener : IGameServerListener
 
     private ValueTask OnPlayerDisconnectedAsync(Player player)
     {
+        player.PlayerDisconnected -= this.OnPlayerDisconnectedAsync;
         try
         {
             this._stateObserver.CurrentConnectionsChanged(this._gameContext.Id, this._gameContext.PlayerCount);

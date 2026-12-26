@@ -54,7 +54,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     private readonly object _captureLifecycleLock = new();
 
     private IDuplexPipe? _duplexPipe;
-    private bool _disconnected;
+    private volatile bool _disconnected;
     private int _disconnectSignaled;
     private ExtendedPipeWriter? _outputWriter;
 

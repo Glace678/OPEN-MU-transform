@@ -171,6 +171,62 @@ public class BroadcastIsolationTests
     }
 
     /// <summary>
+    /// Verifies that <see cref="ObservableExtensions.ForEachWorldObserverAsync{TViewPlugIn}"/> isolates
+    /// slow and faulting observers so healthy peers complete without waiting on stalled recipients.
+    /// </summary>
+    [Test]
+    public async Task ForEachWorldObserverAsync_SlowAndFaultingObserversDoNotStallHealthyPeersAsync()
+    {
+        const int healthyCount = 10;
+        var observable = new TestObservable();
+        var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allHealthyDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var healthyDoneCount = 0;
+
+        var slowObserver = new TestWorldObserver(
+            0,
+            new SinglePlugInContainer(new TestBroadcastViewPlugIn(() =>
+            {
+                slowStarted.TrySetResult();
+                return new ValueTask(WaitForSlowReleaseAsync(releaseSlow.Task));
+            })));
+        var throwingObserver = new TestWorldObserver(
+            1,
+            new SinglePlugInContainer(new TestBroadcastViewPlugIn(() => throw new InvalidOperationException("View fault"))));
+
+        observable.Observers.Add(slowObserver);
+        observable.Observers.Add(throwingObserver);
+        for (var i = 0; i < healthyCount; i++)
+        {
+            observable.Observers.Add(new TestWorldObserver(
+                10 + i,
+                new SinglePlugInContainer(new TestBroadcastViewPlugIn(() =>
+                {
+                    if (Interlocked.Increment(ref healthyDoneCount) == healthyCount)
+                    {
+                        allHealthyDone.TrySetResult();
+                    }
+
+                    return ValueTask.CompletedTask;
+                }))));
+        }
+
+        var broadcastTask = observable.ForEachWorldObserverAsync<ITestBroadcastViewPlugIn>(
+            view => view.DeliverAsync(),
+            includeThis: true).AsTask();
+
+        await slowStarted.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        await allHealthyDone.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.That(healthyDoneCount, Is.EqualTo(healthyCount));
+        Assert.That(broadcastTask.IsCompleted, Is.False);
+        Assert.That(throwingObserver.RecordingLogger.ErrorCount, Is.EqualTo(1));
+
+        releaseSlow.TrySetResult();
+        await broadcastTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Verifies that faulting, disposed, and slow guild members do not abort or stall delivery to peers.
     /// </summary>
     [Test]
@@ -382,11 +438,11 @@ public class BroadcastIsolationTests
 
     private class TestWorldObserver : IWorldObserver
     {
-        public TestWorldObserver(int id)
+        public TestWorldObserver(int id, ICustomPlugInContainer<IViewPlugIn>? viewPlugIns = null)
         {
             this.Id = id;
             this.RecordingLogger = new RecordingLogger();
-            this.ViewPlugIns = new Mock<ICustomPlugInContainer<IViewPlugIn>>().Object;
+            this.ViewPlugIns = viewPlugIns ?? new Mock<ICustomPlugInContainer<IViewPlugIn>>().Object;
         }
 
         public int Id { get; }
@@ -396,6 +452,23 @@ public class BroadcastIsolationTests
         public ILogger Logger => this.RecordingLogger;
 
         public ICustomPlugInContainer<IViewPlugIn> ViewPlugIns { get; }
+    }
+
+    private interface ITestBroadcastViewPlugIn : IViewPlugIn
+    {
+        ValueTask DeliverAsync();
+    }
+
+    private sealed class TestBroadcastViewPlugIn(Func<ValueTask> deliver) : ITestBroadcastViewPlugIn
+    {
+        public ValueTask DeliverAsync() => deliver();
+    }
+
+    private sealed class SinglePlugInContainer(IViewPlugIn plugIn) : ICustomPlugInContainer<IViewPlugIn>
+    {
+        public T? GetPlugIn<T>()
+            where T : class, IViewPlugIn
+            => plugIn as T;
     }
 
     private sealed class TestSelfObservableObserver : TestWorldObserver, IObservable

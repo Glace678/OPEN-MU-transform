@@ -2597,6 +2597,42 @@ public sealed class NarrativeWorldTests
         }
     }
 
+    [Test]
+    public void TrySetModeAndWorldSwitchCancelPendingCueAndLifecycleTokens()
+    {
+        var nowMs = 0L;
+        var hero = Guid.NewGuid();
+        var session = new StorySession(() => nowMs);
+        session.Select(hero, "family", 0);
+
+        Assert.That(session.Battle(hero, 12, "0:0", won: true, strong: true, out var cueToken, out _), Is.True);
+        var lifecycleBeforeMode = session.LifecycleToken;
+        Assert.That(lifecycleBeforeMode.IsCancellationRequested, Is.False);
+
+        nowMs = 500;
+        Assert.That(session.TrySetMode(1, online: true, language: "en-US"), Is.True);
+        Assert.That(cueToken.IsCancellationRequested, Is.True, "TrySetMode must cancel pending cue timer");
+        Assert.That(
+            lifecycleBeforeMode.IsCancellationRequested,
+            Is.True,
+            "TrySetMode must cancel in-flight reflection lifecycle token");
+        Assert.That(session.LifecycleToken.IsCancellationRequested, Is.False);
+
+        var lifecycleBeforeSwitch = session.LifecycleToken;
+        session.Select(hero, "family", 0);
+        Assert.That(
+            lifecycleBeforeSwitch.IsCancellationRequested,
+            Is.False,
+            "Re-selecting the same active world must keep the current reflection lifecycle token");
+
+        session.Select(hero, "party", 1);
+        Assert.That(
+            lifecycleBeforeSwitch.IsCancellationRequested,
+            Is.True,
+            "Switching worlds must cancel the previous reflection lifecycle token");
+        Assert.That(session.LifecycleToken.IsCancellationRequested, Is.False);
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync(ILoggerFactory? loggerFactory = null)
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);

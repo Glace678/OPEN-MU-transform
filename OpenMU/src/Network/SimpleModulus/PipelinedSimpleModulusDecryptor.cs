@@ -120,7 +120,8 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         if (contentSize <= 0 || (contentSize % this.EncryptedBlockSize) != 0)
         {
             throw new ArgumentException(
-                $"The packet has an unexpected content size. It must be a positive multiple of {this.EncryptedBlockSize}",
+                "The packet has an unexpected content size. It must be a positive multiple of "
+                + $"{this.EncryptedBlockSize}",
                 nameof(packet));
         }
 

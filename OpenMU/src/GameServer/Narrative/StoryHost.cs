@@ -248,11 +248,15 @@ internal static class StoryHost
         foreach (var frame in frames)
         {
             ct.ThrowIfCancellationRequested();
-            await MUnique.OpenMU.Network.ConnectionExtensions.SendAsync(connection, () =>
-            {
-                frame.AsSpan().CopyTo(connection.Output.GetSpan(frame.Length));
-                return frame.Length;
-            }).ConfigureAwait(false);
+            await MUnique.OpenMU.Network.ConnectionExtensions.SendAsync(
+                connection,
+                frame,
+                static (conn, payload) =>
+                {
+                    payload.AsSpan().CopyTo(conn.Output.GetSpan(payload.Length));
+                    return payload.Length;
+                },
+                ct).ConfigureAwait(false);
         }
     }
 
