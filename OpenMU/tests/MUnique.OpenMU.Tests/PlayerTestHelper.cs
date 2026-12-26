@@ -27,11 +27,13 @@ public static class PlayerTestHelper
     /// Gets a test player with a new in-memory game context.
     /// </summary>
     /// <returns>The test player.</returns>
-    public static ValueTask<Player> CreatePlayerAsync()
-        => CreatePlayerWithProviderAsync(new InMemoryPersistenceContextProvider());
+    public static ValueTask<Player> CreatePlayerAsync(Action<Character>? configureCharacter = null)
+        => CreatePlayerWithProviderAsync(new InMemoryPersistenceContextProvider(), configureCharacter);
 
     /// <summary>Builds the same real player fixture with an instrumented persistence provider.</summary>
-    internal static async ValueTask<Player> CreatePlayerWithProviderAsync(IPersistenceContextProvider provider)
+    internal static async ValueTask<Player> CreatePlayerWithProviderAsync(
+        IPersistenceContextProvider provider,
+        Action<Character>? configureCharacter = null)
     {
         var gameConfig = new Mock<GameConfiguration>();
         gameConfig.SetupAllProperties();
@@ -65,15 +67,18 @@ public static class PlayerTestHelper
             new PlugInManager(null, logs, null, null), NullDropGenerator.Instance, new ConfigurationChangeMediator());
         mapInitializer.PlugInManager = gameContext.PlugInManager;
         mapInitializer.PathFinderPool = gameContext.PathFinderPool;
-        return await CreatePlayerAsync(gameContext).ConfigureAwait(false);
+        return await CreatePlayerAsync(gameContext, configureCharacter).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Gets a test player with the specified game context.
     /// </summary>
     /// <param name="gameContext">The game context.</param>
+    /// <param name="configureCharacter">Optional callback to customize the character before entering the world.</param>
     /// <returns>The test player.</returns>
-    public static async ValueTask<Player> CreatePlayerAsync(IGameContext gameContext)
+    public static async ValueTask<Player> CreatePlayerAsync(
+        IGameContext gameContext,
+        Action<Character>? configureCharacter = null)
     {
         var characterMock = new Mock<Character>();
         characterMock.SetupAllProperties();
@@ -153,6 +158,7 @@ public static class PlayerTestHelper
         await player.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
         await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        configureCharacter?.Invoke(character);
         await player.SetSelectedCharacterAsync(character).ConfigureAwait(false);
 
         return player;
