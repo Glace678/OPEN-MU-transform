@@ -47,4 +47,11 @@ void ApplyDigitStrip(const Atlas&, std::span<std::uint8_t> rgba, int width, int 
 int  Measure(const Atlas&, Region, std::wstring_view text, int height);
 void Paint(const Atlas&, Region, std::wstring_view text, int height, bool bold, Surface target, int x, int y, Color ink,
            Color paper);
+
+namespace detail
+{
+inline constexpr std::size_t kRasterCacheSets = 128;
+inline constexpr std::size_t kRasterCacheWays = 4;
+std::size_t                  RasterCacheSet(const std::uint8_t* rows, int widthPx, int heightPx, bool bold) noexcept;
+}  // namespace detail
 }  // namespace mu::pixel

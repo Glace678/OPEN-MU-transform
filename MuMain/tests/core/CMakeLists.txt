@@ -19,6 +19,14 @@ if(WIN32)
     target_link_libraries(core_ui_font_tests PRIVATE gdi32)
 endif()
 mu_add_test(
+    NAME core_pixel_font_tests
+    SOURCES GamePixelFontTests.cpp
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"
+            "${CMAKE_SOURCE_DIR}/src/source/Core/Platform/BundledFonts.cpp"
+            ${MU_FONT_EMBED}
+)
+target_include_directories(core_pixel_font_tests PRIVATE "${MU_FONT_GEN}")
+mu_add_test(
     NAME core_ui_outline_fallback_tests
     SOURCES OutlineFallbackTests.cpp
             "${CMAKE_SOURCE_DIR}/src/source/Core/Text/GamePixelFont.cpp"

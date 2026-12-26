@@ -90,43 +90,94 @@ std::uint8_t sample(Glyph g, int dx, int dy, int w, int h)
     }
     return static_cast<std::uint8_t>((area * 255 + 8 * g.width) / (16 * g.width));
 }
+std::uint32_t splitMix32(std::uint32_t value) noexcept
+{
+    value += 0x9e3779b9u;
+    value = (value ^ (value >> 16)) * 0x85ebca6bu;
+    value = (value ^ (value >> 13)) * 0xc2b2ae35u;
+    return value ^ (value >> 16);
+}
 struct Cell
 {
     const std::uint8_t*       glyph{};
     int                       w{}, h{};
     bool                      bold{};
+    std::uint64_t             lastUsedTick{};
     std::vector<std::uint8_t> alpha;
 };
-const Cell& raster(Glyph g, int w, int h, bool bold)
+struct RasterCache
 {
-    // Direct-mapped, per rendering thread. Bound both number and maximum cell size;
-    // never retain a composited sentence, dynamic player text or server strings.
-    static thread_local std::array<Cell, 128> cache;
-    const auto glyphBucket = reinterpret_cast<std::uintptr_t>(g.rows) >> 4;
-    const auto styleHash = w * 31u + h * 97u + unsigned(bold) * 17u;
-    const auto key = glyphBucket ^ styleHash;
-    auto& out = cache[key % cache.size()];
-    if (out.glyph == g.rows && out.w == w && out.h == h && out.bold == bold)
-        return out;
-    out = {g.rows, w, h, bold, {}};
-    out.alpha.resize(static_cast<std::size_t>(w) * h);
-    for (int y = 0; y < h; ++y)
+    std::array<std::array<Cell, detail::kRasterCacheWays>, detail::kRasterCacheSets> sets{};
+    std::uint64_t                                                                    tick{};
+};
+void fillGlyphAlpha(Glyph g, int widthPx, int heightPx, bool bold, std::vector<std::uint8_t>& alpha)
+{
+    alpha.resize(static_cast<std::size_t>(widthPx) * static_cast<std::size_t>(heightPx));
+    const int shoulderWeight = g.width == 16 ? 105 : 155;
+    for (int y = 0; y < heightPx; ++y)
     {
         int preceding = 0;
-        for (int x = 0; x < w; ++x)
+        for (int x = 0; x < widthPx; ++x)
         {
-            int a = sample(g, x, y, w, h);
+            const int sampleAlpha = sample(g, x, y, widthPx, heightPx);
             // A light one-pixel shoulder, not a second entire glyph (dense CJK counters stay open).
-            const int shoulderWeight = g.width == 16 ? 105 : 155;
             const int shoulderAlpha = preceding * shoulderWeight / 255;
-            const int outputAlpha = bold ? (std::max)(a, shoulderAlpha) : a;
-            out.alpha[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(outputAlpha);
-            preceding                                      = a;
+            const int outputAlpha   = bold ? (std::max)(sampleAlpha, shoulderAlpha) : sampleAlpha;
+            alpha[static_cast<std::size_t>(y) * static_cast<std::size_t>(widthPx) + static_cast<std::size_t>(x)] =
+                static_cast<std::uint8_t>(outputAlpha);
+            preceding = sampleAlpha;
         }
     }
+}
+const Cell& raster(Glyph g, int widthPx, int heightPx, bool bold)
+{
+    // 128-set x 4-way LRU cache, per rendering thread. Bound both slot count and maximum
+    // cell size; never retain a composited sentence, dynamic player text or server strings.
+    if (!g.rows || g.width <= 0 || widthPx <= 0 || heightPx <= 0)
+    {
+        static const Cell emptyCell{};
+        return emptyCell;
+    }
+    static thread_local RasterCache cache;
+    const std::size_t               setIndex = detail::RasterCacheSet(g.rows, widthPx, heightPx, bold);
+    auto&                           set      = cache.sets[setIndex];
+    Cell*                           victim   = &set[0];
+    for (auto& slot : set)
+    {
+        if (slot.glyph == g.rows && slot.w == widthPx && slot.h == heightPx && slot.bold == bold)
+        {
+            slot.lastUsedTick = ++cache.tick;
+            return slot;
+        }
+        if (slot.lastUsedTick < victim->lastUsedTick)
+            victim = &slot;
+    }
+    // Reuse victim->alpha capacity in place instead of replacing the vector on every miss.
+    Cell& out        = *victim;
+    out.glyph        = g.rows;
+    out.w            = widthPx;
+    out.h            = heightPx;
+    out.bold         = bold;
+    out.lastUsedTick = ++cache.tick;
+    fillGlyphAlpha(g, widthPx, heightPx, bold, out.alpha);
     return out;
 }
 }  // namespace
+
+namespace detail
+{
+std::size_t RasterCacheSet(const std::uint8_t* rows, int widthPx, int heightPx, bool bold) noexcept
+{
+    const auto          ptr64   = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(rows));
+    const auto          ptrLow  = static_cast<std::uint32_t>(ptr64);
+    const auto          ptrHigh = static_cast<std::uint32_t>(ptr64 >> 32);
+    const std::uint32_t style =
+        static_cast<std::uint32_t>(widthPx) * 31u + static_cast<std::uint32_t>(heightPx) * 97u +
+        static_cast<std::uint32_t>(bold) * 17u;
+    const std::uint32_t mixed = splitMix32(splitMix32(ptrLow ^ splitMix32(ptrHigh)) ^ style);
+    return static_cast<std::size_t>(mixed & (kRasterCacheSets - 1));
+}
+}  // namespace detail
 
 bool Atlas::open(std::span<const std::uint8_t> bytes)
 {
@@ -251,6 +302,8 @@ void Paint(const Atlas& a, Region r, std::wstring_view s, int height, bool bold,
         if (l >= rr)
             return;
         const auto& cell = raster(g, w, height, bold);
+        if (cell.alpha.empty())
+            return;
         for (int i = top; i < bottom; ++i)
         {
             auto* row = dst.data + std::ptrdiff_t(i) * dst.stride;
