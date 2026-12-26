@@ -1,4 +1,4 @@
-﻿// <copyright file="DroppedMoney.cs" company="MUnique">
+// <copyright file="DroppedMoney.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -22,6 +22,8 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
     private readonly IReadOnlyList<MoneyShare> _shares;
 
     private Timer? _removeTimer;
+
+    private int _removedFromMap;
 
     private bool _availableToPick = true;
 
@@ -75,11 +77,14 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
     {
         player.Logger.LogDebug("Player {0} tries to pick up {1}", player, this);
 
-        using (await this._pickupLock.LockAsync())
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
         {
-            if (!this._availableToPick)
+            if (!this._availableToPick || this.IsDisposing || this.IsDisposed)
             {
-                player.Logger.LogDebug("Picked up by another player in the mean time, Player {0}, Money {1}", player, this);
+                player.Logger.LogDebug(
+                    "Picked up by another player in the mean time, Player {0}, Money {1}",
+                    player,
+                    this);
                 return false;
             }
 
@@ -90,9 +95,12 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
         {
             // Nobody got the money, so the drop is released again. Keeping it claimed would leave it
             // lying on the map, unpickable for everyone until it expires - and then lost.
-            using (await this._pickupLock.LockAsync())
+            using (await this._pickupLock.LockAsync().ConfigureAwait(false))
             {
-                this._availableToPick = true;
+                if (!this.IsDisposing && !this.IsDisposed)
+                {
+                    this._availableToPick = true;
+                }
             }
 
             return false;
@@ -112,18 +120,21 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
-        if (this._removeTimer is { } timer)
+        try
         {
-            try
+            if (Interlocked.Exchange(ref this._removeTimer, null) is { } timer)
             {
-                this._removeTimer = null;
                 await timer.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (Interlocked.Exchange(ref this._removedFromMap, 1) == 0)
+            {
                 await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
             }
-            catch (Exception e)
-            {
-                Debug.Fail(e.Message, e.StackTrace);
-            }
+        }
+        catch (Exception e)
+        {
+            Debug.Fail(e.Message, e.StackTrace);
         }
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
@@ -172,6 +183,16 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
     {
         try
         {
+            using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+            {
+                if (!this._availableToPick)
+                {
+                    return;
+                }
+
+                this._availableToPick = false;
+            }
+
             await this.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
