@@ -22,6 +22,23 @@ using MUnique.OpenMU.PlugIns;
 public abstract partial class AttackableNpcBase
 {
     /// <summary>
+    /// Sums experience shares using 64-bit arithmetic clamped to <c>[0, int.MaxValue]</c> so high-rate
+    /// party totals never wrap negative before Zen drop calculation.
+    /// </summary>
+    /// <param name="experienceShares">The experience shares awarded for the kill.</param>
+    /// <returns>The saturated total experience in <c>[0, int.MaxValue]</c>.</returns>
+    internal static int SumClampedExperience(IReadOnlyList<ExperienceShare> experienceShares)
+    {
+        long totalExperience = 0;
+        for (var i = 0; i < experienceShares.Count; i++)
+        {
+            totalExperience += experienceShares[i].Experience;
+        }
+
+        return (int)Math.Clamp(totalExperience, 0L, int.MaxValue);
+    }
+
+    /// <summary>
     /// Called when this instance died.
     /// </summary>
     /// <param name="attacker">The attacker which killed this instance.</param>
@@ -66,7 +83,44 @@ public abstract partial class AttackableNpcBase
             this.PayCampaignZen(player, campaignZen, experienceShares);
         }
 
-        _ = this.DropItemDelayedAsync(player, experienceShares); // don't wait for completion.
+        var snapshot = this.CaptureKillLootSnapshot(player, experienceShares, campaignZen);
+        _ = this.DropItemDelayedAsync(player, experienceShares, snapshot); // don't wait for completion.
+    }
+
+    /// <summary>
+    /// Waits for the visual delay between monster death and loot appearing on the ground.
+    /// </summary>
+    /// <returns>A task that completes when the drop delay has elapsed.</returns>
+    protected virtual ValueTask WaitForDropDelayAsync() => new(Task.Delay(1000));
+
+    private static IReadOnlyList<object> SnapshotOwners(Player killer)
+    {
+        var partyMembers = killer.Party?.PartyList;
+        if (partyMembers is not { Count: > 0 })
+        {
+            return [killer];
+        }
+
+        var owners = new object[partyMembers.Count];
+        for (var i = 0; i < partyMembers.Count; i++)
+        {
+            owners[i] = partyMembers[i];
+        }
+
+        return owners;
+    }
+
+    private KillLootSnapshot CaptureKillLootSnapshot(
+        Player killer,
+        IReadOnlyList<ExperienceShare> experienceShares,
+        uint campaignZen)
+    {
+        return new KillLootSnapshot(
+            this.Position,
+            this.CurrentMap,
+            SnapshotOwners(killer),
+            SumClampedExperience(experienceShares),
+            campaignZen);
     }
 
     private void PayCampaignZen(Player player, uint campaignZen, IReadOnlyList<ExperienceShare> experienceShares)
@@ -95,7 +149,8 @@ public abstract partial class AttackableNpcBase
     private async ValueTask HandleMoneyDropAsync(
         uint amount,
         Player killer,
-        IReadOnlyList<ExperienceShare> experienceShares)
+        IReadOnlyList<ExperienceShare> experienceShares,
+        KillLootSnapshot snapshot)
     {
         // Each player gets the part of the money which matches the experience they gained from the kill,
         // so that money follows the same distribution as the experience it is derived from.
@@ -117,30 +172,29 @@ public abstract partial class AttackableNpcBase
             return;
         }
 
-        var droppedMoney = new DroppedMoney(amount, this.Position, this.CurrentMap, shares);
-        await this.CurrentMap.AddAsync(droppedMoney).ConfigureAwait(false);
+        var droppedMoney = new DroppedMoney(amount, snapshot.DeathPosition, snapshot.DeathMap, shares);
+        await snapshot.DeathMap.AddAsync(droppedMoney).ConfigureAwait(false);
     }
 
-    private async ValueTask DropItemAsync(IReadOnlyList<ExperienceShare> experienceShares, Player killer)
+    private async ValueTask DropItemAsync(
+        IReadOnlyList<ExperienceShare> experienceShares,
+        Player killer,
+        KillLootSnapshot snapshot)
     {
-        var exp = 0;
-        foreach (var share in experienceShares)
-        {
-            exp += share.Experience;
-        }
-
         var (generatedItems, droppedMoney) = await this._dropGenerator.GenerateItemDropsAsync(
             this.Definition,
-            exp,
-            killer).ConfigureAwait(false);
-        if (this.CampaignZen > 0)
+            snapshot.TotalExperience,
+            killer,
+            snapshot.DeathMap.Definition).ConfigureAwait(false);
+        if (snapshot.CampaignZen > 0)
         {
             // The kill already paid the stable Zen pool. Preserve all item and quest rolls.
             droppedMoney = null;
         }
         else if (droppedMoney > 0)
         {
-            await this.HandleMoneyDropAsync(droppedMoney.Value, killer, experienceShares).ConfigureAwait(false);
+            await this.HandleMoneyDropAsync(droppedMoney.Value, killer, experienceShares, snapshot)
+                .ConfigureAwait(false);
         }
 
         var firstItem = !droppedMoney.HasValue;
@@ -149,30 +203,41 @@ public abstract partial class AttackableNpcBase
             Point dropCoordinates;
             if (firstItem)
             {
-                dropCoordinates = this.Position;
+                dropCoordinates = snapshot.DeathPosition;
                 firstItem = false;
             }
             else
             {
-                dropCoordinates = this.CurrentMap.Terrain.GetRandomCoordinate(this.Position, MaximumDropDistance);
+                dropCoordinates = snapshot.DeathMap.Terrain.GetRandomCoordinate(
+                    snapshot.DeathPosition,
+                    MaximumDropDistance);
             }
 
-            var owners = killer.Party?.PartyList.AsEnumerable() ?? killer.GetAsEnumerable();
-            var droppedItem = new DroppedItem(item, dropCoordinates, this.CurrentMap, null, owners);
-            await this.CurrentMap.AddAsync(droppedItem).ConfigureAwait(false);
+            var droppedItem = new DroppedItem(item, dropCoordinates, snapshot.DeathMap, null, snapshot.Owners);
+            await snapshot.DeathMap.AddAsync(droppedItem).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask DropItemDelayedAsync(Player player, IReadOnlyList<ExperienceShare> experienceShares)
+    private async ValueTask DropItemDelayedAsync(
+        Player player,
+        IReadOnlyList<ExperienceShare> experienceShares,
+        KillLootSnapshot snapshot)
     {
         try
         {
-            await Task.Delay(1000).ConfigureAwait(false);
-            await this.DropItemAsync(experienceShares, player).ConfigureAwait(false);
+            await this.WaitForDropDelayAsync().ConfigureAwait(false);
+            await this.DropItemAsync(experienceShares, player, snapshot).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             player.Logger.LogDebug(ex, "Dropping an item failed after killing '{this}': {ex}", this, ex);
         }
     }
+
+    private readonly record struct KillLootSnapshot(
+        Point DeathPosition,
+        GameMap DeathMap,
+        IReadOnlyList<object> Owners,
+        int TotalExperience,
+        uint CampaignZen);
 }
