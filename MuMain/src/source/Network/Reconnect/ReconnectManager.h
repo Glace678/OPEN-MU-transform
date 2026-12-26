@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "Core/Globals/_define.h"  // MAX_USERNAME_SIZE, MAX_PASSWORD_SIZE
+#include "Network/Reconnect/ReconnectTransition.h"
 
 // Drives automatic reconnection after an in-game disconnect (issue #338).
 //
@@ -49,13 +50,15 @@ public:
     void RequestCancel();  // dialog's Cancel button; processed by Update()
 
     // Read by ReconnectDialog.
-    bool       IsActive() const { return m_active || m_beginPending; }
+    bool       IsActive() const { return m_transition.IsActive(); }
     Phase      GetPhase() const { return m_phase; }
     int        GetStepIndex() const;         // 1-based progress step for the bar
     static int GetStepCount();               // total steps the bar represents
     int        GetCountdownSeconds() const;  // seconds until the next probe (Waiting only)
 
 private:
+    struct TransitionHooks;
+
     ReconnectManager() = default;
 
     void   EnterPhase(Phase phase);
@@ -76,12 +79,9 @@ private:
     void PollProbe();
     void CloseProbe();
 
-    bool   m_active             = false;
-    bool   m_beginPending       = false;  // RequestBegin posted, Begin not yet run
-    bool   m_cancelRequested    = false;  // Cancel clicked, Abort not yet run
-    bool   m_abortAfterTeardown = false;  // cancel during Probing: tear down, then abort
-    bool   m_hasSession         = false;
-    bool   m_muHelperWasActive  = false;  // MU Helper state to restore after reconnect
+    Network::Reconnect::TransitionState m_transition;
+    bool                                m_hasSession        = false;
+    bool                                m_muHelperWasActive = false;  // MU Helper state to restore after reconnect
     Phase  m_phase              = Phase::Idle;
     double m_phaseStartTime     = 0.0;
 

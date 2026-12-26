@@ -16,7 +16,7 @@
 
 #include "Network/Server/WSclient.h"     // SocketClient, CreateSocket, DeleteSocket,
                                          // ResetClientToLoginScene, protocol states
-#include "Scenes/SceneCore.h"            // SceneFlag, szServerIpAddress, g_ServerPort
+#include "Scenes/SceneCore.h"            // SceneFlag
 #include "Scenes/SceneCommon.h"          // SelectedHero, MAX_CHARACTERS_PER_ACCOUNT
 #include "Scenes/CharacterScene.h"       // StartGame
 #include "Engine/Object/ZzzCharacter.h"  // CharactersClient
@@ -68,6 +68,30 @@ extern wchar_t LogInID[MAX_USERNAME_SIZE + 1];
 extern BYTE    Version[SIZE_PROTOCOLVERSION];
 extern BYTE    Serial[SIZE_PROTOCOLSERIAL + 1];
 extern BOOL    g_bGameServerConnected;
+
+struct ReconnectManager::TransitionHooks
+{
+    ReconnectManager& manager;
+
+    void closeProbe() const { manager.CloseProbe(); }
+    void deleteSocket() const { DeleteSocket(); }
+    void createSocket(const wchar_t* ip, unsigned short port) const { CreateSocket(ip, port); }
+    bool isSocketAlive() const { return manager.IsSocketAlive(); }
+    void markGameServerConnected() const { g_bGameServerConnected = TRUE; }
+    void resetClientToLoginScene() const { ResetClientToLoginScene(); }
+
+    void resetToLoginScene() const
+    {
+        // Begin() already released the in-game data, so this only needs to land
+        // on a usable login screen. Resetting scene init and switching to
+        // LOG_IN_SCENE lets CreateLogInScene open a single socket to the
+        // preserved ConnectServer endpoint on the same frame.
+        g_sceneInit.ResetForDisconnect();
+        SceneFlag            = LOG_IN_SCENE;
+        LogIn                = 0;
+        CurrentProtocolState = REQUEST_JOIN_SERVER;
+    }
+};
 
 ReconnectManager& ReconnectManager::Instance()
 {
@@ -122,7 +146,7 @@ void ReconnectManager::ClearSession()
 
 void ReconnectManager::RequestBegin()
 {
-    if (m_active || m_beginPending || !m_hasSession)
+    if (m_transition.IsActive() || !m_hasSession)
     {
         return;
     }
@@ -135,7 +159,7 @@ void ReconnectManager::RequestBegin()
     // no server data arrives) and probe the server in the background. Only once
     // it answers do we tear down and re-login. This just sets state, so it's safe
     // to call from the render path.
-    m_active = true;
+    m_transition.active = true;
     EnterPhase(Phase::Probing);
     // Probe straight away instead of waiting out the first interval, so a brief
     // blip recovers quickly.
@@ -146,72 +170,48 @@ void ReconnectManager::Begin()
 {
     // Runs in the window-proc context once a probe found the server alive. The
     // teardown (ReleaseMainData etc.) must run here, not mid-render.
-    if (!m_beginPending)
+    // szServerIpAddress and g_ServerPort stay untouched so ConnectServer
+    // navigation remains intact; CreateLogInScene skips auto-connect while
+    // reconnect is active.
+    const auto outcome = Network::Reconnect::ExecuteBeginTransition(
+        m_transition, Network::Reconnect::Endpoint{m_serverIp, m_serverPort}, TransitionHooks{*this});
+
+    switch (outcome)
     {
-        return;
+        case Network::Reconnect::BeginOutcome::Connected:
+            EnterPhase(Phase::Connecting);
+            break;
+        case Network::Reconnect::BeginOutcome::RetryNeeded:
+            // Rare: the server went down again between the probe and the connect.
+            // Retry (we've already torn down, so this just re-opens the socket).
+            EnterPhase(Phase::Retrying);
+            break;
+        case Network::Reconnect::BeginOutcome::Aborted:
+            m_phase = Phase::Idle;
+            break;
+        case Network::Reconnect::BeginOutcome::Skipped:
+            break;
     }
-
-    m_beginPending = false;
-
-    if (!m_active)
-    {
-        return;
-    }
-
-    // Point the login scene at the cached game server before tearing down.
-    // ResetClientToLoginScene() switches to LOG_IN_SCENE, and the next frame
-    // NewMoveLogInScene() -> CreateLogInScene() reconnects to
-    // szServerIpAddress/g_ServerPort. Left at the connect-server endpoint that
-    // reconnect hijacks the game-server socket we open below, so the first
-    // attempt connects to the wrong endpoint and only the retry recovers.
-    szServerIpAddress = m_serverIp;
-    g_ServerPort      = m_serverPort;
-
-    // Tear the live session down to a clean login state.
-    ResetClientToLoginScene();
-
-    // Cancel pressed while probing: stop here at the login screen.
-    if (m_abortAfterTeardown)
-    {
-        m_abortAfterTeardown = false;
-        Abort();
-        return;
-    }
-
-    // Connect (the probe already confirmed the server is up).
-    DeleteSocket();
-    CreateSocket(m_serverIp, m_serverPort);
-
-    if (IsSocketAlive())
-    {
-        g_bGameServerConnected = TRUE;
-        EnterPhase(Phase::Connecting);
-        return;
-    }
-
-    // Rare: the server went down again between the probe and the connect. Retry
-    // (we've already torn down, so this just re-opens the socket).
-    EnterPhase(Phase::Retrying);
 }
 
 void ReconnectManager::RequestCancel()
 {
-    if (!m_active)
+    if (!m_transition.active)
     {
         return;
     }
 
     // Processed by Update() (scene-update phase) so the teardown never runs from
     // the dialog's render call.
-    m_cancelRequested = true;
+    m_transition.cancelRequested = true;
 }
 
 void ReconnectManager::Update()
 {
-    if (m_cancelRequested)
+    if (m_transition.cancelRequested)
     {
-        m_cancelRequested = false;
-        if (!m_active)
+        m_transition.cancelRequested = false;
+        if (!m_transition.active)
             return;
         if (m_phase != Phase::Probing || SceneFlag != MAIN_SCENE)
         {
@@ -219,12 +219,12 @@ void ReconnectManager::Update()
             return;
         }
         // The world is still drawn during probing. Let Begin tear it down between frames.
-        m_abortAfterTeardown = true;
-        m_beginPending = true;
+        m_transition.abortAfterTeardown = true;
+        m_transition.beginPending       = true;
         return;
     }
 
-    if (!m_active)
+    if (!m_transition.active)
     {
         return;
     }
@@ -257,7 +257,7 @@ void ReconnectManager::Update()
 void ReconnectManager::UpdateProbing()
 {
     // A probe found the server; waiting for Begin() to run in the window proc.
-    if (m_beginPending)
+    if (m_transition.beginPending)
     {
         return;
     }
@@ -334,7 +334,7 @@ void ReconnectManager::PollProbe()
         {
             // Server is up - defer to Begin() (called by the main loop each
             // frame) to tear down and re-login between frames.
-            m_beginPending = true;
+            m_transition.beginPending = true;
         }
         else
         {
@@ -449,8 +449,8 @@ void ReconnectManager::UpdateJoining()
             m_muHelperWasActive = false;
         }
 
-        m_active = false;
-        m_phase  = Phase::Idle;
+        m_transition.active = false;
+        m_phase             = Phase::Idle;
         return;
     }
 
@@ -508,22 +508,8 @@ bool ReconnectManager::TrySelectCachedCharacter()
 
 void ReconnectManager::Abort()
 {
-    m_active             = false;
-    m_beginPending       = false;
-    m_cancelRequested    = false;
-    m_abortAfterTeardown = false;
-    m_phase              = Phase::Idle;
-    CloseProbe();
-
-    // Begin() already released the in-game data, so this only needs to land on a
-    // usable login screen and reconnect to the server for a manual login. It
-    // runs from Update() (scene-update phase), so the light scene reset is safe.
-    DeleteSocket();
-    g_sceneInit.ResetForDisconnect();
-    SceneFlag            = LOG_IN_SCENE;
-    LogIn                = 0;
-    CurrentProtocolState = REQUEST_JOIN_SERVER;
-    CreateSocket(szServerIpAddress, g_ServerPort);
+    m_phase = Phase::Idle;
+    Network::Reconnect::ExecuteAbortTransition(m_transition, TransitionHooks{*this});
 }
 
 void ReconnectManager::EnterPhase(Phase phase)
