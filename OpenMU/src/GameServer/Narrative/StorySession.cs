@@ -48,68 +48,65 @@ internal sealed class StorySession
         this._clock = clock ?? DefaultClock;
     }
 
-    internal string? Language
-    {
-        get { lock (this._sync) return this._language; }
-        set { lock (this._sync) this._language = value; }
-    }
+    internal readonly record struct SessionState(
+        bool Enabled, string Scope, int Slot, bool Online, string? Language, bool NativePanel);
 
-    internal bool NativePanel
-    {
-        get { lock (this._sync) return this._nativePanel; }
-        set { lock (this._sync) this._nativePanel = value; }
-    }
+    internal enum StageBeginStatus { Accepted, Denied, Slow }
 
-    internal string Scope
-    {
-        get { lock (this._sync) return this._scope; }
-        set { lock (this._sync) this._scope = value; }
-    }
-
-    internal int Slot
-    {
-        get { lock (this._sync) return this._slot; }
-        set { lock (this._sync) this._slot = value; }
-    }
-
-    internal bool Online
-    {
-        get { lock (this._sync) return this._online; }
-        set { lock (this._sync) this._online = value; }
-    }
-
-    internal bool Enabled
-    {
-        get { lock (this._sync) return this._enabled; }
-        private set { lock (this._sync) this._enabled = value; }
-    }
-
+    internal string? Language { get { lock (this._sync) return this._language; } }
+    internal bool NativePanel { get { lock (this._sync) return this._nativePanel; } }
+    internal string Scope { get { lock (this._sync) return this._scope; } }
+    internal int Slot { get { lock (this._sync) return this._slot; } }
+    internal bool Online { get { lock (this._sync) return this._online; } }
+    internal bool Enabled { get { lock (this._sync) return this._enabled; } }
     internal CancellationToken LifecycleToken { get { lock (this._sync) return this._lifecycle.Token; } }
 
     internal static StorySession For(Player p) => Slots.GetValue(p, _ => new());
     internal static bool Find(Player p, out StorySession? s) => Slots.TryGetValue(p, out s);
 
+    internal SessionState ReadState()
+    {
+        lock (this._sync)
+        {
+            return new(this._enabled, this._scope, this._slot, this._online, this._language, this._nativePanel);
+        }
+    }
+
+    internal bool IsSelected(Guid hero, string scope, int slot)
+    {
+        lock (this._sync)
+        {
+            return this._enabled && this._hero == hero && this._scope == scope && this._slot == slot;
+        }
+    }
+
     internal void Select(Guid hero, string scope, int slot)
     {
         CancellationTokenSource? cueToCancel;
+        CancellationTokenSource? lifecycleToCancel;
         lock (this._sync)
         {
-            cueToCancel = this.CancelCueLocked();
-            if (this._hero != hero || this._scope != scope || this._slot != slot || !this._enabled)
-            {
-                this.ClearBattle();
-                this._epoch = Guid.NewGuid();
-                this._online = false;
-                this._audience = false;
-            }
-
-            this._hero = hero;
-            this._scope = scope;
-            this._slot = slot;
-            this._enabled = true;
+            (cueToCancel, lifecycleToCancel) = this.SelectLocked(hero, scope, slot);
         }
 
         CancelAndDispose(cueToCancel);
+        CancelAndDispose(lifecycleToCancel);
+    }
+
+    internal CombatSample SelectAndSample(Guid hero, string scope, int slot)
+    {
+        CancellationTokenSource? cueToCancel;
+        CancellationTokenSource? lifecycleToCancel;
+        CombatSample sample;
+        lock (this._sync)
+        {
+            (cueToCancel, lifecycleToCancel) = this.SelectLocked(hero, scope, slot);
+            sample = this.SampleLocked();
+        }
+
+        CancelAndDispose(cueToCancel);
+        CancelAndDispose(lifecycleToCancel);
+        return sample;
     }
 
     internal void Reset(bool leave)
@@ -118,25 +115,57 @@ internal sealed class StorySession
         CancellationTokenSource previousLifecycle;
         lock (this._sync)
         {
-            this._active?.Cancel();
-            this._active = null;
-            cueToCancel = this.CancelCueLocked();
-            previousLifecycle = this._lifecycle;
-            this._lifecycle = new();
-            if (leave)
-            {
-                this._audience = false;
-                this._enabled = false;
-                this._online = false;
-                this.ClearBattle();
-                this._hero = default;
-                this._language = null;
-                this._nativePanel = false;
-            }
+            (cueToCancel, previousLifecycle) = this.ResetLocked(leave);
         }
 
         CancelAndDispose(cueToCancel);
         CancelAndDispose(previousLifecycle);
+    }
+
+    internal bool TryLeaveClassic(uint id)
+    {
+        CancellationTokenSource? cueToCancel;
+        CancellationTokenSource previousLifecycle;
+        lock (this._sync)
+        {
+            var now = this._clock();
+            if (!this.TryAcceptLocked(id, immediate: false, now)) return false;
+            (cueToCancel, previousLifecycle) = this.ResetLocked(leave: true);
+        }
+
+        CancelAndDispose(cueToCancel);
+        CancelAndDispose(previousLifecycle);
+        return true;
+    }
+
+    internal bool TrySetMode(uint id, bool online, string? language)
+    {
+        CancellationTokenSource? cueToCancel;
+        CancellationTokenSource previousLifecycle;
+        lock (this._sync)
+        {
+            var now = this._clock();
+            if (!this.TryAcceptLocked(id, immediate: false, now)) return false;
+            this.ApplyLocaleLocked(language);
+            (cueToCancel, previousLifecycle) = this.ResetLocked(leave: false);
+            this._online = online;
+        }
+
+        CancelAndDispose(cueToCancel);
+        CancelAndDispose(previousLifecycle);
+        return true;
+    }
+
+    internal bool TrySetAudience(uint id, bool on, string? language)
+    {
+        lock (this._sync)
+        {
+            var now = this._clock();
+            if (!this.TryAcceptLocked(id, immediate: false, now)) return false;
+            this.ApplyLocaleLocked(language);
+            this._audience = on;
+            return true;
+        }
     }
 
     internal bool Hears(Guid hero)
@@ -153,20 +182,31 @@ internal sealed class StorySession
     {
         lock (this._sync)
         {
-            if (!this._enabled || !this._audience || hero != this._hero || this._scope == "family") return false;
             var now = this._clock();
-            ref long last = ref (receive ? ref this._lastHeard : ref this._lastStage);
-            if (now - last < (receive ? 8000 : 30000)) return false;
-            last = now;
+            if (!this.CanStageLocked(hero, receive, now)) return false;
+            if (receive) this._lastHeard = now;
+            else this._lastStage = now;
             return true;
         }
     }
 
-    private void ClearBattle()
+    internal StageBeginStatus TryBeginPerform(
+        Guid hero, uint id, string? language, out CancellationTokenSource? request)
     {
-        this._kills = this._sequence = this._head = this._covered = this._contactHead = 0;
-        Array.Clear(this._marks);
-        Array.Clear(this._contacts);
+        lock (this._sync)
+        {
+            request = null;
+            var now = this._clock();
+            if (!this.CanAcceptLocked(id, immediate: false, now)) return StageBeginStatus.Slow;
+            if (!this.CanStageLocked(hero, receive: false, now)) return StageBeginStatus.Denied;
+            this._lastId = id;
+            this._lastStart = now;
+            this._lastStage = now;
+            this.ApplyLocaleLocked(language);
+            this._active?.Cancel();
+            request = this._active = new();
+            return StageBeginStatus.Accepted;
+        }
     }
 
     internal bool Battle(Guid who, int id, string site, bool won, bool strong)
@@ -261,24 +301,16 @@ internal sealed class StorySession
 
     internal CombatSample Sample()
     {
-        lock (this._sync)
-        {
-            var marks = new CombatMark[this._covered];
-            var start = (this._head - this._covered + this._marks.Length) % this._marks.Length;
-            for (var i = 0; i < marks.Length; i++) marks[i] = this._marks[(start + i) % this._marks.Length]!;
-            return new(this._kills, Epoch: this._epoch, Marks: marks);
-        }
+        lock (this._sync) return this.SampleLocked();
     }
 
-    internal CancellationTokenSource? TryBegin(uint id, bool immediate)
+    internal CancellationTokenSource? TryBegin(uint id, bool immediate, string? language = null)
     {
         lock (this._sync)
         {
-            if (this._lastId != 0 && unchecked((int)(id - this._lastId)) <= 0) return null;
             var now = this._clock();
-            if (!immediate && now - this._lastStart < 200) return null;
-            this._lastId = id;
-            this._lastStart = now;
+            if (!this.TryAcceptLocked(id, immediate, now)) return null;
+            this.ApplyLocaleLocked(language);
             this._active?.Cancel();
             return this._active = new();
         }
@@ -291,6 +323,99 @@ internal sealed class StorySession
             if (ReferenceEquals(this._active, request)) this._active = null;
             request.Dispose();
         }
+    }
+
+    private (CancellationTokenSource? Cue, CancellationTokenSource? Lifecycle) SelectLocked(
+        Guid hero, string scope, int slot)
+    {
+        var cueToCancel = this.CancelCueLocked();
+        CancellationTokenSource? lifecycleToCancel = null;
+        if (this._hero != hero || this._scope != scope || this._slot != slot || !this._enabled)
+        {
+            lifecycleToCancel = this.RotateLifecycleLocked();
+            this.ClearBattle();
+            this._epoch = Guid.NewGuid();
+            this._online = false;
+            this._audience = false;
+        }
+
+        this._hero = hero;
+        this._scope = scope;
+        this._slot = slot;
+        this._enabled = true;
+        return (cueToCancel, lifecycleToCancel);
+    }
+
+    private (CancellationTokenSource? Cue, CancellationTokenSource Lifecycle) ResetLocked(bool leave)
+    {
+        this._active?.Cancel();
+        this._active = null;
+        var cueToCancel = this.CancelCueLocked();
+        var previousLifecycle = this.RotateLifecycleLocked();
+        if (leave)
+        {
+            this._audience = false;
+            this._enabled = false;
+            this._online = false;
+            this.ClearBattle();
+            this._hero = default;
+            this._language = null;
+            this._nativePanel = false;
+        }
+
+        return (cueToCancel, previousLifecycle);
+    }
+
+    private CancellationTokenSource RotateLifecycleLocked()
+    {
+        var previous = this._lifecycle;
+        this._lifecycle = new();
+        return previous;
+    }
+
+    private bool CanStageLocked(Guid hero, bool receive, long now)
+    {
+        if (!this._enabled || !this._audience || hero != this._hero || this._scope == "family") return false;
+        var last = receive ? this._lastHeard : this._lastStage;
+        return now - last >= (receive ? 8000 : 30000);
+    }
+
+    private bool CanAcceptLocked(uint id, bool immediate, long now)
+    {
+        if (this._lastId != 0 && unchecked((int)(id - this._lastId)) <= 0) return false;
+        return immediate || now - this._lastStart >= 200;
+    }
+
+    private bool TryAcceptLocked(uint id, bool immediate, long now)
+    {
+        if (!this.CanAcceptLocked(id, immediate, now)) return false;
+        this._lastId = id;
+        this._lastStart = now;
+        return true;
+    }
+
+    private void ApplyLocaleLocked(string? language)
+    {
+        if (language != null)
+        {
+            this._language = language;
+            this._nativePanel = true;
+        }
+    }
+
+    private CombatSample SampleLocked()
+    {
+        var marks = new CombatMark[this._covered];
+        var start = (this._head - this._covered + this._marks.Length) % this._marks.Length;
+        for (var i = 0; i < marks.Length; i++) marks[i] = this._marks[(start + i) % this._marks.Length]!;
+        return new(this._kills, Epoch: this._epoch, Marks: marks);
+    }
+
+    private void ClearBattle()
+    {
+        this._kills = this._sequence = this._head = this._covered = this._contactHead = 0;
+        Array.Clear(this._marks);
+        Array.Clear(this._contacts);
     }
 
     private CancellationTokenSource? CancelCueLocked()
