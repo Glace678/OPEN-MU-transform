@@ -1,4 +1,4 @@
-﻿// <copyright file="PeriodicSaveProgressPlugIn.cs" company="MUnique">
+// <copyright file="PeriodicSaveProgressPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -53,10 +53,10 @@ public class PeriodicSaveProgressPlugIn : IPeriodicTaskPlugIn,
                     await player.RunPersistenceExclusiveAsync(async () =>
                     {
                         var state = player.PlayerState.CurrentState;
-                        if (state == PlayerState.EnteredWorld
-                            || (player.IsEconomyPersistencePending && !state.IsDisconnectedOrFinished()
-                                && player.BackupInventory is null
-                                && player.TemporaryStorage?.Items.Any() is not true))
+                        if (player.TemporaryStorage?.Items.Any() is not true
+                            && (state == PlayerState.EnteredWorld
+                                || (player.IsEconomyPersistencePending && !state.IsDisconnectedOrFinished()
+                                    && player.BackupInventory is null)))
                         {
                             await player.SaveProgressAsync().ConfigureAwait(false);
                         }

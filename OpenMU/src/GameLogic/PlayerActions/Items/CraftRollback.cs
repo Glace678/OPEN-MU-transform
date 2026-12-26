@@ -92,6 +92,7 @@ internal sealed class CraftRollback
     internal async ValueTask RestoreAsync(CastleSiegeTaxProvider taxProvider)
     {
         var player = this._player;
+        var temporaryStorage = player.TemporaryStorage;
         foreach (var output in this._outputs.Concat(this._newItems).Distinct<Item>(ReferenceEqualityComparer.Instance))
         {
             if (output.ItemOptions is { } outputOptions)
@@ -101,7 +102,10 @@ internal sealed class CraftRollback
                 this._newOptions.ExceptWith(outputOptions);
             }
 
-            await player.TemporaryStorage!.RemoveItemAsync(output).ConfigureAwait(false);
+            if (temporaryStorage is not null)
+            {
+                await temporaryStorage.RemoveItemAsync(output).ConfigureAwait(false);
+            }
             await player.PersistenceContext.DeleteAsync(output).ConfigureAwait(false);
         }
 
@@ -163,8 +167,9 @@ internal sealed class CraftRollback
 
             await this.RestoreOptionsAsync(player.PersistenceContext, created).ConfigureAwait(false);
             this._restoreTracking();
-            if (!player.TemporaryStorage!.Items.Contains(item)
-                && !await player.TemporaryStorage.AddItemAsync(this._slot, item).ConfigureAwait(false))
+            if (player.TemporaryStorage is { } temporaryStorage
+                && !temporaryStorage.Items.Contains(item)
+                && !await temporaryStorage.AddItemAsync(this._slot, item).ConfigureAwait(false))
             {
                 throw new InvalidOperationException("Craft compensation could not restore the original slot.");
             }

@@ -91,9 +91,11 @@ public partial class Player
 
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
 
-        await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
-
-        this.OpenedNpc = null;
+        await this.RunPersistenceExclusiveAsync(async () =>
+        {
+            await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
+            this.OpenedNpc = null;
+        }).ConfigureAwait(false);
 
         await this.SetSelectedCharacterAsync(null).ConfigureAwait(false);
         await this.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
