@@ -89,6 +89,7 @@ public static class PlayerTestHelper
         var inventoryMock = new Mock<ItemStorage>();
         inventoryMock.SetupAllProperties();
         inventoryMock.Setup(i => i.Items).Returns(new List<Item>());
+        inventoryMock.As<MUnique.OpenMU.Persistence.IIdentifiable>().SetupGet(i => i.Id).Returns(Guid.NewGuid());
 
         var character = characterMock.Object;
         character.Inventory = inventoryMock.Object;

@@ -74,6 +74,11 @@ public class BuyRequestAction
             return ItemBuyResult.NameMismatchOrPriceMissing;
         }
 
+        if (!AreParticipantsInSameWorld(buyer, seller))
+        {
+            return ItemBuyResult.NotAvailable;
+        }
+
         if (buyer.IsTemplatePlayer || seller.IsTemplatePlayer || buyer.BackupInventory is not null
             || seller.BackupInventory is not null)
         {
@@ -89,8 +94,25 @@ public class BuyRequestAction
             ? ItemBuyResult.InvalidShopSlot : ItemBuyResult.Success;
     }
 
+    private static bool AreParticipantsInSameWorld(Player buyer, Player seller)
+    {
+        return buyer.PlayerState.CurrentState == PlayerState.EnteredWorld
+            && seller.PlayerState.CurrentState == PlayerState.EnteredWorld
+            && buyer.IsAlive
+            && seller.IsAlive
+            && buyer.SelectedCharacter is not null
+            && seller.SelectedCharacter is not null
+            && buyer.CurrentMap is { } buyerMap
+            && ReferenceEquals(buyerMap, seller.CurrentMap);
+    }
+
     private static async ValueTask<(ItemBuyResult, Item?)> SettleAsync(Player buyer, Player seller, byte slot)
     {
+        if (!AreParticipantsInSameWorld(buyer, seller))
+        {
+            return (ItemBuyResult.NotAvailable, null);
+        }
+
         if (seller.ShopStorage is not { StoreOpen: true } shop)
         {
             return (ItemBuyResult.ShopNotOpened, null);
@@ -168,8 +190,12 @@ public class BuyRequestAction
 
             detached = seller.PersistenceContext.Detach(item);
             buyer.PersistenceContext.Attach(item);
-            await RegisterWalletBalanceAsync(ledger, buyer, buyer.Money).ConfigureAwait(false);
-            await RegisterWalletBalanceAsync(ledger, seller, seller.Money).ConfigureAwait(false);
+            if (!await RegisterWalletBalanceAsync(ledger, buyer, buyer.Money).ConfigureAwait(false)
+                || !await RegisterWalletBalanceAsync(ledger, seller, seller.Money).ConfigureAwait(false))
+            {
+                return false;
+            }
+
             committed = await ledger.SaveChangesAsync().ConfigureAwait(false);
             return committed;
         }
@@ -196,20 +222,21 @@ public class BuyRequestAction
 
     private sealed record Purchase(Player Buyer, Player Seller, Item Item, byte Slot, byte Destination, int Price);
 
-    private static async ValueTask RegisterWalletBalanceAsync(IContext itemContext, Player player, int newMoney)
+    private static async ValueTask<bool> RegisterWalletBalanceAsync(IContext itemContext, Player player, int newMoney)
     {
         if (player.SelectedCharacter?.Inventory is not { } inventory)
         {
-            return;
+            return false;
         }
 
         var storageId = inventory.GetId();
         if (storageId == Guid.Empty)
         {
-            return;
+            return false;
         }
 
         await itemContext.AttachMoneyBalanceAsync(storageId, newMoney).ConfigureAwait(false);
+        return true;
     }
 
     private static async ValueTask RollbackFailedPurchaseAsync(
