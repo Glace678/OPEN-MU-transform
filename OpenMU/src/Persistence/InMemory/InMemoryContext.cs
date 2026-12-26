@@ -148,9 +148,10 @@ public class InMemoryContext : IContext
     }
 
     /// <inheritdoc/>
-    public ValueTask<bool> DeleteAsync<T>(T obj)
+    public ValueTask<bool> DeleteAsync<T>(T obj, CancellationToken cancellationToken = default)
         where T : class
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return this.Provider.GetRepository<T>().DeleteAsync(obj);
     }
 

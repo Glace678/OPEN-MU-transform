@@ -1,4 +1,4 @@
-﻿// <copyright file="GameConfigurationContext.cs" company="MUnique">
+// <copyright file="GameConfigurationContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -20,13 +20,28 @@ internal class GameConfigurationContext : CachingEntityFrameworkContext, IConfig
     /// <param name="repositoryProvider">The repository provider.</param>
     /// <param name="logger">The logger.</param>
     public GameConfigurationContext(IContextAwareRepositoryProvider repositoryProvider, ILogger<GameConfigurationContext> logger)
-        : base(new ConfigurationContext(), repositoryProvider, null, logger)
+        : this(new ConfigurationContext(), repositoryProvider, logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="GameConfigurationContext"/> class with an explicit <see cref="DbContext"/>.
+    /// </summary>
+    /// <param name="context">The database context.</param>
+    /// <param name="repositoryProvider">The repository provider.</param>
+    /// <param name="logger">The logger.</param>
+    internal GameConfigurationContext(
+        DbContext context,
+        IContextAwareRepositoryProvider repositoryProvider,
+        ILogger<GameConfigurationContext> logger)
+        : base(context, repositoryProvider, null, logger)
     {
     }
 
     /// <inheritdoc />
-    public async ValueTask<Guid?> GetDefaultGameConfigurationIdAsync(CancellationToken cancellationToken)
+    public async ValueTask<Guid?> GetDefaultGameConfigurationIdAsync(CancellationToken cancellationToken = default)
     {
+        using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         return await this.Context.Set<GameConfiguration>().Select(g => g.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 }

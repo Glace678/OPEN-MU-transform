@@ -38,8 +38,8 @@ public class MapImportServiceTests
         context.Setup(c => c.GetAsync<MonsterDefinition>(It.IsAny<CancellationToken>()))
             .Returns(new ValueTask<IEnumerable<MonsterDefinition>>(KnownMonsters()));
         context.Setup(c => c.CreateNew<MonsterSpawnArea>()).Returns(() => new MonsterSpawnArea());
-        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>()))
-            .Callback<MonsterSpawnArea>(s => deleted.Add(s))
+        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>(), It.IsAny<CancellationToken>()))
+            .Callback<MonsterSpawnArea, CancellationToken>((s, _) => deleted.Add(s))
             .ReturnsAsync(true);
 
         var result = await new MapExportImportService().ApplyImportAsync(map, json, context.Object).ConfigureAwait(false);
@@ -66,8 +66,8 @@ public class MapImportServiceTests
         context.Setup(c => c.GetAsync<MonsterDefinition>(It.IsAny<CancellationToken>()))
             .Returns(new ValueTask<IEnumerable<MonsterDefinition>>(KnownMonsters()));
         context.Setup(c => c.CreateNew<MonsterSpawnArea>()).Returns(() => new MonsterSpawnArea());
-        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>()))
-            .Callback<MonsterSpawnArea>(s => deleted.Add(s))
+        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>(), It.IsAny<CancellationToken>()))
+            .Callback<MonsterSpawnArea, CancellationToken>((s, _) => deleted.Add(s))
             .ReturnsAsync(true);
 
         var result = await new MapExportImportService().ApplyImportAsync(map, json, context.Object).ConfigureAwait(false);
@@ -85,8 +85,8 @@ public class MapImportServiceTests
 
         var deleted = new List<MonsterSpawnArea>();
         var context = new Mock<IContext>();
-        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>()))
-            .Callback<MonsterSpawnArea>(s => deleted.Add(s))
+        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>(), It.IsAny<CancellationToken>()))
+            .Callback<MonsterSpawnArea, CancellationToken>((s, _) => deleted.Add(s))
             .ReturnsAsync(true);
 
         var result = await new MapExportImportService().ApplyImportAsync(map, "{ not valid json ", context.Object).ConfigureAwait(false);
@@ -115,7 +115,7 @@ public class MapImportServiceTests
         context.Setup(c => c.GetAsync<MonsterDefinition>(It.IsAny<CancellationToken>()))
             .Returns(new ValueTask<IEnumerable<MonsterDefinition>>(KnownMonsters()));
         context.Setup(c => c.CreateNew<MonsterSpawnArea>()).Returns(() => new MonsterSpawnArea());
-        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>())).ReturnsAsync(true);
+        context.Setup(c => c.DeleteAsync(It.IsAny<MonsterSpawnArea>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var result = await new MapExportImportService().ApplyImportAsync(map, json, context.Object).ConfigureAwait(false);
 
