@@ -76,7 +76,8 @@ internal class CachingGameConfigurationRepository : CachingGenericRepository<Gam
     }
 
     /// <inheritdoc />
-    public override async ValueTask<IEnumerable<GameConfiguration>> GetAllAsync(CancellationToken cancellationToken = default)
+    public override async ValueTask<IEnumerable<GameConfiguration>> GetAllAsync(
+        CancellationToken cancellationToken = default)
     {
         using var currentContext = this.GetContext();
         var database = currentContext.Context.Database;

@@ -54,10 +54,24 @@ internal class GuildServerContext : CachingEntityFrameworkContext, IGuildServerC
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
-        return await this.Context.Set<Guild>()
+        var guilds = await this.Context.Set<Guild>()
             .AsNoTracking()
             .Where(g => g.AllianceGuildId == allianceMasterId)
             .Include(g => g.RawMembers)
+            .Include(g => g.RawAllianceGuild)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var guild in guilds)
+        {
+            // AsNoTracking materializes a second copy for the master's self-reference; point it
+            // back to itself so attaching to the guild's own context does not fail with a
+            // duplicate-key tracking error while non-master guilds keep isolated master stubs.
+            if (guild.RawAllianceGuild is { } masterRef && masterRef.Id == guild.Id)
+            {
+                guild.RawAllianceGuild = guild;
+            }
+        }
+
+        return guilds;
     }
 }

@@ -217,10 +217,12 @@ public class GuildStartupAndContextContractTests
         await allyLoadingStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
         // Neither the initiator nor the ally should be published before startup queries finish.
-        Assert.Multiple(async () =>
+        var masterPendingId = await server.GetGuildIdByNameAsync("MasterG").ConfigureAwait(false);
+        var allyPendingId = await server.GetGuildIdByNameAsync("AllyG").ConfigureAwait(false);
+        Assert.Multiple(() =>
         {
-            Assert.That(await server.GetGuildIdByNameAsync("MasterG").ConfigureAwait(false), Is.EqualTo(0U));
-            Assert.That(await server.GetGuildIdByNameAsync("AllyG").ConfigureAwait(false), Is.EqualTo(0U));
+            Assert.That(masterPendingId, Is.EqualTo(0U));
+            Assert.That(allyPendingId, Is.EqualTo(0U));
         });
 
         releaseAllyLoading.SetResult();

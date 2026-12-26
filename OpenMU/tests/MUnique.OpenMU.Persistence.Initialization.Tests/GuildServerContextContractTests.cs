@@ -315,6 +315,9 @@ public class GuildServerContextContractTests
                 Assert.That(alliedGuilds, Has.Count.EqualTo(4));
                 Assert.That(callerDb.ChangeTracker.Entries().Count(), Is.EqualTo(0));
                 Assert.That(alliedGuilds.Sum(g => g.Members.Count), Is.EqualTo(12));
+                Assert.That(alliedGuilds.All(g => g.AllianceGuild is EfGuild master && master.Id == masterId), Is.True);
+                var masterGuild = alliedGuilds.Single(g => g.Id == masterId);
+                Assert.That(ReferenceEquals(masterGuild.AllianceGuild, masterGuild), Is.True);
             });
 
             foreach (var guild in alliedGuilds)
@@ -325,7 +328,8 @@ public class GuildServerContextContractTests
                 using var memberContext = Wrap(memberDb);
 
                 memberContext.Attach(guild);
-                Assert.That(memberDb.ChangeTracker.Entries().Count(), Is.EqualTo(4));
+                var expectedTrackedEntries = guild.Id == masterId ? 4 : 5;
+                Assert.That(memberDb.ChangeTracker.Entries().Count(), Is.EqualTo(expectedTrackedEntries));
                 Assert.That(callerDb.ChangeTracker.Entries().Count(), Is.EqualTo(0));
             }
 

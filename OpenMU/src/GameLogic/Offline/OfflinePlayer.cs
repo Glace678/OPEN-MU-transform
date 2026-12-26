@@ -5,7 +5,6 @@
 namespace MUnique.OpenMU.GameLogic.Offline;
 
 using System.Collections.Concurrent;
-using System.Threading;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.Pathfinding;
@@ -24,9 +23,11 @@ public class OfflinePlayer : Player
     private static readonly TimeSpan DeathCountMemory = TimeSpan.FromMinutes(30);
 
     private readonly ConcurrentDictionary<string, DeathRecord> _deathsByKiller = new();
+    private readonly object _intelligenceSync = new();
 
     private OfflinePlayerMuHelper? _intelligence;
     private Task? _intelligenceDisposeTask;
+    private bool _intelligenceStopped;
     private volatile Aggression? _aggression;
     private volatile RevengeState? _revenge;
     private volatile DeathSite? _deathSiteToAvoid;
@@ -377,40 +378,55 @@ public class OfflinePlayer : Player
     /// </summary>
     protected virtual void StartIntelligence()
     {
-        this._intelligence = new OfflinePlayerMuHelper(this, this.TimeProvider);
-        this._intelligence.Start();
+        lock (this._intelligenceSync)
+        {
+            if (this._intelligenceStopped
+                || this._intelligence is not null
+                || this.IsDisposing
+                || this.IsDisposed
+                || this.PlayerState.CurrentState.IsDisconnectedOrFinished())
+            {
+                return;
+            }
+
+            this._intelligence = new OfflinePlayerMuHelper(this, this.TimeProvider);
+            this._intelligence.Start();
+        }
     }
 
     private ValueTask DisposeIntelligenceAsync()
     {
-        if (Volatile.Read(ref this._intelligenceDisposeTask) is { } existingTask)
+        OfflinePlayerMuHelper? intelligence;
+        TaskCompletionSource completion;
+        lock (this._intelligenceSync)
         {
-            return new ValueTask(existingTask);
+            this._intelligenceStopped = true;
+            if (this._intelligenceDisposeTask is { } existingTask)
+            {
+                return new ValueTask(existingTask);
+            }
+
+            intelligence = this._intelligence;
+            this._intelligence = null;
+            if (intelligence is null)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            this._intelligenceDisposeTask = completion.Task;
         }
 
-        if (Volatile.Read(ref this._intelligence) is null)
-        {
-            return ValueTask.CompletedTask;
-        }
-
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        existingTask = Interlocked.CompareExchange(ref this._intelligenceDisposeTask, completion.Task, null);
-        if (existingTask is not null)
-        {
-            return new ValueTask(existingTask);
-        }
-
-        return this.DisposeIntelligenceCoreAsync(completion);
+        return this.DisposeIntelligenceCoreAsync(intelligence, completion);
     }
 
-    private async ValueTask DisposeIntelligenceCoreAsync(TaskCompletionSource completion)
+    private async ValueTask DisposeIntelligenceCoreAsync(
+        OfflinePlayerMuHelper intelligence,
+        TaskCompletionSource completion)
     {
         try
         {
-            if (Interlocked.Exchange(ref this._intelligence, null) is { } intelligence)
-            {
-                await intelligence.DisposeAsync().ConfigureAwait(false);
-            }
+            await intelligence.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
