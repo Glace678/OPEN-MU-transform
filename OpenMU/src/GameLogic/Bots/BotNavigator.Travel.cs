@@ -23,11 +23,14 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
-    private static PathFinder CreateTravelPathFinder()
+    /// <summary>
+    /// Creates a full-map pathfinder configured for long-distance bot travel.
+    /// </summary>
+    /// <returns>A configured <see cref="PathFinder"/> instance.</returns>
+    internal static PathFinder CreateTravelPathFinder()
     {
         return new PathFinder(new FullGridNetwork(true))
         {
-            Heuristic = new ManhattanTravelHeuristic(),
             HeuristicEstimate = TravelHeuristicWeight,
             SearchLimit = TravelSearchLimit,
         };
