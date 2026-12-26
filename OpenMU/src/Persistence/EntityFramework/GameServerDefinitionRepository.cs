@@ -35,7 +35,8 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
 
         if (obj is GameServerDefinition definition)
         {
-            await this.LoadDependentDataAsync(new[] { definition }, currentContext, cancellationToken).ConfigureAwait(false);
+            await this.LoadDependentDataAsync(new[] { definition }, currentContext, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -102,7 +103,8 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
 
         foreach (var id in serverConfigIds)
         {
-            if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is GameServerConfiguration serverConfig)
+            if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
+                is GameServerConfiguration serverConfig)
             {
                 loaded[id] = serverConfig;
             }
@@ -143,7 +145,8 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
         {
             foreach (var id in gameConfigIds)
             {
-                if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is GameConfiguration config)
+                if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
+                    is GameConfiguration config)
                 {
                     loaded[id] = config;
                 }

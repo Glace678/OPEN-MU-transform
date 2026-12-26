@@ -371,7 +371,10 @@ public class MapInitializer : IMapInitializer
         }
 
         if (spawnedObject.Definition.MerchantStore is { } merchantStore
-            && this._configurationChangeMediator?.RegisterObject(merchantStore, spawnedObject, async (_, itemStorage, o) =>
+            && this._configurationChangeMediator?.RegisterObject(
+                merchantStore,
+                spawnedObject,
+                async (_, itemStorage, o) =>
             {
                 await o.ForEachObservingAsync<Player>(
                     async player =>

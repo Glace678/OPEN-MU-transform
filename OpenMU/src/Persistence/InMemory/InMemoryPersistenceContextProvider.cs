@@ -132,7 +132,9 @@ public class InMemoryPersistenceContextProvider : IMigratableDatabaseContextProv
     }
 
     /// <inheritdoc />
-    public Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true, CancellationToken cancellationToken = default)
+    public Task<IDisposable> ReCreateDatabaseAsync(
+        bool dropExistingDatabase = true,
+        CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested)
         {

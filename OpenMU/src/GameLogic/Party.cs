@@ -128,7 +128,7 @@ public sealed partial class Party : AsyncDisposable
         lock (this._writeLock)
         {
             members = this._partyMembers;
-            this._partyMembers = [];
+            Volatile.Write(ref this._partyMembers, []);
         }
 
         for (byte i = 0; i < members.Length; i++)
@@ -182,7 +182,7 @@ public sealed partial class Party : AsyncDisposable
                         return;
                     }
 
-                    foreach (var member in this._partyMembers)
+                    foreach (var member in Volatile.Read(ref this._partyMembers))
                     {
                         var plugIn = member.ViewPlugIns.GetPlugIn<IPartyHealthViewPlugIn>();
                         if (plugIn?.IsHealthUpdateNeeded() is true)

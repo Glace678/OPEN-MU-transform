@@ -73,7 +73,9 @@ public interface IMigratableDatabaseContextProvider : IPersistenceContextProvide
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The disposable which should be disposed when the data creation process is finished.</returns>
-    Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true, CancellationToken cancellationToken = default);
+    Task<IDisposable> ReCreateDatabaseAsync(
+        bool dropExistingDatabase = true,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resets the cache of this instance.

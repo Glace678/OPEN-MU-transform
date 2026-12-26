@@ -73,7 +73,7 @@ public sealed class OfflinePartyMember : IPartyMember
     public Point Position { get; set; }
 
     /// <inheritdoc />
-    public GameMap? CurrentMap => this._currentMap is not null && this._currentMap.TryGetTarget(out var map)
+    public GameMap? CurrentMap => this._currentMap is { } currentMap && currentMap.TryGetTarget(out var map)
         ? map
         : null;
 

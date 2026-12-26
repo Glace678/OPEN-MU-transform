@@ -75,6 +75,8 @@ public class GameContext : AsyncDisposable, IGameContext
 
     private bool _recoverTimerDisposed;
 
+    private bool _periodicLoopsDisposed;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="GameContext" /> class.
     /// </summary>
@@ -258,9 +260,13 @@ public class GameContext : AsyncDisposable, IGameContext
     /// </summary>
     public void StopPeriodicTasks()
     {
-        if (Interlocked.Exchange(ref this._periodicTasksStopped, 1) == 0)
+        Volatile.Write(ref this._periodicTasksStopped, 1);
+        lock (this._recoverTimerLock)
         {
-            this._periodicLoopsCts.Cancel();
+            if (!this._periodicLoopsDisposed)
+            {
+                this._periodicLoopsCts.Cancel();
+            }
         }
     }
 
@@ -283,7 +289,7 @@ public class GameContext : AsyncDisposable, IGameContext
             return map;
         }
 
-        if (!createIfNotExists)
+        if (!createIfNotExists || this.IsDisposing || this.IsDisposed)
         {
             return null;
         }
@@ -310,6 +316,8 @@ public class GameContext : AsyncDisposable, IGameContext
 
         while (true)
         {
+            ObjectDisposedException.ThrowIf(this.IsDisposing || this.IsDisposed, this);
+
             if (this._miniGames.TryGetValue(miniGameKey, out var existing))
             {
                 if (existing is { IsDisposed: false, IsDisposing: false })
@@ -529,11 +537,14 @@ public class GameContext : AsyncDisposable, IGameContext
         lock (this._recoverTimerLock)
         {
             this._recoverTimerDisposed = true;
+            this._periodicLoopsDisposed = true;
             this._recoverTimer.Dispose();
+            this._periodicLoopsCts.Dispose();
         }
 
         this._tasksTimer.Dispose();
-        this._periodicLoopsCts.Dispose();
+
+        await this.AwaitInFlightInitializationsAsync().ConfigureAwait(false);
 
         var maps = this._mapList.Values.ToArray();
         this._mapList.Clear();
@@ -708,11 +719,19 @@ public class GameContext : AsyncDisposable, IGameContext
 
     private async Task<GameMap?> InitializeMapAsync(ushort mapId, TaskCompletionSource<GameMap?> tcs)
     {
+        var entry = new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task);
         try
         {
+            if (this.IsDisposing || this.IsDisposed)
+            {
+                this._mapInitializations.TryRemove(entry);
+                tcs.TrySetResult(null);
+                return null;
+            }
+
             if (this._mapList.TryGetValue(mapId, out var existing))
             {
-                this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
+                this._mapInitializations.TryRemove(entry);
                 tcs.TrySetResult(existing);
                 return existing;
             }
@@ -720,7 +739,7 @@ public class GameContext : AsyncDisposable, IGameContext
             var createdMap = this._mapInitializer.CreateGameMap(mapId);
             if (createdMap is null)
             {
-                this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
+                this._mapInitializations.TryRemove(entry);
                 tcs.TrySetResult(null);
                 return null;
             }
@@ -733,13 +752,20 @@ public class GameContext : AsyncDisposable, IGameContext
             }
             catch
             {
-                this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
-                await createdMap.DisposeAsync().ConfigureAwait(false);
+                await this.SafeDisposeMapAsync(createdMap).ConfigureAwait(false);
                 throw;
             }
 
+            if (this.IsDisposing || this.IsDisposed)
+            {
+                await this.SafeDisposeMapAsync(createdMap).ConfigureAwait(false);
+                this._mapInitializations.TryRemove(entry);
+                tcs.TrySetResult(null);
+                return null;
+            }
+
             this._mapList.TryAdd(mapId, createdMap);
-            this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
+            this._mapInitializations.TryRemove(entry);
             this.GameMapCreated?.Invoke(this, createdMap);
             MapCounter.Add(1);
             tcs.TrySetResult(createdMap);
@@ -747,8 +773,9 @@ public class GameContext : AsyncDisposable, IGameContext
         }
         catch (Exception ex)
         {
-            this._mapInitializations.TryRemove(new KeyValuePair<ushort, Task<GameMap?>>(mapId, tcs.Task));
+            this._mapInitializations.TryRemove(entry);
             tcs.TrySetException(ex);
+            _ = tcs.Task.Exception;
             throw;
         }
     }
@@ -776,14 +803,16 @@ public class GameContext : AsyncDisposable, IGameContext
         MiniGameDefinition miniGameDefinition,
         TaskCompletionSource<MiniGameContext> tcs)
     {
+        var entry = new KeyValuePair<MiniGameMapKey, Task<MiniGameContext>>(miniGameKey, tcs.Task);
         try
         {
+            ObjectDisposedException.ThrowIf(this.IsDisposing || this.IsDisposed, this);
+
             if (this._miniGames.TryGetValue(miniGameKey, out var existing))
             {
                 if (existing is { IsDisposed: false, IsDisposing: false })
                 {
-                    this._miniGameInitializations.TryRemove(
-                        new KeyValuePair<MiniGameMapKey, Task<MiniGameContext>>(miniGameKey, tcs.Task));
+                    this._miniGameInitializations.TryRemove(entry);
                     tcs.TrySetResult(existing);
                     return existing;
                 }
@@ -799,15 +828,18 @@ public class GameContext : AsyncDisposable, IGameContext
             }
             catch
             {
-                this._miniGameInitializations.TryRemove(
-                    new KeyValuePair<MiniGameMapKey, Task<MiniGameContext>>(miniGameKey, tcs.Task));
-                await miniGameContext.DisposeAsync().ConfigureAwait(false);
+                await this.SafeDisposeMiniGameAsync(miniGameContext).ConfigureAwait(false);
                 throw;
             }
 
+            if (this.IsDisposing || this.IsDisposed)
+            {
+                await this.SafeDisposeMiniGameAsync(miniGameContext).ConfigureAwait(false);
+                throw new ObjectDisposedException(nameof(GameContext));
+            }
+
             this._miniGames[miniGameKey] = miniGameContext;
-            this._miniGameInitializations.TryRemove(
-                new KeyValuePair<MiniGameMapKey, Task<MiniGameContext>>(miniGameKey, tcs.Task));
+            this._miniGameInitializations.TryRemove(entry);
             this.GameMapCreated?.Invoke(this, miniGameContext.Map);
             MiniGameCounter.Add(1);
             tcs.TrySetResult(miniGameContext);
@@ -815,20 +847,83 @@ public class GameContext : AsyncDisposable, IGameContext
         }
         catch (Exception ex)
         {
-            this._miniGameInitializations.TryRemove(
-                new KeyValuePair<MiniGameMapKey, Task<MiniGameContext>>(miniGameKey, tcs.Task));
+            this._miniGameInitializations.TryRemove(entry);
             tcs.TrySetException(ex);
+            _ = tcs.Task.Exception;
             throw;
         }
+    }
+
+    private async ValueTask AwaitInFlightInitializationsAsync()
+    {
+        var mapTasks = this._mapInitializations.Values.ToArray();
+        var miniGameTasks = this._miniGameInitializations.Values.ToArray();
+        foreach (var task in mapTasks)
+        {
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Observed during teardown; individual callers already receive the fault.
+            }
+        }
+
+        foreach (var task in miniGameTasks)
+        {
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Observed during teardown; individual callers already receive the fault.
+            }
+        }
+    }
+
+    private async ValueTask SafeDisposeMapAsync(GameMap map)
+    {
+        try
+        {
+            await map.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.LoggerFactory.CreateLogger<GameContext>()
+                .LogError(ex, "Error disposing map {MapId} after initialization failure.", map.MapId);
+        }
+    }
+
+    private async ValueTask SafeDisposeMiniGameAsync(MiniGameContext miniGameContext)
+    {
+        try
+        {
+            await miniGameContext.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.LoggerFactory.CreateLogger<GameContext>()
+                .LogError(
+                    ex,
+                    "Error disposing mini-game {MiniGameKey} after initialization failure.",
+                    miniGameContext.Key);
+        }
+
+        await this.SafeDisposeMapAsync(miniGameContext.Map).ConfigureAwait(false);
     }
 
     private MiniGameContext CreateMiniGameContext(MiniGameMapKey miniGameKey, MiniGameDefinition miniGameDefinition)
     {
         return miniGameDefinition.Type switch
         {
-            MiniGameType.ChaosCastle => new ChaosCastleContext(miniGameKey, miniGameDefinition, this, this._mapInitializer),
-            MiniGameType.DevilSquare => new DevilSquareContext(miniGameKey, miniGameDefinition, this, this._mapInitializer),
-            MiniGameType.BloodCastle => new BloodCastleContext(miniGameKey, miniGameDefinition, this, this._mapInitializer),
+            MiniGameType.ChaosCastle => new ChaosCastleContext(
+                miniGameKey, miniGameDefinition, this, this._mapInitializer),
+            MiniGameType.DevilSquare => new DevilSquareContext(
+                miniGameKey, miniGameDefinition, this, this._mapInitializer),
+            MiniGameType.BloodCastle => new BloodCastleContext(
+                miniGameKey, miniGameDefinition, this, this._mapInitializer),
             _ => new MiniGameContext(miniGameKey, miniGameDefinition, this, this._mapInitializer),
         };
     }

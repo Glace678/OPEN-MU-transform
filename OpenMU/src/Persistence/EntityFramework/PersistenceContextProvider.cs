@@ -162,7 +162,9 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The disposable that should be disposed of when the data creation process is finished.</returns>
-    public async Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true, CancellationToken cancellationToken = default)
+    public async Task<IDisposable> ReCreateDatabaseAsync(
+        bool dropExistingDatabase = true,
+        CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var changePublisher = this._changeListener;

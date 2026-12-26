@@ -648,8 +648,15 @@ internal sealed class PlayerMapTransitions
         this._pendingTargetMap = null;
         this._hasCompletedInitialEntry = true;
 
+        if (this.IsInTeardownOrLoggedOut() || player.SelectedCharacter?.CurrentMap is not { } targetMapDefinition)
+        {
+            player.CurrentMap = null;
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return;
+        }
+
         var targetMap = await player.GameContext
-            .GetMapAsync(player.SelectedCharacter!.CurrentMap!.Number.ToUnsigned())
+            .GetMapAsync(targetMapDefinition.Number.ToUnsigned())
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Current map not found.");
         if (this.IsInTeardownOrLoggedOut())

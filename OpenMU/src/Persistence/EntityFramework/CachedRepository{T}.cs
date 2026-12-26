@@ -272,9 +272,9 @@ public class CachedRepository<T> : IRepository<T>
                 lock (this._snapshotLock)
                 {
                     Volatile.Write(ref this._snapshot, this._cache.Values.ToArray());
+                    Volatile.Write(ref this._allLoaded, true);
                 }
 
-                Volatile.Write(ref this._allLoaded, true);
                 this._loadingTask = null;
             }
             finally

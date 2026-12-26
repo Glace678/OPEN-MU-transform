@@ -27,7 +27,9 @@ public interface IGuildServerContext : IContext
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The member names of a guild.</returns>
     /// <remarks>Since names are stored in Character.Name and not duplicated.</remarks>
-    ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(Guid guildId, CancellationToken cancellationToken = default);
+    ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(
+        Guid guildId,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the alliances of a guild.
@@ -35,5 +37,7 @@ public interface IGuildServerContext : IContext
     /// <param name="guildId">The guild identifier.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The ids of the alliances of a guild.</returns>
-    ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(Guid guildId, CancellationToken cancellationToken = default);
+    ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(
+        Guid guildId,
+        CancellationToken cancellationToken = default);
 }

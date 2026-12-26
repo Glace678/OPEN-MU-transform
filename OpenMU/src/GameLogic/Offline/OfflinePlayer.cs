@@ -383,8 +383,18 @@ public class OfflinePlayer : Player
 
     private ValueTask DisposeIntelligenceAsync()
     {
+        if (Volatile.Read(ref this._intelligenceDisposeTask) is { } existingTask)
+        {
+            return new ValueTask(existingTask);
+        }
+
+        if (Volatile.Read(ref this._intelligence) is null)
+        {
+            return ValueTask.CompletedTask;
+        }
+
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var existingTask = Interlocked.CompareExchange(ref this._intelligenceDisposeTask, completion.Task, null);
+        existingTask = Interlocked.CompareExchange(ref this._intelligenceDisposeTask, completion.Task, null);
         if (existingTask is not null)
         {
             return new ValueTask(existingTask);

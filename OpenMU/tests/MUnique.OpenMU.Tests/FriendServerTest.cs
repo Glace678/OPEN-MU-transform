@@ -404,8 +404,8 @@ public sealed class FriendServerTest
 
             public object CreateNew(Type type, params object?[] args) => innerContext.CreateNew(type, args);
 
-            public ValueTask<bool> DeleteAsync<T>(T obj)
-                where T : class => innerContext.DeleteAsync(obj);
+            public ValueTask<bool> DeleteAsync<T>(T obj, System.Threading.CancellationToken cancellationToken = default)
+                where T : class => innerContext.DeleteAsync(obj, cancellationToken);
 
             public Task<T?> GetByIdAsync<T>(Guid id, System.Threading.CancellationToken cancellationToken = default)
                 where T : class => innerContext.GetByIdAsync<T>(id, cancellationToken);

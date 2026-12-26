@@ -20,6 +20,11 @@ internal class AccountRepository : CachingGenericRepository<Account>
     private static readonly string DummyPasswordHash = BCrypt.HashPassword("openmu-dummy-password-timing-guard");
     private static readonly JsonQueryBuilder AccountQueryBuilder = new();
     private static readonly JsonObjectDeserializer AccountDeserializer = new();
+    private static readonly CachingReferenceHandler AccountReferenceHandler = new();
+    private static readonly JsonObjectLoader AccountObjectLoader = new(
+        AccountQueryBuilder,
+        AccountDeserializer,
+        AccountReferenceHandler);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AccountRepository" /> class.
@@ -222,10 +227,11 @@ internal class AccountRepository : CachingGenericRepository<Account>
                 context.Detach(account);
             }
 
-            // Share stateless builder/deserializer while keeping a per-call CachingReferenceHandler
-            // so concurrent logins never race on CachingReferenceHandler.Current.
-            var objectLoader = new JsonObjectLoader(AccountQueryBuilder, AccountDeserializer, new CachingReferenceHandler());
-            account = await objectLoader.LoadObjectAsync<Account>(id, context.Context, cancellationToken).ConfigureAwait(false);
+            // CachingReferenceHandler scopes its resolver per async load (BeginScope), so sharing a
+            // single loader/handler lets JsonObjectDeserializer reuse cached JsonSerializerOptions.
+            account = await AccountObjectLoader
+                .LoadObjectAsync<Account>(id, context.Context, cancellationToken)
+                .ConfigureAwait(false);
             if (account is null || (context.Context.Entry(account) is { } entry && entry.State != EntityState.Detached))
             {
                 return account;
@@ -281,7 +287,9 @@ internal class AccountRepository : CachingGenericRepository<Account>
                 accountInfo.RecoveryCodeHash,
                 accountInfo.SecurityCode,
                 accountInfo.VaultPassword);
-            return await this.GetByIdInternalAsync(accountInfo.Id, credentials, cancellationToken).ConfigureAwait(false);
+            return await this
+                .GetByIdInternalAsync(accountInfo.Id, credentials, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return null;

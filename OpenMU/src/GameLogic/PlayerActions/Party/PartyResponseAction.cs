@@ -35,7 +35,8 @@ public class PartyResponseAction
 
         if (player.CurrentMiniGame?.Definition.AllowParty is false)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PartyNotPossibleDuringEvent)).ConfigureAwait(false);
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PartyNotPossibleDuringEvent))
+                .ConfigureAwait(false);
             return;
         }
 

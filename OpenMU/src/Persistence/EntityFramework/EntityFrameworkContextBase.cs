@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.Persistence.EntityFramework;
 
 using System.Collections;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -456,7 +457,7 @@ internal class EntityFrameworkContextBase : IContext
         {
             if (entry.State is not (EntityState.Modified or EntityState.Deleted))
             {
-                throw ex;
+                ExceptionDispatchInfo.Capture(ex).Throw();
             }
 
             var database = await entry.GetDatabaseValuesAsync(cancellationToken).ConfigureAwait(false);
@@ -466,7 +467,7 @@ internal class EntityFrameworkContextBase : IContext
                 {
                     // Do not report a successful save or resurrect a row
                     // which someone else removed. Keep local intent tracked.
-                    throw ex;
+                    ExceptionDispatchInfo.Capture(ex).Throw();
                 }
 
                 entry.State = EntityState.Detached; // already deleted

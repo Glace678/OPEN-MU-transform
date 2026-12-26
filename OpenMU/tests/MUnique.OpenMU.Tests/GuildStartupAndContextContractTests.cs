@@ -82,9 +82,9 @@ public class GuildStartupAndContextContractTests
         public object CreateNew(Type type, params object?[] args)
             => inner.CreateNew(type, args);
 
-        public ValueTask<bool> DeleteAsync<T>(T obj)
+        public ValueTask<bool> DeleteAsync<T>(T obj, CancellationToken cancellationToken = default)
             where T : class
-            => inner.DeleteAsync(obj);
+            => inner.DeleteAsync(obj, cancellationToken);
 
         public Task<T?> GetByIdAsync<T>(Guid id, CancellationToken cancellationToken = default)
             where T : class

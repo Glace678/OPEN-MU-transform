@@ -267,7 +267,6 @@ public sealed class OfflinePlayerManager
         }
 
         var loginKey = realPlayer.Account?.LoginName ?? loginName;
-        var isTemplatePlayer = realPlayer.IsTemplatePlayer;
         var disconnected = false;
         var loginSlotAcquired = false;
         OfflinePlayer? ghost = null;
@@ -289,15 +288,11 @@ public sealed class OfflinePlayerManager
                 return false;
             }
 
-            if (!isTemplatePlayer && realPlayer.GameContext is IGameServerContext serverContext)
+            var (slotOk, acquiredSlot) = await TryAcquireLoginSlotAsync(realPlayer, loginKey).ConfigureAwait(false);
+            loginSlotAcquired = acquiredSlot;
+            if (!slotOk)
             {
-                loginSlotAcquired = await serverContext.LoginServer
-                    .TryLoginAsync(loginKey, serverContext.Id)
-                    .ConfigureAwait(false);
-                if (!loginSlotAcquired)
-                {
-                    return false;
-                }
+                return false;
             }
 
             ghost = this.OfflinePlayerFactory(realPlayer.GameContext);
@@ -334,6 +329,21 @@ public sealed class OfflinePlayerManager
                     .ConfigureAwait(false);
             }
         }
+    }
+
+    private static async ValueTask<(bool Succeeded, bool AcquiredSlot)> TryAcquireLoginSlotAsync(
+        Player realPlayer,
+        string loginKey)
+    {
+        if (realPlayer.IsTemplatePlayer || realPlayer.GameContext is not IGameServerContext serverContext)
+        {
+            return (true, false);
+        }
+
+        var acquired = await serverContext.LoginServer
+            .TryLoginAsync(loginKey, serverContext.Id)
+            .ConfigureAwait(false);
+        return (acquired, acquired);
     }
 
     private static async ValueTask RollbackStartAsync(
