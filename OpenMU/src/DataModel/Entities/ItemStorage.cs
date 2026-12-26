@@ -1,4 +1,4 @@
-﻿// <copyright file="ItemStorage.cs" company="MUnique">
+// <copyright file="ItemStorage.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -21,7 +21,7 @@ public partial class ItemStorage
     /// <summary>
     /// Gets or sets the money which is stored.
     /// </summary>
-    public int Money { get; set; }
+    public virtual int Money { get; set; }
 
     /// <inheritdoc />
     public override string ToString()

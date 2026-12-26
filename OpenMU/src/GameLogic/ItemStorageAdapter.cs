@@ -1,4 +1,4 @@
-﻿// <copyright file="ItemStorageAdapter.cs" company="MUnique">
+// <copyright file="ItemStorageAdapter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -29,6 +29,13 @@ public class ItemStorageAdapter : ItemStorage
 
     /// <inheritdoc />
     public override ICollection<Item> Items => this._adapter;
+
+    /// <inheritdoc />
+    public override int Money
+    {
+        get => this.ActualStorage.Money;
+        set => this.ActualStorage.Money = value;
+    }
 
     /// <summary>
     /// Gets the actual storage which is wrapped by this instance.

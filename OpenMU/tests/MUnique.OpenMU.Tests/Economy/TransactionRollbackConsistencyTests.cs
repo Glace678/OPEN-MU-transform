@@ -161,6 +161,62 @@ public class TransactionRollbackConsistencyTests
         Assert.That(inventory.Items, Is.Empty);
     }
 
+    [Test]
+    public async Task DeadMidTradeDisconnectRestoresInventoryMoneyAsync()
+    {
+        var fixture = new EconomyFixture();
+        var players = await fixture.CreateAsync(2);
+        var (seller, buyer) = (players[0], players[1]);
+        buyer.Money = 100;
+        var buyerInventory = buyer.SelectedCharacter!.Inventory!;
+        await OpenTradeAsync(seller, buyer);
+        await new TradeMoneyAction().TradeMoneyAsync(buyer, 27);
+        Assert.That(buyerInventory.Money, Is.EqualTo(73));
+        Assert.That(await buyer.PlayerState.TryAdvanceToAsync(PlayerState.Dead), Is.True);
+
+        await buyer.DisconnectAsync();
+
+        Assert.That(buyerInventory.Money, Is.EqualTo(100));
+        Assert.That(buyer.BackupInventory, Is.Null);
+    }
+
+    [Test]
+    public async Task InventoryStorageMoneyHelpersMutateActualInventoryAndEnforceLimitsAsync()
+    {
+        var fixture = new EconomyFixture();
+        var player = (await fixture.CreateAsync(1))[0];
+        var actualInventory = player.SelectedCharacter!.Inventory!;
+        player.GameContext.Configuration.MaximumInventoryMoney = 500;
+        var inventoryStorage = new InventoryStorage(player, player.GameContext);
+
+        Assert.That(inventoryStorage.TryAddMoney(300), Is.True);
+        Assert.That(actualInventory.Money, Is.EqualTo(300));
+        Assert.That(inventoryStorage.TryAddMoney(201), Is.False);
+        Assert.That(inventoryStorage.TryAddMoney(-1), Is.False);
+        Assert.That(inventoryStorage.TryAddMoney(int.MaxValue), Is.False);
+        Assert.That(actualInventory.Money, Is.EqualTo(300));
+
+        Assert.That(inventoryStorage.TryRemoveMoney(120), Is.True);
+        Assert.That(actualInventory.Money, Is.EqualTo(180));
+        Assert.That(inventoryStorage.TryRemoveMoney(-1), Is.False);
+        Assert.That(inventoryStorage.TryRemoveMoney(181), Is.False);
+        Assert.That(actualInventory.Money, Is.EqualTo(180));
+    }
+
+    [Test]
+    public async Task BackupItemStorageCapturesActualInventoryMoneyThroughAdapterAsync()
+    {
+        var fixture = new EconomyFixture();
+        var player = (await fixture.CreateAsync(1))[0];
+        player.Money = 425;
+
+        var backup = new BackupItemStorage(player.Inventory!.ItemStorage);
+        player.Money = 100;
+
+        Assert.That(backup.Money, Is.EqualTo(425));
+        Assert.That(player.SelectedCharacter!.Inventory!.Money, Is.EqualTo(100));
+    }
+
     internal static async Task OpenTradeAsync(Player seller, Player buyer)
     {
         Assert.That(await new TradeRequestAction().RequestTradeAsync(seller, buyer), Is.True);
