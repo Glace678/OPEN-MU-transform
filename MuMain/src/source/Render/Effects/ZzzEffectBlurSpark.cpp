@@ -13,6 +13,7 @@
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
 #include "ZzzEffect.h"
+#include "OwnerLease.h"
 #include "Audio/DSPlaySound.h"
 #include "Network/Server/WSclient.h"
 #include "Core/Utilities/Random.h"
@@ -41,6 +42,7 @@ struct Blur
     int                                Type     = 0;
     float                              LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
     CHARACTER*                         Owner    = nullptr;
+    Render::Effects::OwnerLease        Lease{};
     int                                Number   = 0;
     vec3_t                             Light{};
     std::array<vec3_t, MAX_BLUR_TAILS> P1{};
@@ -50,13 +52,14 @@ struct Blur
 
 struct ObjectBlur
 {
-    bool    Live     = false;
-    int     Type     = 0;
-    float   LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
-    OBJECT* Owner    = nullptr;
-    int     Number   = 0;
-    vec3_t  Light{};
-    int     LimitLifeTime = 0;
+    bool                        Live     = false;
+    int                         Type     = 0;
+    float                       LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
+    OBJECT*                     Owner    = nullptr;
+    Render::Effects::OwnerLease Lease{};
+    int                         Number   = 0;
+    vec3_t                      Light{};
+    int                         LimitLifeTime = 0;
     std::array<vec3_t, MAX_OBJECT_BLUR_TAILS> P1{};
     std::array<vec3_t, MAX_OBJECT_BLUR_TAILS> P2{};
     int                                       SubType = 0;
@@ -92,6 +95,16 @@ std::array<ObjectBlur, MAX_OBJECT_BLURS>                       g_objectBlurs{};
 std::array<physics_vertex, FLAG_HEIGHT * FLAG_WIDTH>           g_flagVertices{};
 std::array<physics_face, (FLAG_HEIGHT - 1) * (FLAG_WIDTH - 1)> g_flagFaces{};
 
+template <typename BlurEntry>
+void ResetBlurEntry(BlurEntry& blur)
+{
+    blur.Live     = false;
+    blur.Owner    = nullptr;
+    blur.Number   = 0;
+    blur.LifeTime = 0.f;
+    blur.Lease    = {};
+}
+
 }  // namespace
 
 void AddBlur(Blur* b, vec3_t p1, vec3_t p2, vec3_t Light, int Type)
@@ -110,6 +123,11 @@ void AddBlur(Blur* b, vec3_t p1, vec3_t p2, vec3_t Light, int Type)
 
 void CreateBlur(CHARACTER* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, bool Short, int SubType)
 {
+    if (Owner == nullptr)
+    {
+        return;
+    }
+
     Blur* freeBlur = nullptr;
     for (auto& blur : g_blurs)
     {
@@ -117,6 +135,15 @@ void CreateBlur(CHARACTER* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, 
         {
             if (blur.Owner == Owner)
             {
+                if (!blur.Lease.Matches(&Owner->Object))
+                {
+                    ResetBlurEntry(blur);
+                    if (freeBlur == nullptr)
+                    {
+                        freeBlur = &blur;
+                    }
+                    continue;
+                }
                 if (SubType > 0 && blur.SubType != SubType)
                 {
                     continue;
@@ -135,6 +162,7 @@ void CreateBlur(CHARACTER* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, 
     {
         freeBlur->Live     = true;
         freeBlur->Owner    = Owner;
+        freeBlur->Lease    = Render::Effects::OwnerLease::Capture(&Owner->Object);
         freeBlur->Number   = 0;
         freeBlur->LifeTime = Short ? 15 : MAX_BLUR_LIFETIME;
         freeBlur->SubType  = SubType;
@@ -148,6 +176,12 @@ void MoveBlurs()
     {
         if (!blur.Live)
         {
+            continue;
+        }
+
+        if (blur.Owner == nullptr || !blur.Lease.SyncAndValidate(&blur.Owner->Object))
+        {
+            ResetBlurEntry(blur);
             continue;
         }
 
@@ -177,7 +211,7 @@ void MoveBlurs()
             }
             if (blur.Number <= 0)
             {
-                blur.Live = false;
+                ResetBlurEntry(blur);
             }
         }
     }
@@ -190,6 +224,11 @@ void RenderBlurs()
     for (auto& blur : g_blurs)
     {
         if (!blur.Live)
+        {
+            continue;
+        }
+
+        if (blur.Owner == nullptr || !blur.Lease.Matches(&blur.Owner->Object))
         {
             continue;
         }
@@ -259,9 +298,13 @@ void RenderBlurs()
 
 void ClearAllObjectBlurs()
 {
+    for (auto& blur : g_blurs)
+    {
+        ResetBlurEntry(blur);
+    }
     for (auto& blur : g_objectBlurs)
     {
-        blur.Live = false;
+        ResetBlurEntry(blur);
     }
 }
 
@@ -283,6 +326,11 @@ void AddObjectBlur(ObjectBlur* b, vec3_t p1, vec3_t p2, vec3_t Light, int Type)
 void CreateObjectBlur(OBJECT* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, bool Short, int SubType,
                       int iLimitLifeTime)
 {
+    if (Owner == nullptr)
+    {
+        return;
+    }
+
     ObjectBlur* freeBlur = nullptr;
     for (auto& blur : g_objectBlurs)
     {
@@ -290,6 +338,15 @@ void CreateObjectBlur(OBJECT* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Typ
         {
             if (blur.Owner == Owner)
             {
+                if (!blur.Lease.Matches(Owner))
+                {
+                    ResetBlurEntry(blur);
+                    if (freeBlur == nullptr)
+                    {
+                        freeBlur = &blur;
+                    }
+                    continue;
+                }
                 if (SubType > 0 && blur.SubType != SubType)
                 {
                     continue;
@@ -308,6 +365,7 @@ void CreateObjectBlur(OBJECT* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Typ
     {
         freeBlur->Live   = true;
         freeBlur->Owner  = Owner;
+        freeBlur->Lease  = Render::Effects::OwnerLease::Capture(Owner);
         freeBlur->Number = 0;
         if (iLimitLifeTime > -1)
         {
@@ -334,6 +392,12 @@ void MoveObjectBlurs()
             continue;
         }
 
+        if (blur.Owner == nullptr || !blur.Lease.SyncAndValidate(blur.Owner))
+        {
+            ResetBlurEntry(blur);
+            continue;
+        }
+
         // Reference-frame lifetime; shed a tail segment at a constant ~25/sec so the
         // object motion-trail duration is fps-independent (rand_fps_check(1) passes
         // every frame at factor=1 -> reference behavior unchanged).
@@ -341,8 +405,7 @@ void MoveObjectBlurs()
 
         if (blur.LifeTime <= 0.f)
         {
-            blur.Number = 0;
-            blur.Live   = false;
+            ResetBlurEntry(blur);
             continue;
         }
 
@@ -365,6 +428,11 @@ void RenderObjectBlurs()
     for (auto& blur : g_objectBlurs)
     {
         if (!blur.Live)
+        {
+            continue;
+        }
+
+        if (blur.Owner == nullptr || !blur.Lease.Matches(blur.Owner))
         {
             continue;
         }
@@ -440,7 +508,7 @@ void RemoveObjectBlurs(OBJECT* Owner, int SubType)
             {
                 continue;
             }
-            blur.Live = false;
+            ResetBlurEntry(blur);
         }
     }
 }
