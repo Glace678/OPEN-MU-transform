@@ -1,4 +1,4 @@
-﻿// <copyright file="RageSkillAttackAction.cs" company="MUnique">
+// <copyright file="RageSkillAttackAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,6 +17,8 @@ public class RageSkillAttackAction
     private const int MaximumTargetsPerAttack = 5;
 
     private const int HitsPerTarget = 2;
+
+    private static readonly TimeSpan RageHitDelay = TimeSpan.FromMilliseconds(200);
 
     private const ushort DarkSideSkill = 263;
     private const ushort DarkSideStrengthenerSkill = 559;
@@ -78,6 +80,9 @@ public class RageSkillAttackAction
             return false;
         }
 
+        var attackerLife = new SkillHitLifetime(player);
+        var trackedTargets = targets.Select(t => new TrackedTarget(t, new SkillHitLifetime(t))).ToList();
+
         if (player.GameContext.PlugInManager.GetPlugInPoint<ISpeedHackCheatCheckPlugIn>() is { } speedCheck)
         {
             var eventArgs = new SpeedHackCheckEventArgs();
@@ -113,27 +118,37 @@ public class RageSkillAttackAction
             }
         }
 
-        _ = this.RunAttacksAsync(player, map, skill, definition, targets, isCombo);
+        _ = this.RunAttacksAsync(player, attackerLife, map, skill, definition, trackedTargets, isCombo);
         return true;
     }
 
-    private async ValueTask RunAttacksAsync(Player player, GameMap map, SkillEntry skill, Skill definition,
-        List<IAttackable> targets, bool isCombo)
+    private async ValueTask RunAttacksAsync(
+        Player player,
+        SkillHitLifetime attackerLife,
+        GameMap map,
+        SkillEntry skill,
+        Skill definition,
+        List<TrackedTarget> targets,
+        bool isCombo)
     {
         try
         {
             for (int i = 0; i < HitsPerTarget; i++)
             {
-                await Task.Delay(200).ConfigureAwait(false);
-                if (!player.IsAlive || player.CurrentMap != map || player.IsAtSafezone())
+                await Task.Delay(RageHitDelay, player.TimeProvider).ConfigureAwait(false);
+                if (!CanAttackerContinue(player, attackerLife, map))
                 {
                     return;
                 }
 
-                foreach (var target in targets)
+                foreach (var (target, targetLife) in targets)
                 {
-                    if (target.IsAlive && target.CurrentMap == map && target.IsInRange(player.Position, definition.Range)
-                        && target.CheckSkillTargetRestrictions(player, definition))
+                    if (!CanAttackerContinue(player, attackerLife, map))
+                    {
+                        return;
+                    }
+
+                    if (CanHitTarget(player, map, definition, target, targetLife))
                     {
                         await target.AttackByAsync(player, skill, isCombo, 1.0 / HitsPerTarget, i == HitsPerTarget - 1)
                             .ConfigureAwait(false);
@@ -150,4 +165,27 @@ public class RageSkillAttackAction
             ActiveAttacks.TryRemove(player, out _);
         }
     }
+
+    private static bool CanAttackerContinue(Player player, SkillHitLifetime attackerLife, GameMap map)
+        => attackerLife.IsCurrent(player)
+            && player.IsAlive
+            && player.IsActive()
+            && player.CurrentMap == map
+            && !player.IsAtSafezone();
+
+    private static bool CanHitTarget(
+        Player player,
+        GameMap map,
+        Skill definition,
+        IAttackable target,
+        SkillHitLifetime targetLife)
+        => targetLife.IsCurrent(target)
+            && target.IsAlive
+            && target.IsActive()
+            && target.CurrentMap == map
+            && !target.IsAtSafezone()
+            && target.IsInRange(player.Position, definition.Range)
+            && target.CheckSkillTargetRestrictions(player, definition);
+
+    private readonly record struct TrackedTarget(IAttackable Target, SkillHitLifetime Lifetime);
 }

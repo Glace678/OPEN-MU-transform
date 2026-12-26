@@ -1,4 +1,4 @@
-﻿// <copyright file="DragonRoarSkillPlugIn.cs" company="MUnique">
+// <copyright file="DragonRoarSkillPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -68,25 +68,50 @@ public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
             return false;
         }
 
-        var extraTargets = target.CurrentMap?.GetAttackablesInRange(target.Position, this.Range).Where(FilterTarget).Take(7).ToList();
+        var extraTargets = target.CurrentMap?
+            .GetAttackablesInRange(target.Position, this.Range)
+            .Where(FilterTarget)
+            .Take(7)
+            .Select(extra => new TrackedTarget(extra, new SkillHitLifetime(extra)))
+            .ToList();
 
         if (extraTargets is null or { Count: 0 } || skillEntry.Skill is not { } skill)
         {
             return;
         }
 
+        var attackerLife = attacker is IAttackable attackableAttacker
+            ? new SkillHitLifetime(attackableAttacker)
+            : default;
+        await ApplyExtraTargetHitsAsync(attacker, attackerLife, extraTargets, skillEntry, skill)
+            .ConfigureAwait(false);
+    }
+
+    private static async ValueTask ApplyExtraTargetHitsAsync(
+        IAttacker attacker,
+        SkillHitLifetime attackerLife,
+        List<TrackedTarget> extraTargets,
+        SkillEntry skillEntry,
+        Skill skill)
+    {
         int i = 1;
         var hitWeight = skill.NumberOfHitsPerAttack > 1 ? (1.0 / skill.NumberOfHitsPerAttack) : 1.0;
-        foreach (var extraTarget in extraTargets)
+        foreach (var (extraTarget, targetLife) in extraTargets)
         {
-            if ((i <= 3 || Rand.NextRandomBool()) && extraTarget.IsAlive && extraTarget.IsActive() && !extraTarget.IsAtSafezone())
+            // Preserve the original RNG call order: first three targets 100%, remaining targets 50%.
+            if ((i <= 3 || Rand.NextRandomBool())
+                && CanContinueAttack(attacker, attackerLife, extraTarget, targetLife))
             {
-                // first three 100% chance, others 50% chance
                 var extraHitInfo = await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight,
                     skill.NumberOfHitsPerAttack > 1 ? false : null).ConfigureAwait(false);
-                await extraTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, extraHitInfo).ConfigureAwait(false);
+                if (CanContinueAttack(attacker, attackerLife, extraTarget, targetLife))
+                {
+                    await extraTarget.TryApplyElementalEffectsAsync(attacker, skillEntry, extraHitInfo)
+                        .ConfigureAwait(false);
+                }
 
-                for (int hit = 2; hit <= skill.NumberOfHitsPerAttack; hit++)
+                for (int hit = 2; hit <= skill.NumberOfHitsPerAttack
+                    && CanContinueAttack(attacker, attackerLife, extraTarget, targetLife); hit++)
                 {
                     await extraTarget.AttackByAsync(attacker, skillEntry, false, hitWeight,
                         hit == skill.NumberOfHitsPerAttack).ConfigureAwait(false);
@@ -96,4 +121,28 @@ public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
             i++;
         }
     }
+
+    private static bool CanContinueAttack(
+        IAttacker attacker,
+        SkillHitLifetime attackerLife,
+        IAttackable target,
+        SkillHitLifetime targetLife)
+    {
+        if (!targetLife.IsCurrent(target) || !target.IsAlive || !target.IsActive() || target.IsAtSafezone())
+        {
+            return false;
+        }
+
+        if (attacker is IAttackable attackableAttacker)
+        {
+            return attackerLife.IsCurrent(attackableAttacker)
+                && attackableAttacker.IsAlive
+                && attackableAttacker.IsActive()
+                && !attackableAttacker.IsAtSafezone();
+        }
+
+        return true;
+    }
+
+    private readonly record struct TrackedTarget(IAttackable Target, SkillHitLifetime Lifetime);
 }
