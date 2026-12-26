@@ -30,7 +30,7 @@ struct BITMAP_t
     float                     Height        = 0.0f;
     char                      Components    = 0;
     GLuint                    TextureNumber = 0;
-    std::uint8_t              Ref           = 0;
+    std::uint32_t             Ref           = 0;
     bool                      IsSkin        = false;
     bool                      IsHair        = false;
     BYTE*                     Buffer        = nullptr;

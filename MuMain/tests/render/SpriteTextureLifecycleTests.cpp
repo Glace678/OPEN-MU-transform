@@ -13,6 +13,7 @@
 #include <doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <system_error>
 
 CErrorReport g_ErrorReport;
@@ -305,4 +306,52 @@ TEST_CASE("sprite_texture_static_shutdown")
 
     // The global store will now tear down after the lazily constructed registry.
     files.LeaveStoreForShutdown();
+}
+
+TEST_CASE("sprite_texture_ref_count_above_255")
+{
+    TinyBitmaps files;
+    const auto shared = files.Write("shared-300", 2, 2);
+    const auto uploadsBefore = graphics.uploads;
+    const auto releasesBefore = graphics.releases;
+
+    constexpr std::uint32_t kLoadCount = 300;
+    for (std::uint32_t i = 0; i < kLoadCount; ++i)
+        REQUIRE(Bitmaps.LoadImage(kLoginSlot, shared));
+
+    BITMAP_t* named = Bitmaps.FindTexture(kLoginSlot);
+    REQUIRE(named != nullptr);
+    CHECK(named->Ref == kLoadCount);
+    CHECK(graphics.uploads == uploadsBefore + 1);
+
+    for (std::uint32_t i = 0; i + 1 < kLoadCount; ++i)
+    {
+        Bitmaps.UnloadImage(kLoginSlot);
+        REQUIRE(Bitmaps.FindTexture(kLoginSlot) != nullptr);
+    }
+    CHECK(Bitmaps.FindTexture(kLoginSlot)->Ref == 1);
+    CHECK(graphics.releases == releasesBefore);
+
+    Bitmaps.UnloadImage(kLoginSlot);
+    CHECK(Bitmaps.FindTexture(kLoginSlot) == nullptr);
+    CHECK(graphics.releases == releasesBefore + 1);
+
+    // Dynamic filename lookup path: saturate at uint32_t max without wraparound, then force-unload.
+    const auto dynamicPath = files.Write("dynamic-300", 2, 2);
+    const GLuint dynamicId = Bitmaps.LoadImage(dynamicPath);
+    REQUIRE(dynamicId != BITMAP_UNKNOWN);
+    for (std::uint32_t i = 1; i < kLoadCount; ++i)
+        REQUIRE(Bitmaps.LoadImage(dynamicPath) == dynamicId);
+
+    BITMAP_t* dynamicTex = Bitmaps.FindTexture(dynamicId);
+    REQUIRE(dynamicTex != nullptr);
+    CHECK(dynamicTex->Ref == kLoadCount);
+
+    constexpr auto kMaxRef = std::numeric_limits<std::uint32_t>::max();
+    dynamicTex->Ref = kMaxRef;
+    REQUIRE(Bitmaps.LoadImage(dynamicPath) == dynamicId);
+    CHECK(dynamicTex->Ref == kMaxRef);
+
+    Bitmaps.UnloadImage(dynamicId, true);
+    CHECK(Bitmaps.FindTexture(dynamicId) == nullptr);
 }

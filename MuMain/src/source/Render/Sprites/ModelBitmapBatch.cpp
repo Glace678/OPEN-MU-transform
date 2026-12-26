@@ -4,6 +4,7 @@
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/Sprites/OrderedTextureDecode.h"
 #include "Render/Sprites/TextureBatchCost.h"
+#include <limits>
 #include <set>
 #include <string_view>
 
@@ -17,7 +18,8 @@ GLuint CGlobalBitmap::AdoptModelImage(const ModelBitmapRequest& r, BitmapPtr pix
     {
         if (!found->Ref || _wcsicmp(found->FileName, r.filename.c_str()))
             return BITMAP_UNKNOWN;
-        ++found->Ref;
+        if (found->Ref < std::numeric_limits<std::uint32_t>::max())
+            ++found->Ref;
         return found->BitmapIndex;
     }
 
