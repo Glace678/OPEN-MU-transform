@@ -105,10 +105,15 @@ public class ConnectServerAdmissionTests
             }
 
             output.AllowFailure();
-            var error = Assert.ThrowsAsync<IOException>(() => initialization.WaitAsync(timeout.Token));
-            Assert.That(error!.Message, Is.EqualTo("Injected hello flush failure."));
-            if (!disconnectBeforeFault)
+            if (disconnectBeforeFault)
             {
+                // Disconnect cancels the suspended hello flush via DisconnectToken so SendHelloAsync exits cleanly.
+                await initialization.WaitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                var error = Assert.ThrowsAsync<IOException>(() => initialization.WaitAsync(timeout.Token));
+                Assert.That(error!.Message, Is.EqualTo("Injected hello flush failure."));
                 Assert.That(server.CurrentConnections, Is.Zero);
                 await listener.OnClientAcceptedAsync(new ClientAcceptedEventArgs(replacement)).ConfigureAwait(false);
             }

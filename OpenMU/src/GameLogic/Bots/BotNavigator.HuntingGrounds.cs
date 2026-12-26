@@ -111,6 +111,7 @@ internal sealed partial class BotNavigator
     {
         ground = default;
         target = null;
+        this.EnsureCurrentMapState(map);
         var position = this._player.Position;
         var nowUtc = this.UtcNow();
 
