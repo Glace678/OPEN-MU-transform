@@ -563,6 +563,82 @@ public sealed class SpatialEngineRaceTests
         }
     }
 
+    /// <summary>Repeated idle-to-active cycles reuse at most 4 shard timers and dispose them on StopAsync.</summary>
+    [Test]
+    public async Task IdleToActiveCyclesReuseShardTimersAndDisposeOnStopAsync()
+    {
+        const System.Reflection.BindingFlags PrivateInstance =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var shardsField = typeof(MapAiScheduler).GetField("_shards", PrivateInstance)!;
+        var timerField = typeof(MapAiScheduler.Shard).GetField("_timer", PrivateInstance)!;
+        Timer?[] ReadTimers(MapAiScheduler s) =>
+            ((MapAiScheduler.Shard[])shardsField.GetValue(s)!).Select(sh => (Timer?)timerField.GetValue(sh)).ToArray();
+
+        var unused = new MapAiScheduler();
+        Assert.That(ReadTimers(unused), Has.All.Null);
+        await unused.StopAsync().ConfigureAwait(false);
+        Assert.That(ReadTimers(unused), Has.All.Null);
+
+        var scheduler = new MapAiScheduler();
+        var seenTimers = new HashSet<Timer>(ReferenceEqualityComparer.Instance);
+        int ticks = 0;
+
+        for (int cycle = 0; cycle < 25; cycle++)
+        {
+            bool verifyTicks = cycle == 0 || cycle == 24;
+            var period = verifyTicks ? TimeSpan.FromMilliseconds(5) : TimeSpan.FromSeconds(5);
+            TaskCompletionSource[]? tickSignals = verifyTicks
+                ? Enumerable.Range(0, 4)
+                    .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+                    .ToArray()
+                : null;
+            var regs = new MapAiScheduler.Registration[4];
+            for (ushort id = 0; id < 4; id++)
+            {
+                int shardIdx = id;
+                regs[id] = scheduler.Schedule(id, period, _ =>
+                {
+                    Interlocked.Increment(ref ticks);
+                    tickSignals?[shardIdx].TrySetResult();
+                    return ValueTask.CompletedTask;
+                });
+            }
+
+            if (tickSignals is not null)
+            {
+                await Task.WhenAll(tickSignals.Select(t => t.Task))
+                    .WaitAsync(TimeSpan.FromSeconds(5))
+                    .ConfigureAwait(false);
+            }
+
+            foreach (var timer in ReadTimers(scheduler))
+            {
+                Assert.That(timer, Is.Not.Null);
+                seenTimers.Add(timer!);
+            }
+
+            await Task.WhenAll(regs.Select(r => r.Stop()))
+                .WaitAsync(TimeSpan.FromSeconds(5))
+                .ConfigureAwait(false);
+            if (verifyTicks)
+            {
+                int idleStartTicks = Volatile.Read(ref ticks);
+                await Task.Delay(35).ConfigureAwait(false);
+                Assert.That(Volatile.Read(ref ticks), Is.EqualTo(idleStartTicks));
+            }
+        }
+
+        Assert.That(seenTimers.Count, Is.LessThanOrEqualTo(4));
+        Assert.That(ReadTimers(scheduler), Has.All.Not.Null);
+
+        await scheduler.StopAsync().ConfigureAwait(false);
+        Assert.That(ReadTimers(scheduler), Has.All.Null);
+
+        var postStop = scheduler.Schedule(0, TimeSpan.FromMilliseconds(5), _ => ValueTask.CompletedTask);
+        await postStop.Stop().ConfigureAwait(false);
+        Assert.That(ReadTimers(scheduler), Has.All.Null);
+    }
+
     [Test]
     public async Task RemoveAndDisposeDuringRespawnCannotResurrectOrAttackAsync()
     {
