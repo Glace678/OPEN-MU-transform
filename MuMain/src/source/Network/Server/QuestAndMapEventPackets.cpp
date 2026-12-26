@@ -1305,12 +1305,15 @@ void ReceiveQuestQSSelSentence(const BYTE* ReceiveBuffer)
     g_QuestMng.SetCurQuestProgress(dwQuestIndex);
 }
 
-void ReceiveQuestQSRequestReward(const BYTE* ReceiveBuffer)
+void ReceiveQuestQSRequestReward(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pData = (LPPMSG_NPC_QUESTEXP_INFO)ReceiveBuffer;
-    g_QuestMng.SetQuestRequestReward(ReceiveBuffer);
-    g_QuestMng.SetCurQuestProgress(pData->m_dwQuestIndex);
-    g_QuestMng.SetEPRequestRewardState(pData->m_dwQuestIndex, true);
+    if (!g_QuestMng.SetQuestRequestReward(ReceiveBuffer))
+        return;
+
+    PMSG_NPC_QUESTEXP_INFO data{};
+    std::memcpy(&data, ReceiveBuffer.data(), sizeof(data));
+    g_QuestMng.SetCurQuestProgress(data.m_dwQuestIndex);
+    g_QuestMng.SetEPRequestRewardState(data.m_dwQuestIndex, true);
 }
 
 void ReceiveQuestCompleteResult(const BYTE* ReceiveBuffer)
@@ -1380,11 +1383,14 @@ void ReceiveProgressQuestList(std::span<const BYTE> ReceiveBuffer)
     g_QuestMng.SetCurQuestIndexList(count > 0 ? questIndices.data() : nullptr, static_cast<int>(count));
 }
 
-void ReceiveProgressQuestRequestReward(const BYTE* ReceiveBuffer)
+void ReceiveProgressQuestRequestReward(std::span<const BYTE> ReceiveBuffer)
 {
-    auto pData = (LPPMSG_NPC_QUESTEXP_INFO)ReceiveBuffer;
-    g_QuestMng.SetQuestRequestReward(ReceiveBuffer);
-    g_QuestMng.SetEPRequestRewardState(pData->m_dwQuestIndex, true);
+    if (!g_QuestMng.SetQuestRequestReward(ReceiveBuffer))
+        return;
+
+    PMSG_NPC_QUESTEXP_INFO data{};
+    std::memcpy(&data, ReceiveBuffer.data(), sizeof(data));
+    g_QuestMng.SetEPRequestRewardState(data.m_dwQuestIndex, true);
     g_pMyQuestInfoWindow->SetSelQuestRequestReward();
 }
 

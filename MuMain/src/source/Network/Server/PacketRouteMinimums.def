@@ -530,15 +530,13 @@ MU_ROUTE_CHECKED(ReceiveQuestByItemUseEP)
 MU_ROUTE_CHECKED(ReceiveQuestByNPCEPList)
 MU_ROUTE_FIELD(ReceiveQuestQSSelSentence, 8,
     LPPMSG_QUEST_STEP_INFO, m_wQuestGroup)
-MU_ROUTE_FIELD(ReceiveQuestQSRequestReward, 12,
-    LPPMSG_NPC_QUESTEXP_INFO, m_dwQuestIndex)
+MU_ROUTE_CHECKED(ReceiveQuestQSRequestReward)
 MU_ROUTE_FIELD(ReceiveQuestCompleteResult, 9,
     LPPMSG_ANS_QUESTEXP_COMPLETE, m_byResult)
 MU_ROUTE_FIELD(ReceiveQuestGiveUp, 8,
     LPPMSG_ANS_QUESTEXP_GIVEUP, m_dwQuestGiveUpIndex)
 MU_ROUTE_CHECKED(ReceiveProgressQuestList)
-MU_ROUTE_FIELD(ReceiveProgressQuestRequestReward, 12,
-    LPPMSG_NPC_QUESTEXP_INFO, m_dwQuestIndex)
+MU_ROUTE_CHECKED(ReceiveProgressQuestRequestReward)
 MU_ROUTE_PAYLOAD_FREE(ReceiveProgressQuestListReady)
 MU_ROUTE_FIELD(ReceiveEnterEmpireGuardianEvent, 12,
     LPPMSG_RESULT_ENTER_EMPIREGUARDIAN, RemainTick)

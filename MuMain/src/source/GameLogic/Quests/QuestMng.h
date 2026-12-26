@@ -5,6 +5,8 @@
 
 #include "Network/Server/WSclient.h"
 
+#include <span>
+
 #define QM_MAX_ND_ANSWER               10
 #define QM_MAX_ANSWER                  5
 #define QM_MAX_REQUEST_REWARD_TEXT_LEN 64
@@ -103,7 +105,7 @@ public:
     virtual ~CQuestMng();
 
     void                       LoadQuestScript();
-    void                       SetQuestRequestReward(const BYTE* pbyRequestRewardPacket);
+    bool                       SetQuestRequestReward(std::span<const BYTE> packet);
     const SQuestRequestReward* GetRequestReward(DWORD dwQuestIndex);
 
     void           SetNPC(int nNPCIndex);
