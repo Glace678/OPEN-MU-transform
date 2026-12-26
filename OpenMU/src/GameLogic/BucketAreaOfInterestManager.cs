@@ -19,12 +19,21 @@ using Nito.AsyncEx;
 /// <summary>Atomic spatial transitions with immutable, ordered notifications outside the topology lock.</summary>
 internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 {
+    private const int WatcherPoolCapacity = 64;
+    private const int PooledWatcherTrimCapacity = 4;
+    private const int PooledWatcherMaxCapacity = 7;
+    private const int HotspotTrimMinCapacity = 64;
+    private const int HotspotTrimShrinkDivisor = 4;
+
     private readonly BucketMap<ILocateable> _map;
     private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new();
+    private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new(
+        ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<IBucketMapObserver, Bucket<ILocateable>[]> _watched = new(
         ReferenceEqualityComparer.Instance);
+
+    private readonly Stack<HashSet<IBucketMapObserver>> _watcherPool = new();
 
     /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
     /// <param name="chunkSize">The edge length of a spatial bucket.</param>
@@ -33,6 +42,21 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     /// <summary>Gets the lock shared by topology mutations and map membership.</summary>
     internal object Gate { get; } = new();
+
+    /// <summary>Gets the comparer used by the watcher bucket dictionary.</summary>
+    internal IEqualityComparer<Bucket<ILocateable>> WatchersComparer => this._watchers.Comparer;
+
+    /// <summary>Gets the number of empty watcher sets currently retained in the pool.</summary>
+    internal int WatcherPoolCount
+    {
+        get
+        {
+            lock (this.Gate)
+            {
+                return this._watcherPool.Count;
+            }
+        }
+    }
 
     /// <inheritdoc/>
     public ValueTask AddObjectAsync(ILocateable obj) => this.ApplyAsync(obj, obj.Position, null, remove: false);
@@ -62,6 +86,17 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     {
         // Each bucket snapshot is immutable and no map-wide lock spans candidate scanning.
         return this._map.GetInRange(point, range, filter);
+    }
+
+    /// <summary>Gets the backing capacity of the watcher set for the bucket containing <paramref name="point"/>.</summary>
+    /// <param name="point">The map coordinate.</param>
+    /// <returns>The watcher set capacity, or 0 if no observers watch that bucket.</returns>
+    internal int GetWatcherCapacity(Point point)
+    {
+        lock (this.Gate)
+        {
+            return this._watchers.TryGetValue(this._map[point], out var watchers) ? watchers.Capacity : 0;
+        }
     }
 
     /// <summary>Moves the object only if a previously scheduled movement is still valid.</summary>
@@ -339,9 +374,9 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             }
 
             viewer.ObservingBuckets.Remove(bucket);
-            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer) && watchers.Count == 0)
+            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer))
             {
-                this._watchers.Remove(bucket);
+                this.UpdateWatcherBucketAfterRemoval(bucket, watchers);
             }
 
             departures.Add(bucket.Snapshot());
@@ -369,12 +404,51 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
             if (!this._watchers.TryGetValue(bucket, out var watchers))
             {
-                this._watchers.Add(bucket, watchers = new(ReferenceEqualityComparer.Instance));
+                this._watchers.Add(bucket, watchers = this.RentWatcherSet());
             }
 
             watchers.Add(viewer);
             arrivals.Add(bucket.Snapshot());
         }
+    }
+
+    private HashSet<IBucketMapObserver> RentWatcherSet() =>
+        this._watcherPool.Count > 0
+            ? this._watcherPool.Pop()
+            : new(ReferenceEqualityComparer.Instance);
+
+    private void UpdateWatcherBucketAfterRemoval(
+        Bucket<ILocateable> bucket,
+        HashSet<IBucketMapObserver> watchers)
+    {
+        if (watchers.Count == 0)
+        {
+            this._watchers.Remove(bucket);
+            this.ReleaseWatcherSet(watchers);
+            return;
+        }
+
+        if (watchers.Capacity >= HotspotTrimMinCapacity
+            && watchers.Count <= watchers.Capacity / HotspotTrimShrinkDivisor)
+        {
+            watchers.TrimExcess(Math.Max(PooledWatcherTrimCapacity, watchers.Count * 2));
+        }
+    }
+
+    private void ReleaseWatcherSet(HashSet<IBucketMapObserver> watchers)
+    {
+        watchers.Clear();
+        if (this._watcherPool.Count >= WatcherPoolCapacity)
+        {
+            return;
+        }
+
+        if (watchers.Capacity > PooledWatcherMaxCapacity)
+        {
+            watchers.TrimExcess(PooledWatcherTrimCapacity);
+        }
+
+        this._watcherPool.Push(watchers);
     }
 
     private void BuildVisibilityChanges(
