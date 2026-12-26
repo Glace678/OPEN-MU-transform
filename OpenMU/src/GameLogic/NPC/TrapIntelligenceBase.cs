@@ -1,4 +1,4 @@
-﻿// <copyright file="TrapIntelligenceBase.cs" company="MUnique">
+// <copyright file="TrapIntelligenceBase.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -14,6 +14,7 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
 {
     private readonly AiScheduleBinding _schedule;
     private Trap? _trap;
+    private TargetCache? _targetCache;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrapIntelligenceBase"/> class.
@@ -22,11 +23,7 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     protected TrapIntelligenceBase(GameMap map)
     {
         this.Map = map;
-        this._schedule = new(async token =>
-        {
-            this.TickCancellation = token;
-            await this.TickAsync().ConfigureAwait(false);
-        });
+        this._schedule = new(this.RunTickAsync);
     }
 
     /// <summary>
@@ -35,7 +32,11 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     public Trap Trap
     {
         get => this._trap ?? throw new InvalidOperationException("Instance is not initialized with a Trap yet");
-        set => this._trap = value;
+        set
+        {
+            this._trap = value;
+            Volatile.Write(ref this._targetCache, null);
+        }
     }
 
     /// <inheritdoc/>
@@ -56,14 +57,7 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     /// <summary>
     /// Gets all possible targets.
     /// </summary>
-    protected IEnumerable<IAttackable> PossibleTargets
-    {
-        get
-        {
-            using var read = this.Trap.ObserverLock.ReaderLock();
-            return this.Trap.Observers.OfType<IAttackable>().ToArray();
-        }
-    }
+    protected IEnumerable<IAttackable> PossibleTargets => this.FilterAttackables(this.Trap.GetObserversSnapshot());
 
     internal bool CanHit(IAttackable target) =>
         !this.TickCancellation.IsCancellationRequested && this.Trap.NewBucket is not null && target.IsActive()
@@ -97,7 +91,81 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     public void Dispose() => this._schedule.Stop(permanently: true);
 
     /// <summary>
+    /// Gets all possible targets asynchronously using the cached observer snapshot when available.
+    /// </summary>
+    /// <returns>The current attackable observers.</returns>
+    protected ValueTask<IReadOnlyList<IAttackable>> GetPossibleTargetsAsync()
+    {
+        if (this.Trap.TryGetObserversSnapshot() is { } snapshot)
+        {
+            return new ValueTask<IReadOnlyList<IAttackable>>(this.FilterAttackables(snapshot));
+        }
+
+        return this.GetPossibleTargetsSlowAsync();
+    }
+
+    /// <summary>
     /// Function which is executed in an interval.
     /// </summary>
     protected abstract ValueTask TickAsync();
+
+    private ValueTask RunTickAsync(CancellationToken token)
+    {
+        this.TickCancellation = token;
+        return this.TickAsync();
+    }
+
+    private async ValueTask<IReadOnlyList<IAttackable>> GetPossibleTargetsSlowAsync()
+    {
+        var snapshot = await this.Trap.GetObserversAsync().ConfigureAwait(false);
+        return this.FilterAttackables(snapshot);
+    }
+
+    private IAttackable[] FilterAttackables(IWorldObserver[] snapshot)
+    {
+        if (snapshot.Length == 0)
+        {
+            return [];
+        }
+
+        if (Volatile.Read(ref this._targetCache) is { } cached && ReferenceEquals(cached.Observers, snapshot))
+        {
+            return cached.Targets;
+        }
+
+        var targets = ExtractAttackables(snapshot);
+        Volatile.Write(ref this._targetCache, new TargetCache(snapshot, targets));
+        return targets;
+    }
+
+    private static IAttackable[] ExtractAttackables(IWorldObserver[] observers)
+    {
+        int count = 0;
+        for (int i = 0; i < observers.Length; i++)
+        {
+            if (observers[i] is IAttackable)
+            {
+                count++;
+            }
+        }
+
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var result = new IAttackable[count];
+        int index = 0;
+        for (int i = 0; i < observers.Length; i++)
+        {
+            if (observers[i] is IAttackable attackable)
+            {
+                result[index++] = attackable;
+            }
+        }
+
+        return result;
+    }
+
+    private sealed record TargetCache(IWorldObserver[] Observers, IAttackable[] Targets);
 }

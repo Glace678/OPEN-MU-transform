@@ -1,4 +1,4 @@
-﻿// <copyright file="NonPlayerCharacter.cs" company="MUnique">
+// <copyright file="NonPlayerCharacter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,6 +18,21 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     private int _combatObservers;
     private IWorldObserver[]? _snapshot = [];
 
+    internal IWorldObserver[]? TryGetObserversSnapshot() => Volatile.Read(ref this._snapshot);
+
+    internal IWorldObserver[] GetObserversSnapshot()
+    {
+        if (Volatile.Read(ref this._snapshot) is { } cached)
+        {
+            return cached;
+        }
+
+        using var read = this.ObserverLock.ReaderLock();
+        var snapshot = this.CreateObserversSnapshot();
+        Volatile.Write(ref this._snapshot, snapshot);
+        return snapshot;
+    }
+
     internal async ValueTask<IWorldObserver[]> GetObserversAsync()
     {
         if (Volatile.Read(ref this._snapshot) is { } cached)
@@ -26,7 +41,7 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
         }
 
         using var read = await this.ObserverLock.ReaderLockAsync().ConfigureAwait(false);
-        var snapshot = this._snapshot ?? this.Observers.ToArray();
+        var snapshot = this.CreateObserversSnapshot();
         Volatile.Write(ref this._snapshot, snapshot);
         return snapshot;
     }
@@ -265,6 +280,24 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
         }
 
         return null;
+    }
+
+    private IWorldObserver[] CreateObserversSnapshot()
+    {
+        if (this._snapshot is { } existing)
+        {
+            return existing;
+        }
+
+        var count = this.Observers.Count;
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = new IWorldObserver[count];
+        this.Observers.CopyTo(snapshot, 0);
+        return snapshot;
     }
 
     private bool IsValidSpawnPoint(Point spawnPoint)

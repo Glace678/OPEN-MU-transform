@@ -392,6 +392,189 @@ public sealed class SpatialEngineRaceTests
         (game as IDisposable)?.Dispose();
     }
 
+    /// <summary>Verifies trap ticks run on MapAiScheduler, survive sync throws, honor cancellation, and invalidate target cache.</summary>
+    [Test]
+    public async Task TrapTicksRunOnMapAiSchedulerHonorCancellationAndSurviveSyncThrowAsync()
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var def = new MonsterDefinition { ObjectKind = NpcObjectKind.Trap, AttackDelay = TimeSpan.FromMilliseconds(5) };
+        var spawn = new MonsterSpawnArea { MonsterDefinition = def, GameMap = map.Definition, X1 = 40, X2 = 40, Y1 = 40, Y2 = 40 };
+        var ai = new ProbeTrapIntelligence(map) { ThrowOnFirstTick = true, HoldOnSecondTick = true };
+        var trap = new Trap(spawn, def, map, ai);
+        trap.Initialize();
+        await map.AddAsync(trap).ConfigureAwait(false);
+
+        Assert.That(ai.ReadPossibleTargets(), Is.Empty);
+        var fighter = new SpatialLoadBenchmark.Fighter(map, new(40, 40), 8);
+        await map.AddAsync(fighter).ConfigureAwait(false);
+
+        await ai.SecondTickEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(ai.TickCount, Is.EqualTo(2));
+        Assert.That(ai.ReadPossibleTargets(), Is.EqualTo(new IAttackable[] { fighter }));
+        Assert.That(await ai.ReadPossibleTargetsAsync().ConfigureAwait(false), Is.EqualTo(new IAttackable[] { fighter }));
+
+        await map.RemoveAsync(fighter).ConfigureAwait(false);
+        Assert.That(ai.TickCancellation.IsCancellationRequested, Is.True);
+        Assert.That(ai.ReadPossibleTargets(), Is.Empty);
+        Assert.That(await ai.ReadPossibleTargetsAsync().ConfigureAwait(false), Is.Empty);
+
+        ai.ResumeSecondTick.TrySetResult();
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.That(ai.TickCount, Is.EqualTo(2));
+        Assert.That(ai.ObservedCancellationOnSecondTick, Is.True);
+
+        await map.AiScheduler.StopAsync().ConfigureAwait(false);
+        await trap.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Verifies 5-round A/B allocation reduction for TrapIntelligenceBase tick and PossibleTargets.</summary>
+    [Test]
+    public async Task TrapTickAndPossibleTargetsAllocateFewerBytesAcrossFiveRoundsAsync()
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var def = new MonsterDefinition { ObjectKind = NpcObjectKind.Trap, AttackDelay = TimeSpan.FromMinutes(5) };
+        var spawn = new MonsterSpawnArea { MonsterDefinition = def, GameMap = map.Definition, X1 = 40, X2 = 40, Y1 = 40, Y2 = 40 };
+        var ai = new ProbeTrapIntelligence(map);
+        var trap = new Trap(spawn, def, map, ai);
+        trap.Initialize();
+        await map.AddAsync(trap).ConfigureAwait(false);
+
+        var fighters = Enumerable.Range(0, 4)
+            .Select(i => new SpatialLoadBenchmark.Fighter(map, new((byte)(40 + i), 40), 8))
+            .ToArray();
+        foreach (var fighter in fighters)
+        {
+            await map.AddAsync(fighter).ConfigureAwait(false);
+        }
+
+        Func<CancellationToken, ValueTask> legacyTick = async token =>
+        {
+            _ = token;
+            await ai.InvokeTickAsync().ConfigureAwait(false);
+        };
+        Func<CancellationToken, ValueTask> directTick = ai.InvokeTickDirectAsync;
+
+        // Warm up JIT and snapshot cache before measuring.
+        _ = ai.ReadPossibleTargets();
+        _ = await ai.ReadPossibleTargetsAsync().ConfigureAwait(false);
+        await legacyTick(CancellationToken.None).ConfigureAwait(false);
+        await directTick(CancellationToken.None).ConfigureAwait(false);
+
+        const int rounds = 5;
+        const int iterations = 2000;
+        long totalLegacyBytes = 0;
+        long totalOptimizedBytes = 0;
+
+        for (int round = 1; round <= rounds; round++)
+        {
+            long legacyBytes = await MeasureLegacyTrapCallsAsync(trap, legacyTick, iterations).ConfigureAwait(false);
+            long optimizedBytes = await MeasureOptimizedTrapCallsAsync(ai, directTick, iterations).ConfigureAwait(false);
+            totalLegacyBytes += legacyBytes;
+            totalOptimizedBytes += optimizedBytes;
+
+            TestContext.Progress.WriteLine(
+                $"TRAP_ALLOC round={round} legacyB={(double)legacyBytes / iterations:F1}/call "
+                + $"optimizedB={(double)optimizedBytes / iterations:F1}/call");
+            Assert.That(optimizedBytes, Is.LessThan(legacyBytes), $"Round {round} should allocate fewer bytes.");
+        }
+
+        Assert.That(totalOptimizedBytes * 10, Is.LessThan(totalLegacyBytes));
+        await map.AiScheduler.StopAsync().ConfigureAwait(false);
+        await trap.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<long> MeasureLegacyTrapCallsAsync(
+        Trap trap,
+        Func<CancellationToken, ValueTask> legacyTick,
+        int iterations)
+    {
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+        {
+            using (trap.ObserverLock.ReaderLock())
+            {
+                _ = trap.Observers.OfType<IAttackable>().ToArray();
+            }
+
+            await legacyTick(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - start;
+    }
+
+    private static async Task<long> MeasureOptimizedTrapCallsAsync(
+        ProbeTrapIntelligence ai,
+        Func<CancellationToken, ValueTask> directTick,
+        int iterations)
+    {
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+        {
+            _ = ai.ReadPossibleTargets();
+            _ = await ai.ReadPossibleTargetsAsync().ConfigureAwait(false);
+            await directTick(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - start;
+    }
+
+    private sealed class ProbeTrapIntelligence : TrapIntelligenceBase
+    {
+        private int _tickCount;
+
+        internal ProbeTrapIntelligence(GameMap map)
+            : base(map)
+        {
+        }
+
+        internal bool ThrowOnFirstTick { get; init; }
+
+        internal bool HoldOnSecondTick { get; init; }
+
+        internal int TickCount => Volatile.Read(ref this._tickCount);
+
+        internal bool ObservedCancellationOnSecondTick { get; private set; }
+
+        internal TaskCompletionSource SecondTickEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource ResumeSecondTick { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal IEnumerable<IAttackable> ReadPossibleTargets() => this.PossibleTargets;
+
+        internal ValueTask<IReadOnlyList<IAttackable>> ReadPossibleTargetsAsync() => this.GetPossibleTargetsAsync();
+
+        internal ValueTask InvokeTickAsync() => this.TickAsync();
+
+        internal ValueTask InvokeTickDirectAsync(CancellationToken token)
+        {
+            _ = token;
+            return this.TickAsync();
+        }
+
+        protected override ValueTask TickAsync()
+        {
+            int count = Interlocked.Increment(ref this._tickCount);
+            if (count == 1 && this.ThrowOnFirstTick)
+            {
+                throw new InvalidOperationException("Simulated synchronous trap tick failure.");
+            }
+
+            if (count == 2 && this.HoldOnSecondTick)
+            {
+                return this.HoldSecondTickAsync();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        private async ValueTask HoldSecondTickAsync()
+        {
+            this.SecondTickEntered.TrySetResult();
+            await this.ResumeSecondTick.Task.ConfigureAwait(false);
+            this.ObservedCancellationOnSecondTick = this.TickCancellation.IsCancellationRequested;
+        }
+    }
+
     private sealed class HeldAi : BasicMonsterIntelligence
     {
         internal bool HasTarget => this.CurrentTarget is not null;
