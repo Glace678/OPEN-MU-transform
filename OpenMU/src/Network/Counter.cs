@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Network;
 
+using System.Threading;
+
 /// <summary>
 /// Used as C3/C4 Packet Counter, and Skill Count.
 /// When the maximum count is getting exceeded,
@@ -13,7 +15,6 @@ public class Counter
 {
     private readonly byte _maxCount;
     private readonly byte _minCount;
-    private readonly object _lockObject = new();
     private int _counter;
 
     /// <summary>
@@ -49,21 +50,8 @@ public class Counter
     /// </value>
     public int Count
     {
-        get
-        {
-            lock (this._lockObject)
-            {
-                return this._counter;
-            }
-        }
-
-        set
-        {
-            lock (this._lockObject)
-            {
-                this._counter = value;
-            }
-        }
+        get => Volatile.Read(ref this._counter);
+        set => Volatile.Write(ref this._counter, value);
     }
 
     /// <summary>
@@ -73,16 +61,20 @@ public class Counter
     /// </summary>
     public void Increase()
     {
-        lock (this._lockObject)
+        var current = Volatile.Read(ref this._counter);
+        while (true)
         {
-            if (this._counter >= this._maxCount || this._counter < this._minCount)
+            var next = current >= this._maxCount || current < this._minCount
+                ? this._minCount
+                : current + 1;
+
+            var original = Interlocked.CompareExchange(ref this._counter, next, current);
+            if (original == current)
             {
-                this._counter = this._minCount;
+                return;
             }
-            else
-            {
-                this._counter++;
-            }
+
+            current = original;
         }
     }
 

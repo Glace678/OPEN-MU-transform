@@ -325,9 +325,21 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         IncomingBytesCounter.Add(packet.Length);
 
         using var activity = ActivitySource.CreateActivity("Read Packet", ActivityKind.Server);
-        activity?.SetTag("remoteEndPoint", this._remoteEndPoint)
-                .SetTag("rawPacket", packet)
-                .Start();
+        if (activity is not null)
+        {
+            if (activity.IsAllDataRequested)
+            {
+                activity.SetTag("remoteEndPoint", this._remoteEndPoint);
+                activity.SetTag("packetLength", packet.Length);
+                if (TryGetPacketHeader(in packet, out var packetHeader))
+                {
+                    activity.SetTag("packetHeader", packetHeader);
+                }
+            }
+
+            activity.Start();
+        }
+
         try
         {
             if (!this._captureSinks.IsEmpty)
@@ -349,6 +361,33 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         {
             activity?.Stop();
         }
+    }
+
+    private static bool TryGetPacketHeader(in ReadOnlySequence<byte> packet, out byte header)
+    {
+        if (packet.FirstSpan.Length > 0)
+        {
+            header = packet.FirstSpan[0];
+            return true;
+        }
+
+        if (packet.IsEmpty)
+        {
+            header = 0;
+            return false;
+        }
+
+        foreach (var segment in packet)
+        {
+            if (!segment.IsEmpty)
+            {
+                header = segment.Span[0];
+                return true;
+            }
+        }
+
+        header = 0;
+        return false;
     }
 
     /// <summary>
