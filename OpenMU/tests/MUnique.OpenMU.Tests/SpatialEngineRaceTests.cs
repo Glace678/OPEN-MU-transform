@@ -386,6 +386,131 @@ public sealed class SpatialEngineRaceTests
         }
     }
 
+    /// <summary>A Task.Run child spawned from a tick must still await in-flight ticks on sibling shards and later ticks.</summary>
+    [Test]
+    public async Task StopAsyncFromDetachedTaskRunAwaitsSiblingShardAndSubsequentTicksAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        var shard1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseShard1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shard0Tick2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseShard0Tick2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var triggerStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detachedStop = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool shard1Cancelled = false;
+        int shard0Calls = 0;
+
+        scheduler.Schedule(1, TimeSpan.FromMilliseconds(2), async token =>
+        {
+            shard1Entered.TrySetResult();
+            await releaseShard1.Task.ConfigureAwait(false);
+            shard1Cancelled = token.IsCancellationRequested;
+        });
+        await shard1Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        scheduler.Schedule(0, TimeSpan.FromMilliseconds(2), async ct =>
+        {
+            _ = ct;
+            int call = Interlocked.Increment(ref shard0Calls);
+            if (call == 1)
+            {
+                _ = Task.Run(async () =>
+                {
+                    await triggerStop.Task.ConfigureAwait(false);
+                    detachedStop.TrySetResult(scheduler.StopAsync());
+                });
+                return;
+            }
+
+            shard0Tick2Entered.TrySetResult();
+            await releaseShard0Tick2.Task.ConfigureAwait(false);
+        });
+
+        await shard0Tick2Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        triggerStop.TrySetResult();
+        var stopTask = await detachedStop.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.That(stopTask.IsCompleted, Is.False);
+        releaseShard0Tick2.TrySetResult();
+        await Task.Delay(20).ConfigureAwait(false);
+        Assert.That(stopTask.IsCompleted, Is.False);
+
+        releaseShard1.TrySetResult();
+        await stopTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(shard1Cancelled, Is.True);
+    }
+
+    /// <summary>A tick calling StopAsync directly must await other shards without deadlocking on itself.</summary>
+    [Test]
+    public async Task DirectReentrantStopAsyncAwaitsOtherShardsWithoutDeadlockingAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        var shard1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseShard1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reentrantStopStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shard0Finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool shard0Cancelled = false;
+        bool shard1Cancelled = false;
+
+        scheduler.Schedule(1, TimeSpan.FromMilliseconds(2), async token =>
+        {
+            shard1Entered.TrySetResult();
+            await releaseShard1.Task.ConfigureAwait(false);
+            shard1Cancelled = token.IsCancellationRequested;
+        });
+        await shard1Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        scheduler.Schedule(0, TimeSpan.FromMilliseconds(2), async token =>
+        {
+            var stopTask = scheduler.StopAsync();
+            reentrantStopStarted.TrySetResult(stopTask);
+            await stopTask.ConfigureAwait(false);
+            shard0Cancelled = token.IsCancellationRequested;
+            shard0Finished.TrySetResult();
+        });
+
+        var stop = await reentrantStopStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await Task.Delay(20).ConfigureAwait(false);
+        Assert.That(stop.IsCompleted, Is.False);
+
+        releaseShard1.TrySetResult();
+        await Task.WhenAll(stop, shard0Finished.Task).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(shard0Cancelled, Is.True);
+        Assert.That(shard1Cancelled, Is.True);
+    }
+
+    /// <summary>Faults on a skipped reentrant registration stop are observed and traced.</summary>
+    [Test]
+    public async Task ReentrantStopAsyncObservesSkippedRegistrationFaultsAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        var tickDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var traceCaptured = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var listener = new CapturingTraceListener(traceCaptured);
+        CancellationTokenRegistration callback = default;
+        System.Diagnostics.Trace.Listeners.Add(listener);
+        try
+        {
+            scheduler.Schedule(0, TimeSpan.FromMilliseconds(2), async token =>
+            {
+                callback = token.Register(
+                    static () => throw new InvalidOperationException("reentrant-stop-boom"));
+                await scheduler.StopAsync().ConfigureAwait(false);
+                tickDone.TrySetResult();
+            });
+
+            await tickDone.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            var message = await traceCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(message, Does.Contain("Map AI scheduler stop failed"));
+            Assert.That(message, Does.Contain("reentrant-stop-boom"));
+        }
+        finally
+        {
+            callback.Dispose();
+            System.Diagnostics.Trace.Listeners.Remove(listener);
+        }
+    }
+
     [Test]
     public async Task RemoveAndDisposeDuringRespawnCannotResurrectOrAttackAsync()
     {
@@ -565,6 +690,19 @@ public sealed class SpatialEngineRaceTests
 
         TestContext.Progress.WriteLine($"MIXED requests=100000 deathEvents={deaths} survivingRespawns={monsters.Length} finalEdges={monsters.Length * fighters.Length} missingEdges=0");
         (game as IDisposable)?.Dispose();
+    }
+
+    private sealed class CapturingTraceListener(TaskCompletionSource<string> captured) : System.Diagnostics.TraceListener
+    {
+        public override void Write(string? message)
+        {
+            if (message is not null && message.Contains("Map AI scheduler stop failed", StringComparison.Ordinal))
+            {
+                captured.TrySetResult(message);
+            }
+        }
+
+        public override void WriteLine(string? message) => this.Write(message);
     }
 
     private sealed class HeldAi : BasicMonsterIntelligence
