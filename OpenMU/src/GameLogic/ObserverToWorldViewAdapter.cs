@@ -32,6 +32,8 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     /// <inheritdoc/>
     public IList<Bucket<ILocateable>> ObservingBuckets { get; } = new ObservedBucketList();
 
+    internal ScopeMailbox Mailbox => this._mailbox;
+
     /// <inheritdoc/>
     public ValueTask LocateableAddedAsync(ILocateable item)
         => this._mailbox.Submit(new([], ScopeSingleton<ILocateable>.Of(item), Fresh: true));
