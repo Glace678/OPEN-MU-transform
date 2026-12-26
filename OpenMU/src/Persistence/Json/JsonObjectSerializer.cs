@@ -1,4 +1,4 @@
-﻿// <copyright file="JsonObjectSerializer.cs" company="MUnique">
+// <copyright file="JsonObjectSerializer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -22,9 +22,10 @@ public class JsonObjectSerializer
     /// <param name="cancellationToken">The cancellation token.</param>
     public async ValueTask SerializeAsync<T>(T obj, Stream stream, CancellationToken cancellationToken)
     {
+        var referenceHandler = new IdReferenceHandler();
         var options = new JsonSerializerOptions
         {
-            ReferenceHandler = new IdReferenceHandler(),
+            ReferenceHandler = referenceHandler,
             WriteIndented = true,
             Converters =
             {
@@ -45,6 +46,7 @@ public class JsonObjectSerializer
             },
         };
 
+        using var scope = referenceHandler.BeginScope();
         await JsonSerializer.SerializeAsync(stream, obj, options, cancellationToken).ConfigureAwait(false);
     }
 

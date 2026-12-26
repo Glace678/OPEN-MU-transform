@@ -1,4 +1,4 @@
-﻿// <copyright file="JsonObjectLoader.cs" company="MUnique">
+// <copyright file="JsonObjectLoader.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -6,10 +6,12 @@ namespace MUnique.OpenMU.Persistence.EntityFramework.Json;
 
 using System.Collections.Concurrent;
 using System.Data;
+using System.IO;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using MUnique.OpenMU.Persistence.Json;
 
 /// <summary>
 /// A class which allows to load objects from the database by using a query provided by the <see cref="JsonQueryBuilder"/>
@@ -81,7 +83,7 @@ public class JsonObjectLoader
             {
                 await using var textReader = reader.GetStream(2);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (this._deserializer.Deserialize<T>(textReader, this._referenceHandler) is { } item)
+                if (this.DeserializeObject<T>(textReader) is { } item)
                 {
                     result.Add(item);
                 }
@@ -126,10 +128,16 @@ public class JsonObjectLoader
         if (reader.HasRows && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             await using var textReader = reader.GetStream(2);
-            return this._deserializer.Deserialize<T>(textReader, this._referenceHandler);
+            return this.DeserializeObject<T>(textReader);
         }
 
         return default;
+    }
+
+    private T? DeserializeObject<T>(Stream textReader)
+    {
+        using var scope = (this._referenceHandler as IIdReferenceHandler)?.BeginScope();
+        return this._deserializer.Deserialize<T>(textReader, this._referenceHandler);
     }
 
     private string GetQuery(IEntityType type, bool byId)

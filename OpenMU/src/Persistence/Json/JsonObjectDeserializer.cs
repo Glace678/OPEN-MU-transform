@@ -1,4 +1,4 @@
-﻿// <copyright file="JsonObjectDeserializer.cs" company="MUnique">
+// <copyright file="JsonObjectDeserializer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -35,6 +35,7 @@ public class JsonObjectDeserializer
 
         this.BeforeDeserialize(options);
 
+        using var scope = (referenceHandler as IIdReferenceHandler)?.BeginScope();
         var result = JsonSerializer.Deserialize<T>(textReader, options);
         return result;
     }
