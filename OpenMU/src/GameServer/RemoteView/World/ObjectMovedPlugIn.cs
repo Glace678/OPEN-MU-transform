@@ -1,4 +1,4 @@
-﻿// <copyright file="ObjectMovedPlugIn.cs" company="MUnique">
+// <copyright file="ObjectMovedPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -106,30 +106,12 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
     /// <param name="steps">The steps.</param>
     /// <param name="rotation">The rotation.</param>
     /// <param name="stepsLength">Length of the steps.</param>
-    protected virtual async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
+    /// <returns>The asynchronous send operation.</returns>
+    protected virtual ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
         Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
     {
-        int Write()
-        {
-            var stepsSize = stepsLength == 0 ? 0 : (stepsLength / 2) + 2;
-            var size = ObjectWalkedRef.GetRequiredSize(stepsSize);
-            var span = connection.Output.GetSpan(size)[..size];
-
-            var walkPacket = new ObjectWalkedRef(span)
-            {
-                HeaderCode = this.GetWalkCode(),
-                ObjectId = objectId,
-                TargetX = targetPoint.X,
-                TargetY = targetPoint.Y,
-                TargetRotation = rotation.ToPacketByte(),
-                StepCount = (byte)stepsLength,
-            };
-
-            this.SetStepData(walkPacket, steps.Span[..stepsLength], stepsSize);
-            return size;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        var state = new WalkState(this.GetWalkCode(), objectId, sourcePoint, targetPoint, steps, rotation, stepsLength);
+        return ScopeFrames.SendAsync(connection, state, WriteWalk);
     }
 
     /// <summary>
@@ -203,9 +185,30 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
         await this.SendWalkAsync(connection, objectId, obj.Position, targetPoint, steps, rotation, stepsLength).ConfigureAwait(false);
     }
 
-    private void SetStepData(ObjectWalkedRef walkPacket, Span<Direction> steps, int stepsSize)
+    private static int WriteWalk(IConnection connection, WalkState state)
     {
-        if (steps == default || walkPacket.StepCount == 0)
+        var stepsSize = state.StepsLength == 0 ? 0 : (state.StepsLength / 2) + 2;
+        var size = ObjectWalkedRef.GetRequiredSize(stepsSize);
+        var span = connection.Output.GetSpan(size)[..size];
+        span.Clear();
+
+        var walkPacket = new ObjectWalkedRef(span)
+        {
+            HeaderCode = state.HeaderCode,
+            ObjectId = state.ObjectId,
+            TargetX = state.TargetPoint.X,
+            TargetY = state.TargetPoint.Y,
+            TargetRotation = state.Rotation.ToPacketByte(),
+            StepCount = (byte)state.StepsLength,
+        };
+
+        SetStepData(walkPacket, state.Steps.Span[..state.StepsLength], stepsSize);
+        return size;
+    }
+
+    private static void SetStepData(ObjectWalkedRef walkPacket, Span<Direction> steps, int stepsSize)
+    {
+        if (steps.IsEmpty || walkPacket.StepCount == 0)
         {
             return;
         }
@@ -255,4 +258,23 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
                 return (byte)PacketType.Teleport;
         }
     }
+
+    /// <summary>
+    /// Explicit walk packet payload state passed to <see cref="ScopeFrames.SendAsync{TState}"/> without closures.
+    /// </summary>
+    /// <param name="HeaderCode">The client-version-specific walk packet header code.</param>
+    /// <param name="ObjectId">The identifier of the walking object.</param>
+    /// <param name="SourcePoint">The origin coordinate of the walk.</param>
+    /// <param name="TargetPoint">The destination coordinate of the walk.</param>
+    /// <param name="Steps">The step directions buffer.</param>
+    /// <param name="Rotation">The final facing direction.</param>
+    /// <param name="StepsLength">The number of valid steps in <paramref name="Steps"/>.</param>
+    protected readonly record struct WalkState(
+        byte HeaderCode,
+        ushort ObjectId,
+        Point SourcePoint,
+        Point TargetPoint,
+        Memory<Direction> Steps,
+        Direction Rotation,
+        int StepsLength);
 }
