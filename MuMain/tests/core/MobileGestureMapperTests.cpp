@@ -386,3 +386,39 @@ TEST_CASE("focus loss cancels a completed cast before deferred release")
     CHECK_FALSE(Has(cancel, MobileGestureActionType::RightButtonUp));
     CHECK(mapper.FinishInputFrame().empty());
 }
+
+TEST_CASE("touch cancellation during an active cast emits CancelRightButton and leaves FinishInputFrame clean")
+{
+    MobileGestureMapper mapper;
+    mapper.Handle({1, TouchPhase::Down, .75f, .5f, 1});
+    mapper.Handle({1, TouchPhase::Up, .75f, .5f, 60});
+    mapper.Handle({2, TouchPhase::Down, .75f, .5f, 100});
+    REQUIRE(Has(mapper.Handle({2, TouchPhase::Up, .75f, .5f, 140}), MobileGestureActionType::RightButtonDown));
+
+    REQUIRE(Has(mapper.Handle({3, TouchPhase::Down, .25f, .5f, 160}), MobileGestureActionType::LeftButtonDown));
+    const auto cancel = mapper.Handle({3, TouchPhase::Cancel, .25f, .5f, 170});
+    REQUIRE(cancel.size() == 2);
+    CHECK(Has(cancel, MobileGestureActionType::CancelLeftButton));
+    CHECK(Has(cancel, MobileGestureActionType::CancelRightButton));
+    CHECK_FALSE(Has(cancel, MobileGestureActionType::RightButtonUp));
+    const auto rightCancel = std::find_if(cancel.begin(), cancel.end(), [](const auto& action) {
+        return action.type == MobileGestureActionType::CancelRightButton;
+    });
+    REQUIRE(rightCancel != cancel.end());
+    CHECK(rightCancel->x == doctest::Approx(.75f));
+    CHECK(rightCancel->y == doctest::Approx(.5f));
+    CHECK(mapper.FinishInputFrame().empty());
+
+    // Multi-contact cancel while a double-tap cast is held also cancels the cast once.
+    mapper.Handle({4, TouchPhase::Down, .75f, .5f, 300});
+    mapper.Handle({4, TouchPhase::Up, .75f, .5f, 350});
+    mapper.Handle({5, TouchPhase::Down, .75f, .5f, 400});
+    REQUIRE(Has(mapper.Handle({5, TouchPhase::Up, .75f, .5f, 440}), MobileGestureActionType::RightButtonDown));
+    mapper.Handle({6, TouchPhase::Down, .25f, .5f, 460});
+    mapper.Handle({7, TouchPhase::Down, .45f, .5f, 470});
+    const auto multiCancel = mapper.Handle({7, TouchPhase::Cancel, .45f, .5f, 480});
+    REQUIRE(multiCancel.size() == 1);
+    CHECK(multiCancel.front().type == MobileGestureActionType::CancelRightButton);
+    CHECK(mapper.FinishInputFrame().empty());
+    CHECK(mapper.Handle({6, TouchPhase::Cancel, .25f, .5f, 490}).empty());
+}

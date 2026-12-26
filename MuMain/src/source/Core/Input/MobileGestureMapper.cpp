@@ -167,6 +167,12 @@ MobileGestureActions MobileGestureMapper::Handle(const TouchSample& sample)
     if (sample.phase == TouchPhase::Cancel)
     {
         CancelActiveButton(actions, finger->x, finger->y);
+        if (m_castHeld)
+        {
+            actions.push_back({MobileGestureActionType::CancelRightButton, m_castX, m_castY});
+            m_castHeld   = false;
+            m_cancelCast = false;
+        }
         finger->active = false;
         m_lastRightTapAtMs = 0;
         if (ActiveCount() == 0)
