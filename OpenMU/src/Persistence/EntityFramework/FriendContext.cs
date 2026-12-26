@@ -1,4 +1,4 @@
-﻿// <copyright file="FriendContext.cs" company="MUnique">
+// <copyright file="FriendContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -13,6 +13,22 @@ using MUnique.OpenMU.Persistence.EntityFramework.Model;
 /// </summary>
 public class FriendContext : DbContext
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FriendContext"/> class.
+    /// </summary>
+    public FriendContext()
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="FriendContext"/> class with explicit options.
+    /// </summary>
+    /// <param name="options">The database context options.</param>
+    internal FriendContext(DbContextOptions<FriendContext> options)
+        : base(options)
+    {
+    }
+
     /// <summary>
     /// Configures the model.
     /// </summary>
@@ -30,7 +46,10 @@ public class FriendContext : DbContext
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         base.OnConfiguring(optionsBuilder);
-        this.Configure(optionsBuilder);
+        if (!optionsBuilder.IsConfigured)
+        {
+            this.Configure(optionsBuilder);
+        }
     }
 
     /// <inheritdoc/>

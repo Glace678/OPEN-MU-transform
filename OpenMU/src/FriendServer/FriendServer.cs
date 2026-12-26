@@ -1,4 +1,4 @@
-﻿// <copyright file="FriendServer.cs" company="MUnique">
+// <copyright file="FriendServer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -73,7 +73,20 @@ public partial class FriendServer : IFriendServer
             friendIsNew = friend is null;
             if (friendIsNew)
             {
-                friend = await context.CreateNewFriendAsync(playerName, friendName).ConfigureAwait(false);
+                try
+                {
+                    friend = await context.CreateNewFriendAsync(playerName, friendName).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    this._logger.LogWarning(
+                        ex,
+                        "Cannot create friend request from {PlayerName} to {FriendName}.",
+                        playerName,
+                        friendName);
+                    return false;
+                }
+
                 friend.Accepted = false;
                 friend.RequestOpen = true;
                 saveSuccess = await context.SaveChangesAsync().ConfigureAwait(false);
@@ -117,10 +130,8 @@ public partial class FriendServer : IFriendServer
     {
         using var pair = await this.LockFriendPairAsync(playerName, friendName).ConfigureAwait(false);
         using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
-        await context.DeleteAsync(playerName, friendName).ConfigureAwait(false);
-        await context.DeleteAsync(friendName, playerName).ConfigureAwait(false);
-        if (await context.SaveChangesAsync().ConfigureAwait(false)
-            && this.OnlineFriends.TryGetValue(playerName, out var player)
+        await context.DeleteBothDirectionsAsync(playerName, friendName).ConfigureAwait(false);
+        if (this.OnlineFriends.TryGetValue(playerName, out var player)
             && this.OnlineFriends.TryGetValue(friendName, out var friend))
         {
             player.RemoveSubscriber(friend);
@@ -146,8 +157,22 @@ public partial class FriendServer : IFriendServer
 
         if (accepted)
         {
-            var responder = await context.GetFriendByNamesAsync(characterName, friendName).ConfigureAwait(false)
-                ?? await context.CreateNewFriendAsync(characterName, friendName).ConfigureAwait(false);
+            Friend responder;
+            try
+            {
+                responder = await context.GetFriendByNamesAsync(characterName, friendName).ConfigureAwait(false)
+                    ?? await context.CreateNewFriendAsync(characterName, friendName).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                this._logger.LogWarning(
+                    ex,
+                    "Cannot accept friend request between {CharacterName} and {FriendName}.",
+                    characterName,
+                    friendName);
+                return;
+            }
+
             responder.RequestOpen = false;
             responder.Accepted = true;
         }
