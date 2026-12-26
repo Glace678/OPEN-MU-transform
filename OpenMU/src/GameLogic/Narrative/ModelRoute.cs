@@ -8,6 +8,8 @@
 namespace MUnique.OpenMU.GameLogic.Narrative;
 
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 /// <summary>Operator-owned capability card. Provider secrets come from environment variables, never from the client or save files.</summary>
@@ -16,6 +18,13 @@ public sealed record ModelRoute(string Name, string Api, string Endpoint, string
     int TimeoutMs = 1500, string? SecretEnv = null, string Cache = "implicit", string? CachedContent = null,
         string? CachedHash = null, string PrefixProfile = "auto", int PrefixMinimumTokens = 4096)
 {
+    public const int MaxRegistryBytes = 65536;
+
+    private static readonly UTF8Encoding StrictUtf8 = new(
+        encoderShouldEmitUTF8Identifier: false,
+        throwOnInvalidBytes: true);
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     public bool Matches(StoryTurn turn) => this.Roles.Contains(turn.Speaker, StringComparer.Ordinal)
         || this.Roles.Contains(turn.Role, StringComparer.Ordinal) || this.Roles.Contains("*", StringComparer.Ordinal);
 
@@ -30,15 +39,62 @@ public sealed record ModelRoute(string Name, string Api, string Endpoint, string
         && this.Roles.All(r => r is { Length: > 0 and <= 110 } && !r.Any(char.IsControl))
         && (uri.Scheme == "https" || (uri.Scheme == "http" && uri.IsLoopback));
 
+    public static string ComputeContentHash(ReadOnlySpan<byte> contentBytes) =>
+        Convert.ToHexString(SHA256.HashData(contentBytes));
+
     public static ModelRoute[] Load(string? path)
     {
-        if (string.IsNullOrEmpty(path)) return [];
-        if (new FileInfo(path).Length > 65536) throw new InvalidDataException("Model registry is too large.");
-        var routes = JsonSerializer.Deserialize<ModelRoute[]>(File.ReadAllText(path),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        if (routes is null || routes.Length > 32 || routes.Any(r => r is null || !r.IsValid()) || routes.Select(r
-            => r.Name).Distinct(StringComparer.Ordinal).Count() != routes.Length)
+        if (string.IsNullOrEmpty(path))
+        {
+            return [];
+        }
+
+        return Parse(ReadBoundedBytes(path));
+    }
+
+    internal static byte[] ReadBoundedBytes(string path)
+    {
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        var buffer = new byte[MaxRegistryBytes + 1];
+        var totalBytesRead = 0;
+        while (totalBytesRead < buffer.Length)
+        {
+            var bytesRead = stream.Read(buffer, totalBytesRead, buffer.Length - totalBytesRead);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+
+            totalBytesRead += bytesRead;
+        }
+
+        if (totalBytesRead > MaxRegistryBytes)
+        {
+            throw new InvalidDataException("Model registry is too large.");
+        }
+
+        return buffer.AsSpan(0, totalBytesRead).ToArray();
+    }
+
+    internal static ModelRoute[] Parse(ReadOnlySpan<byte> contentBytes)
+    {
+        var json = StrictUtf8.GetString(contentBytes);
+        if (json.Length > 0 && json[0] == '\uFEFF')
+        {
+            json = json[1..];
+        }
+
+        var routes = JsonSerializer.Deserialize<ModelRoute[]>(json, JsonOptions);
+        if (routes is null || routes.Length > 32 || routes.Any(r => r is null || !r.IsValid())
+            || routes.Select(r => r.Name).Distinct(StringComparer.Ordinal).Count() != routes.Length)
+        {
             throw new InvalidDataException("Invalid model capability registry.");
+        }
+
         return routes;
     }
 }

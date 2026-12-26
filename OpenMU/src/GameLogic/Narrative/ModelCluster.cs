@@ -236,10 +236,10 @@ public sealed class ModelCluster
             or OperationCanceledException or InvalidOperationException
             or ArgumentException or FormatException;
 
-    private static bool SameRoute(ModelRoute a,ModelRoute b) => a.Api==b.Api && a.Endpoint==b.Endpoint
-        && a.Model==b.Model && a.SecretEnv==b.SecretEnv &&
-        a.TimeoutMs==b.TimeoutMs && a.Window==b.Window && a.Cache==b.Cache && a.PrefixProfile==b.PrefixProfile
-        && a.PrefixMinimumTokens==b.PrefixMinimumTokens;
+    private static bool SameRoute(ModelRoute a, ModelRoute b) => a.Api == b.Api && a.Endpoint == b.Endpoint
+        && a.Model == b.Model && a.SecretEnv == b.SecretEnv && a.TimeoutMs == b.TimeoutMs && a.Window == b.Window
+        && a.Cache == b.Cache && a.CachedContent == b.CachedContent && a.CachedHash == b.CachedHash
+        && a.PrefixProfile == b.PrefixProfile && a.PrefixMinimumTokens == b.PrefixMinimumTokens;
 
     private enum CircuitState
     {
