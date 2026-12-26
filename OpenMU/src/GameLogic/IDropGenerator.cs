@@ -1,4 +1,4 @@
-﻿// <copyright file="IDropGenerator.cs" company="MUnique">
+// <copyright file="IDropGenerator.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -20,6 +20,25 @@ public interface IDropGenerator
     /// </returns>
     ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(MonsterDefinition monster,
         int gainedExperience, Player player);
+
+    /// <summary>
+    /// Gets the item drops which are generated when a monster got killed by a player on a specific map.
+    /// </summary>
+    /// <param name="monster">The monster which got killed.</param>
+    /// <param name="gainedExperience">The experience which the player gained from the kill (relevant for the money drop).</param>
+    /// <param name="player">The player who killed the monster.</param>
+    /// <param name="mapDefinition">
+    /// The snapshotted map definition where the monster died, or <see langword="null"/> to fall back to the player's current map.
+    /// </param>
+    /// <returns>
+    /// The item drops and money which are generated when a monster got killed by a player.
+    /// </returns>
+    ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(
+        MonsterDefinition monster,
+        int gainedExperience,
+        Player player,
+        GameMapDefinition? mapDefinition)
+        => this.GenerateItemDropsAsync(monster, gainedExperience, player);
 
     /// <summary>
     /// Generates an item based on a <see cref="DropItemGroup"/>.

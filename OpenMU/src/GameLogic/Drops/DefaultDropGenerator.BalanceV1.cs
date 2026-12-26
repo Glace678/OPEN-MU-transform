@@ -78,7 +78,7 @@ public partial class DefaultDropGenerator
         }
 
         if (roll.Jewel
-            && this.SelectBalanceV1JewelGroup(monster, player) is { } jewelGroup
+            && this.SelectBalanceV1JewelGroup(monster, player, map) is { } jewelGroup
             && this.GenerateItemFromGroup(monster, jewelGroup) is { } jewel)
         {
             (items ??= new List<Item>(3)).Add(jewel);
@@ -107,14 +107,14 @@ public partial class DefaultDropGenerator
         return possible is { Length: > 0 } ? this.GenerateRandomExcellentItem(originalDropLevel, possible) : null;
     }
 
-    private DropItemGroup? SelectBalanceV1JewelGroup(MonsterDefinition monster, Player player)
+    private DropItemGroup? SelectBalanceV1JewelGroup(MonsterDefinition monster, Player player, GameMapDefinition map)
     {
         DropGroupBuffer candidates = default;
         try
         {
             AddJewelGroups(ref candidates, monster, monster.DropItemGroups ?? []);
             AddJewelGroups(ref candidates, monster, player.SelectedCharacter?.DropItemGroups ?? []);
-            AddJewelGroups(ref candidates, monster, player.CurrentMap?.Definition.DropItemGroups ?? []);
+            AddJewelGroups(ref candidates, monster, map.DropItemGroups ?? []);
             return this.DrawJewelGroup(candidates.Items);
         }
         finally
