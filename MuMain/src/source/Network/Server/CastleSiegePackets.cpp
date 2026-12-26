@@ -385,32 +385,23 @@ void ReceiveHuntZoneEnter(const BYTE* ReceiveBuffer)
 
 void ReceiveBCNPCList(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = safe_cast<PMSG_ANS_NPCDBLIST>(ReceiveBuffer, "ReceiveBCNPCList");
-    if (Data == nullptr)
+    auto decoded = Network::Server::Wire::ReadCastleSiegeNpcList(ReceiveBuffer);
+    if (!decoded)
     {
         return;
     }
-    size_t Offset = sizeof(PMSG_ANS_NPCDBLIST);
 
-    switch (Data->btResult)
+    switch (decoded->result)
     {
         case 0:
             g_pSystemLogBox->AddText(I18N::Game::UnfortunatelyYouHaveFailed, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
-        case 1: {
-            for (int i = 0; i < Data->iCount; ++i)
+        case 1:
+            for (auto& npcInfo : decoded->entries)
             {
-                if (Offset + sizeof(PMSG_NPCDBLIST) > ReceiveBuffer.size())
-                {
-                    break;
-                }
-                PMSG_NPCDBLIST npcInfo{};
-                std::memcpy(&npcInfo, ReceiveBuffer.data() + Offset, sizeof(PMSG_NPCDBLIST));
                 g_SenatusInfo.SetNPCInfo(&npcInfo);
-                Offset += sizeof(PMSG_NPCDBLIST);
             }
-        }
-        break;
+            break;
         case 2:
             g_pSystemLogBox->AddText(I18N::Game::NoAuthorization, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
@@ -419,81 +410,54 @@ void ReceiveBCNPCList(std::span<const BYTE> ReceiveBuffer)
 
 void ReceiveBCDeclareGuildList(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = safe_cast<PMSG_ANS_CSREGGUILDLIST>(ReceiveBuffer, "ReceiveBCDeclareGuildList");
-    if (Data == nullptr)
+    const auto decoded = Network::Server::Wire::ReadCastleSiegeRegisteredGuildList(ReceiveBuffer);
+    if (!decoded)
     {
         return;
     }
-    size_t Offset = sizeof(PMSG_ANS_CSREGGUILDLIST);
 
-    switch (Data->btResult)
+    switch (decoded->result)
     {
         case 0:
             g_pSystemLogBox->AddText(I18N::Game::UnfortunatelyYouHaveFailed, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
-        case 1: {
+        case 1:
             g_pGuardWindow->ClearDeclareGuildList();
-            for (int i = 0; i < Data->iCount; ++i)
+            for (const auto& entry : decoded->entries)
             {
-                if (Offset + sizeof(PMSG_CSREGGUILDLIST) > ReceiveBuffer.size())
-                {
-                    break;
-                }
-                const auto* pData2 = reinterpret_cast<const PMSG_CSREGGUILDLIST*>(ReceiveBuffer.data() + Offset);
-
-                const DWORD dwMarkCount = (static_cast<DWORD>(pData2->btRegMarks1) << 24) |
-                                          (static_cast<DWORD>(pData2->btRegMarks2) << 16) |
-                                          (static_cast<DWORD>(pData2->btRegMarks3) << 8) |
-                                          static_cast<DWORD>(pData2->btRegMarks4);
-
                 wchar_t guildName[MAX_GUILDNAME + 1]{};
-                CMultiLanguage::ConvertFromUtf8(guildName, pData2->szGuildName, MAX_GUILDNAME);
-                g_pGuardWindow->AddDeclareGuildList(guildName, dwMarkCount, pData2->btIsGiveUp, pData2->btSeqNum);
-
-                Offset += sizeof(PMSG_CSREGGUILDLIST);
+                CMultiLanguage::ConvertFromUtf8(guildName, entry.guildName.data(), MAX_GUILDNAME);
+                g_pGuardWindow->AddDeclareGuildList(
+                    guildName, static_cast<int>(entry.markCount), entry.isGiveUp, entry.seqNum);
             }
             g_pGuardWindow->SortDeclareGuildList();
-        }
-        break;
+            break;
     }
 }
 
 void ReceiveBCGuildList(std::span<const BYTE> ReceiveBuffer)
 {
-    auto Data = safe_cast<PMSG_ANS_CSATTKGUILDLIST>(ReceiveBuffer, "ReceiveBCGuildList");
-    if (Data == nullptr)
+    const auto decoded = Network::Server::Wire::ReadCastleSiegeGuildList(ReceiveBuffer);
+    if (!decoded)
     {
         return;
     }
-    size_t Offset = sizeof(PMSG_ANS_CSATTKGUILDLIST);
 
-    switch (Data->btResult)
+    switch (decoded->result)
     {
         case 0:
             g_pSystemLogBox->AddText(I18N::Game::UnfortunatelyYouHaveFailed, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
-        case 1: {
+        case 1:
             g_pGuardWindow->ClearGuildList();
-            for (int i = 0; i < Data->iCount; ++i)
+            for (const auto& entry : decoded->entries)
             {
-                if (Offset + sizeof(PMSG_CSATTKGUILDLIST) > ReceiveBuffer.size())
-                {
-                    break;
-                }
-                const auto* pData2 = reinterpret_cast<const PMSG_CSATTKGUILDLIST*>(ReceiveBuffer.data() + Offset);
-                wchar_t     guildName[MAX_GUILDNAME + 1]{};
-                CMultiLanguage::ConvertFromUtf8(guildName, pData2->szGuildName, MAX_GUILDNAME);
-
-                g_pGuardWindow->AddGuildList(guildName, pData2->btCsJoinSide, pData2->btGuildInvolved,
-                                             pData2->iGuildScore);
-
-                Offset += sizeof(PMSG_CSATTKGUILDLIST);
+                wchar_t guildName[MAX_GUILDNAME + 1]{};
+                CMultiLanguage::ConvertFromUtf8(guildName, entry.guildName.data(), MAX_GUILDNAME);
+                g_pGuardWindow->AddGuildList(guildName, entry.joinSide, entry.guildInvolved, entry.score);
             }
-        }
-        break;
-        case 2:
-            g_pSystemLogBox->AddText(I18N::Game::HasNotBeenConfirmedYet, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
+        case 2:
         case 3:
             g_pSystemLogBox->AddText(I18N::Game::HasNotBeenConfirmedYet, SEASON3B::TYPE_SYSTEM_MESSAGE);
             break;
