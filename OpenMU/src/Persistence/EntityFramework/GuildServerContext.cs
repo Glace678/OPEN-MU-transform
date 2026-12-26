@@ -1,9 +1,10 @@
-﻿// <copyright file="GuildServerContext.cs" company="MUnique">
+// <copyright file="GuildServerContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Persistence.EntityFramework;
 
+using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Persistence.EntityFramework.Model;
@@ -26,27 +27,37 @@ internal class GuildServerContext : CachingEntityFrameworkContext, IGuildServerC
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> GuildWithNameExistsAsync(string name)
+    public async ValueTask<bool> GuildWithNameExistsAsync(string name, CancellationToken cancellationToken = default)
     {
-        return await this.Context.Set<Guild>().AnyAsync(guild => guild.Name == name).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
+        return await this.Context.Set<Guild>()
+            .AnyAsync(guild => guild.Name == name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(Guid guildId)
+    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(
+        Guid guildId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         return await (from member in this.Context.Set<GuildMember>()
                       join character in this.Context.Set<CharacterName>() on member.Id equals character.Id
                       where member.GuildId == guildId
                       select new { character.Id, character.Name })
-            .ToDictionaryAsync(member => member.Id, member => member.Name).ConfigureAwait(false);
+            .ToDictionaryAsync(member => member.Id, member => member.Name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(Guid allianceMasterId)
+    public async ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(
+        Guid allianceMasterId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
         return await this.Context.Set<Guild>()
+            .AsNoTracking()
             .Where(g => g.AllianceGuildId == allianceMasterId)
             .Include(g => g.RawMembers)
-            .ToListAsync().ConfigureAwait(false);
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 }

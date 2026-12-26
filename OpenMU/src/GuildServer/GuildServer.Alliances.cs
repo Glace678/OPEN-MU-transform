@@ -310,25 +310,44 @@ public partial class GuildServer
         using var creation = await this._createContainerLock.LockAsync().ConfigureAwait(false);
         using var context = this._persistenceContextProvider.CreateNewGuildContext();
         await this.LoadAllianceMembersAsync(master, context).ConfigureAwait(false);
+        this._fullyLoadedAllianceIds.TryAdd(master, 0);
     }
 
-    private async ValueTask LoadAllianceMembersAsync(Guid master, IGuildServerContext context)
+    private async ValueTask LoadAllianceMembersAsync(
+        Guid master, IGuildServerContext context, Guid excludeGuildId = default)
     {
         var members = await context.GetAlliancesAsync(master).ConfigureAwait(false);
         foreach (var guild in members)
         {
-            if (this.FindGuildContainer(guild.Id) is not null)
+            if (guild.Id == excludeGuildId || this.FindGuildContainer(guild.Id) is not null)
             {
                 continue;
             }
 
             var memberContext = this._persistenceContextProvider.CreateNewGuildContext();
-            memberContext.Attach(guild);
-            var member = this.CreateGuildContainer(guild, memberContext);
-            await member.LoadMemberNamesAsync().ConfigureAwait(false);
-        }
+            GuildContainer? member = null;
+            var registered = false;
+            try
+            {
+                memberContext.Attach(guild);
+                member = this.CreateUnpublishedGuildContainer(guild, memberContext);
+                await member.LoadMemberNamesAsync().ConfigureAwait(false);
+                this.RegisterGuildContainer(member);
+                registered = true;
+            }
+            finally
+            {
+                if (!registered)
+                {
+                    if (member is not null)
+                    {
+                        this._idGenerator.GiveBack((int)member.Id);
+                    }
 
-        this._fullyLoadedAllianceIds.TryAdd(master, 0);
+                    memberContext.Dispose();
+                }
+            }
+        }
     }
 
     private sealed record RemovalResult(uint MasterRuntimeId, bool TargetIsMaster, bool Dissolved);
