@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "QuestMng.h"
+#include "QuestRequestRewardPacket.h"
 #include "I18N/All.h"
 
 #include "Core/Platform/CrtDbg.h"
@@ -156,125 +157,35 @@ void CQuestMng::LoadQuestWordsScript()
     ::fclose(fp);
 }
 
-void CQuestMng::SetQuestRequestReward(const BYTE* pbyRequestRewardPacket)
+static_assert(sizeof(PMSG_NPC_QUESTEXP_INFO) == GameLogic::Quests::kQuestRequestRewardHeaderSize);
+static_assert(offsetof(PMSG_NPC_QUESTEXP_INFO, m_byRequestCount) == GameLogic::Quests::kHeaderRequestCountOffset);
+static_assert(offsetof(PMSG_NPC_QUESTEXP_INFO, m_byRewardCount) == GameLogic::Quests::kHeaderRewardCountOffset);
+static_assert(offsetof(PMSG_NPC_QUESTEXP_INFO, m_byRandRewardCount) == GameLogic::Quests::kHeaderRandRewardCountOffset);
+static_assert(offsetof(PMSG_NPC_QUESTEXP_INFO, m_dwQuestIndex) == GameLogic::Quests::kHeaderQuestIndexOffset);
+static_assert(sizeof(NPC_QUESTEXP_REQUEST_INFO) == GameLogic::Quests::kQuestRequestEntrySize);
+static_assert(offsetof(NPC_QUESTEXP_REQUEST_INFO, m_dwType) == GameLogic::Quests::kEntryTypeOffset);
+static_assert(offsetof(NPC_QUESTEXP_REQUEST_INFO, m_wIndex) == GameLogic::Quests::kEntryIndexOffset);
+static_assert(offsetof(NPC_QUESTEXP_REQUEST_INFO, m_dwValue) == GameLogic::Quests::kEntryValueOffset);
+static_assert(offsetof(NPC_QUESTEXP_REQUEST_INFO, m_wCurValue) == GameLogic::Quests::kRequestCurValueOffset);
+static_assert(offsetof(NPC_QUESTEXP_REQUEST_INFO, m_byItemInfo) == GameLogic::Quests::kRequestItemInfoOffset);
+static_assert(sizeof(NPC_QUESTEXP_REWARD_INFO) == GameLogic::Quests::kQuestRewardEntrySize);
+static_assert(offsetof(NPC_QUESTEXP_REWARD_INFO, m_dwType) == GameLogic::Quests::kEntryTypeOffset);
+static_assert(offsetof(NPC_QUESTEXP_REWARD_INFO, m_wIndex) == GameLogic::Quests::kEntryIndexOffset);
+static_assert(offsetof(NPC_QUESTEXP_REWARD_INFO, m_dwValue) == GameLogic::Quests::kEntryValueOffset);
+static_assert(offsetof(NPC_QUESTEXP_REWARD_INFO, m_byItemInfo) == GameLogic::Quests::kRewardItemInfoOffset);
+static_assert(PACKET_ITEM_LENGTH_EXTENDED_MAX == GameLogic::Quests::kQuestItemInfoLength);
+static_assert(QUEST_REQUEST_NONE == GameLogic::Quests::kQuestRequestTypeNone);
+static_assert(QUEST_REQUEST_ITEM == GameLogic::Quests::kQuestRequestTypeItem);
+static_assert(QUEST_REWARD_NONE == GameLogic::Quests::kQuestRewardTypeNone);
+static_assert(QUEST_REWARD_ITEM == GameLogic::Quests::kQuestRewardTypeItem);
+static_assert(QUEST_REWARD_RANDOM == GameLogic::Quests::kQuestRewardTypeRandomFlag);
+
+bool CQuestMng::SetQuestRequestReward(std::span<const BYTE> packet)
 {
-    if (pbyRequestRewardPacket == nullptr)
-        return;
-
-    auto  pRequestRewardPacket = (LPPMSG_NPC_QUESTEXP_INFO)pbyRequestRewardPacket;
-    DWORD dwQuestIndex         = pRequestRewardPacket->m_dwQuestIndex;
-    int   i;
-
-    const SQuestRequestReward* pOldRequestReward = GetRequestReward(dwQuestIndex);
-    if (pOldRequestReward)
-    {
-        const int oldReqCount = std::min<int>(pOldRequestReward->m_byRequestCount, 5);
-        for (i = 0; i < oldReqCount; ++i)
-            g_pNewItemMng->DeleteItem(pOldRequestReward->m_aRequest[i].m_pItem);
-        const int oldRewardCount = std::min<int>(
-            static_cast<int>(pOldRequestReward->m_byGeneralRewardCount) +
-                static_cast<int>(pOldRequestReward->m_byRandRewardCount),
-            5);
-        for (i = 0; i < oldRewardCount; ++i)
-            g_pNewItemMng->DeleteItem(pOldRequestReward->m_aReward[i].m_pItem);
-    }
-
-    SQuestRequestReward sRequestReward;
-    ::memset(&sRequestReward, 0, sizeof(SQuestRequestReward));
-
-    auto pRequestPacket = (LPNPC_QUESTEXP_REQUEST_INFO)(pbyRequestRewardPacket + sizeof(PMSG_NPC_QUESTEXP_INFO));
-
-    if (pRequestPacket->m_dwType == QUEST_REQUEST_NONE || pRequestRewardPacket->m_byRequestCount == 0)
-    {
-        sRequestReward.m_byRequestCount = 1;
-    }
-    else
-    {
-        sRequestReward.m_byRequestCount = std::min<BYTE>(pRequestRewardPacket->m_byRequestCount, 5);
-        for (i = 0; i < sRequestReward.m_byRequestCount; ++i)
-        {
-            sRequestReward.m_aRequest[i].m_dwType  = pRequestPacket->m_dwType;
-            sRequestReward.m_aRequest[i].m_wIndex  = pRequestPacket->m_wIndex;
-            sRequestReward.m_aRequest[i].m_dwValue = pRequestPacket->m_dwValue;
-#ifdef ASG_ADD_TIME_LIMIT_QUEST
-            sRequestReward.m_aRequest[i].m_dwCurValue = pRequestPacket->m_dwCurValue;
-#else   // ASG_ADD_TIME_LIMIT_QUEST
-            sRequestReward.m_aRequest[i].m_wCurValue = pRequestPacket->m_wCurValue;
-#endif  // ASG_ADD_TIME_LIMIT_QUEST
-            if (pRequestPacket->m_dwType == QUEST_REQUEST_ITEM)
-                sRequestReward.m_aRequest[i].m_pItem = g_pNewItemMng->CreateItemExtended(pRequestPacket->m_byItemInfo);
-            ++pRequestPacket;
-        }
-    }
-
-    auto pRewardPacket = (LPNPC_QUESTEXP_REWARD_INFO)(pbyRequestRewardPacket + sizeof(PMSG_NPC_QUESTEXP_INFO) +
-                                                      sizeof(NPC_QUESTEXP_REQUEST_INFO) * 5);
-
-    if (pRewardPacket->m_dwType == QUEST_REWARD_NONE || pRequestRewardPacket->m_byRewardCount == 0)
-    {
-        sRequestReward.m_byGeneralRewardCount = 1;
-    }
-    else
-    {
-        sRequestReward.m_byRandGiveCount = pRequestRewardPacket->m_byRandRewardCount;
-
-        BYTE         byGeneralCount = 0;
-        BYTE         byRandCount    = 0;
-        SQuestReward aTempRandReward[5];
-        ::memset(aTempRandReward, 0, sizeof(SQuestReward) * 5);
-
-        const BYTE byRewardCount = std::min<BYTE>(pRequestRewardPacket->m_byRewardCount, 5);
-
-        for (i = 0; i < byRewardCount; ++i)
-        {
-            if (QUEST_REWARD_TYPE(pRewardPacket->m_dwType & 0xFFE0) == QUEST_REWARD_RANDOM)
-            {
-                if (byRandCount < 5)
-                {
-                    aTempRandReward[byRandCount].m_dwType  = pRewardPacket->m_dwType & 0x1F;
-                    aTempRandReward[byRandCount].m_wIndex  = pRewardPacket->m_wIndex;
-                    aTempRandReward[byRandCount].m_dwValue = pRewardPacket->m_dwValue;
-                    if (aTempRandReward[byRandCount].m_dwType == QUEST_REWARD_ITEM)
-                        aTempRandReward[byRandCount].m_pItem =
-                            g_pNewItemMng->CreateItemExtended(pRewardPacket->m_byItemInfo);
-                    ++byRandCount;
-                }
-            }
-            else
-            {
-                if (byGeneralCount < 5)
-                {
-                    sRequestReward.m_aReward[byGeneralCount].m_dwType  = pRewardPacket->m_dwType;
-                    sRequestReward.m_aReward[byGeneralCount].m_wIndex  = pRewardPacket->m_wIndex;
-                    sRequestReward.m_aReward[byGeneralCount].m_dwValue = pRewardPacket->m_dwValue;
-                    if (pRewardPacket->m_dwType == QUEST_REWARD_ITEM)
-                        sRequestReward.m_aReward[byGeneralCount].m_pItem =
-                            g_pNewItemMng->CreateItemExtended(pRewardPacket->m_byItemInfo);
-                    ++byGeneralCount;
-                }
-            }
-
-            ++pRewardPacket;
-        }
-
-        sRequestReward.m_byGeneralRewardCount = byGeneralCount;
-        BYTE byCopiedRandCount                = 0;
-        for (i = 0; i < byRandCount; ++i)
-        {
-            if (byGeneralCount < 5)
-            {
-                sRequestReward.m_aReward[byGeneralCount++] = aTempRandReward[i];
-                ++byCopiedRandCount;
-            }
-            else if (aTempRandReward[i].m_pItem != nullptr)
-            {
-                g_pNewItemMng->DeleteItem(aTempRandReward[i].m_pItem);
-            }
-        }
-        sRequestReward.m_byRandRewardCount = byCopiedRandCount;
-    }
-
-    m_mapQuestRequestReward[dwQuestIndex] = sRequestReward;
+    return GameLogic::Quests::ApplyQuestRequestRewardPacket(
+        m_mapQuestRequestReward, packet,
+        [](ITEM* item) { g_pNewItemMng->DeleteItem(item); },
+        [](std::span<const BYTE> itemBytes) { return g_pNewItemMng->CreateItemExtended(itemBytes); });
 }
 
 const SQuestRequestReward* CQuestMng::GetRequestReward(DWORD dwQuestIndex)
