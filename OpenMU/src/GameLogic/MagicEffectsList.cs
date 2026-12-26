@@ -17,6 +17,8 @@ using Nito.AsyncEx;
 public class MagicEffectsList : AsyncDisposable
 {
     private const byte InvisibleEffectStartIndex = 200;
+    private static readonly IReadOnlyDictionary<short, MagicEffect> EmptySnapshot =
+        new ReadOnlyDictionary<short, MagicEffect>(new Dictionary<short, MagicEffect>());
     private readonly IAttackable _owner;
     private readonly AsyncLock _addLock = new();
 
@@ -31,8 +33,7 @@ public class MagicEffectsList : AsyncDisposable
     }
 
     private readonly SortedList<short, MagicEffect> _activeEffects;
-    private IReadOnlyDictionary<short, MagicEffect> _snapshot =
-        new ReadOnlyDictionary<short, MagicEffect>(new Dictionary<short, MagicEffect>());
+    private IReadOnlyDictionary<short, MagicEffect> _snapshot = EmptySnapshot;
 
     /// <summary>
     /// Gets a published immutable snapshot. Readers never enumerate the live sorted list or
@@ -58,7 +59,28 @@ public class MagicEffectsList : AsyncDisposable
     /// Gets the active visible effect ids.
     /// </summary>
     public IList<MagicEffect> VisibleEffects
-        => this.ActiveEffects.Values.Where(effect => effect.Definition.InformObservers).ToList();
+    {
+        get
+        {
+            var snapshot = this.ActiveEffects;
+            if (snapshot.Count == 0)
+            {
+                return Array.Empty<MagicEffect>();
+            }
+
+            List<MagicEffect>? visible = null;
+            foreach (var effect in snapshot.Values)
+            {
+                if (effect.Definition.InformObservers)
+                {
+                    visible ??= new List<MagicEffect>(snapshot.Count);
+                    visible.Add(effect);
+                }
+            }
+
+            return visible ?? (IList<MagicEffect>)Array.Empty<MagicEffect>();
+        }
+    }
 
     /// <summary>
     /// Adds the effect and applies the power ups.
@@ -104,10 +126,34 @@ public class MagicEffectsList : AsyncDisposable
     /// </summary>
     public async ValueTask ClearAllEffectsAsync()
     {
-        var effects = await this.GetActiveEffectsSnapshotAsync().ConfigureAwait(false);
+        MagicEffect[] effects;
+        using (await this._addLock.LockAsync().ConfigureAwait(false))
+        {
+            if (this._activeEffects.Count == 0)
+            {
+                return;
+            }
+
+            effects = new MagicEffect[this._activeEffects.Count];
+            this._activeEffects.Values.CopyTo(effects, 0);
+            foreach (var effect in effects)
+            {
+                effect.EffectTimeOut -= this.OnEffectTimeOutAsync;
+                this.RemoveEffectPowerUps(effect);
+            }
+
+            this._activeEffects.Clear();
+            this.PublishSnapshot();
+        }
+
+        var shouldNotify = !this.IsDisposing && !this.IsDisposed;
         foreach (var effect in effects)
         {
             await effect.DisposeAsync().ConfigureAwait(false);
+            if (shouldNotify)
+            {
+                await this.NotifyEffectDeactivatedAsync(effect).ConfigureAwait(false);
+            }
         }
     }
 
@@ -178,7 +224,8 @@ public class MagicEffectsList : AsyncDisposable
         effect.EffectTimeOut -= this.OnEffectTimeOutAsync;
         using (await this._addLock.LockAsync().ConfigureAwait(false))
         {
-            if (!this._activeEffects.TryGetValue(effect.Id, out var currentEffect) || !ReferenceEquals(currentEffect, effect))
+            if (!this._activeEffects.TryGetValue(effect.Id, out var currentEffect)
+                || !ReferenceEquals(currentEffect, effect))
             {
                 return;
             }
@@ -187,21 +234,26 @@ public class MagicEffectsList : AsyncDisposable
             this.PublishSnapshot();
         }
 
-        if (effect.Id >= InvisibleEffectStartIndex)
+        await this.NotifyEffectDeactivatedAsync(effect).ConfigureAwait(false);
+    }
+
+    private async ValueTask NotifyEffectDeactivatedAsync(MagicEffect effect)
+    {
+        if (this.IsDisposing || this.IsDisposed || effect.Id >= InvisibleEffectStartIndex)
         {
             return;
         }
 
         if (this._owner is IWorldObserver observer)
         {
-            await observer.InvokeViewPlugInAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(effect,
-                this._owner)).ConfigureAwait(false);
+            await observer.InvokeViewPlugInAsync<IDeactivateMagicEffectPlugIn>(
+                p => p.DeactivateMagicEffectAsync(effect, this._owner)).ConfigureAwait(false);
         }
 
         if (effect.Definition.InformObservers && this._owner.IsAlive && this._owner is IObservable observable)
         {
-            await observable.ForEachWorldObserverAsync<IDeactivateMagicEffectPlugIn>(p => p.DeactivateMagicEffectAsync(
-                effect, this._owner), false).ConfigureAwait(false);
+            await observable.ForEachWorldObserverAsync<IDeactivateMagicEffectPlugIn>(
+                p => p.DeactivateMagicEffectAsync(effect, this._owner), false).ConfigureAwait(false);
         }
     }
 
@@ -292,6 +344,11 @@ public class MagicEffectsList : AsyncDisposable
     {
         effect.EffectTimeOut -= this.OnEffectTimeOutAsync;
         this._activeEffects.Remove(effect.Id);
+        this.RemoveEffectPowerUps(effect);
+    }
+
+    private void RemoveEffectPowerUps(MagicEffect effect)
+    {
         foreach (var powerUp in effect.PowerUpElements)
         {
             this._owner.Attributes.RemoveElement(powerUp.Element, powerUp.Target);
@@ -301,5 +358,8 @@ public class MagicEffectsList : AsyncDisposable
     private void PublishSnapshot()
         => Volatile.Write(
             ref this._snapshot,
-            new ReadOnlyDictionary<short, MagicEffect>(new Dictionary<short, MagicEffect>(this._activeEffects)));
+            this._activeEffects.Count == 0
+                ? EmptySnapshot
+                : new ReadOnlyDictionary<short, MagicEffect>(
+                    new Dictionary<short, MagicEffect>(this._activeEffects)));
 }

@@ -40,6 +40,8 @@ using Nito.AsyncEx;
 
 public partial class Player
 {
+    private readonly List<PowerUpWrapper> _currentMapPowerUps = new();
+
     /// <inheritdoc />
     public bool CanWalkOnSafezone => true;
 
@@ -216,7 +218,35 @@ public partial class Player
     /// <param name="map">The map.</param>
     internal void SetCurrentMapSilently(GameMap? map)
     {
+        if (map is null)
+        {
+            this.DisposeCurrentMapPowerUps();
+        }
+
         this._currentMap = map;
+    }
+
+    /// <summary>
+    /// Disposes all map-scoped power-up wrappers currently applied to this player.
+    /// </summary>
+    internal void DisposeCurrentMapPowerUps()
+    {
+        PowerUpWrapper[] toDispose;
+        lock (this._currentMapPowerUps)
+        {
+            if (this._currentMapPowerUps.Count == 0)
+            {
+                return;
+            }
+
+            toDispose = this._currentMapPowerUps.ToArray();
+            this._currentMapPowerUps.Clear();
+        }
+
+        foreach (var powerUp in toDispose)
+        {
+            powerUp.Dispose();
+        }
     }
 
     /// <summary>
@@ -258,28 +288,30 @@ public partial class Player
 
     private void RaisePlayerEnteredMap(GameMap map)
     {
+        this.DisposeCurrentMapPowerUps();
         this.PlayerEnteredMap?.Invoke(this, (this, map));
-        if (map.Definition.CharacterPowerUpDefinitions is { Count: > 0 } powerUpDefinitions
-            && this.Attributes is { } attributes)
+        if (map.Definition.CharacterPowerUpDefinitions is not { Count: > 0 } powerUpDefinitions
+            || this.Attributes is not { } attributes)
         {
-            foreach (var powerUpDefinition in powerUpDefinitions)
+            return;
+        }
+
+        var added = new List<PowerUpWrapper>();
+        foreach (var powerUpDefinition in powerUpDefinitions)
+        {
+            if (powerUpDefinition.TargetAttribute is null)
             {
-                if (powerUpDefinition.TargetAttribute is null)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var powerUps = PowerUpWrapper.CreateByPowerUpDefinition(powerUpDefinition, attributes);
-                powerUps.ForEach(p =>
-                {
-                    this.PlayerLeftMap += OnPlayerLeftMap;
+            added.AddRange(PowerUpWrapper.CreateByPowerUpDefinition(powerUpDefinition, attributes));
+        }
 
-                    void OnPlayerLeftMap(object? o, (Player, GameMap) args)
-                    {
-                        this.PlayerLeftMap -= OnPlayerLeftMap;
-                        p.Dispose();
-                    }
-                });
+        if (added.Count > 0)
+        {
+            lock (this._currentMapPowerUps)
+            {
+                this._currentMapPowerUps.AddRange(added);
             }
         }
     }
@@ -287,5 +319,6 @@ public partial class Player
     private void RaisePlayerLeftMap(GameMap map)
     {
         this.PlayerLeftMap?.Invoke(this, (this, map));
+        this.DisposeCurrentMapPowerUps();
     }
 }

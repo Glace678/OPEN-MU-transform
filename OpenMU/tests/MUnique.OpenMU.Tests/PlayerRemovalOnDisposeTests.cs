@@ -4,8 +4,16 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Reflection;
+using System.Threading;
+using Moq;
+using MUnique.OpenMU.AttributeSystem;
+using MUnique.OpenMU.DataModel.Attributes;
+using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.Offline;
+using MUnique.OpenMU.GameLogic.Views.Character;
 
 /// <summary>
 /// Tests that a player never stays in the game context's player list after its teardown.
@@ -87,6 +95,91 @@ public class PlayerRemovalOnDisposeTests
         Assert.That(laterSubscriberRan, Is.True);
         Assert.That(gameContext.PlayerCount, Is.EqualTo(0));
     }
+
+    /// <summary>
+    /// Tests that silent map removal during logout disposes map-scoped power-up wrappers without
+    /// leaking <see cref="Player.PlayerLeftMap"/> closures.
+    /// </summary>
+    [Test]
+    public async ValueTask SilentMapRemovalDisposesMapPowerUpsWithoutLeakingHandlersAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var map = await player.GameContext.GetMapAsync(0).ConfigureAwait(false);
+        Assert.That(map, Is.Not.Null);
+
+        var powerUpDef = new PowerUpDefinition
+        {
+            TargetAttribute = Stats.TotalStrength,
+            Boost = new MUnique.OpenMU.Persistence.BasicModel.PowerUpDefinitionValue
+            {
+                ConstantValue = { Value = 15, AggregateType = AggregateType.AddRaw },
+            },
+        };
+        var mapMock = Mock.Get(map!.Definition);
+        mapMock.Setup(m => m.CharacterPowerUpDefinitions).Returns(new List<PowerUpDefinition> { powerUpDef });
+
+        var baselineStrength = player.Attributes![Stats.TotalStrength];
+        player.CurrentMap = null;
+        player.CurrentMap = map;
+
+        Assert.That(player.Attributes[Stats.TotalStrength], Is.EqualTo(baselineStrength + 15));
+        Assert.That(GetEventHandlerDelegate(player, nameof(Player.PlayerLeftMap)), Is.Null);
+
+        await player.RemoveFromGameAsync().ConfigureAwait(false);
+
+        Assert.That(player.Attributes[Stats.TotalStrength], Is.EqualTo(baselineStrength));
+        Assert.That(GetEventHandlerDelegate(player, nameof(Player.PlayerLeftMap)), Is.Null);
+    }
+
+    /// <summary>
+    /// Tests that disposing a player clears <see cref="Player.PlayerEnteredMap"/>,
+    /// <see cref="Player.PlayerLeftMap"/>, and <see cref="Player.Died"/> event handlers.
+    /// </summary>
+    [Test]
+    public async ValueTask DisposeAsyncClearsMapAndDeathEventsAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.PlayerEnteredMap += (_, _) => { };
+        player.PlayerLeftMap += (_, _) => { };
+        player.Died += (_, _) => { };
+
+        await player.DisposeAsync().ConfigureAwait(false);
+
+        Assert.That(GetEventHandlerDelegate(player, nameof(Player.PlayerEnteredMap)), Is.Null);
+        Assert.That(GetEventHandlerDelegate(player, nameof(Player.PlayerLeftMap)), Is.Null);
+        Assert.That(GetEventHandlerDelegate(player, nameof(Player.Died)), Is.Null);
+    }
+
+    /// <summary>
+    /// Tests that leaving a selected character unsubscribes attribute handlers so subsequent
+    /// <see cref="MagicEffectsList.ClearAllEffectsAsync"/> does not invoke <see cref="IUpdateStatsPlugIn"/>.
+    /// </summary>
+    [Test]
+    public async ValueTask LeaveSelectedCharacterSuppressesUpdateStatsDuringEffectClearAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var effect = new MagicEffect(
+            Timeout.InfiniteTimeSpan,
+            new MagicEffectDefinition { Number = 55, InformObservers = true },
+            new MagicEffect.ElementWithTarget(new SimpleElement(20, AggregateType.AddRaw), Stats.TotalStrength));
+        await player.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+
+        var updateStatsPlugIn = Mock.Get(player.ViewPlugIns.GetPlugIn<IUpdateStatsPlugIn>()!);
+        updateStatsPlugIn.Invocations.Clear();
+
+        await player.SetSelectedCharacterAsync(null).ConfigureAwait(false);
+        await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+        player.Attributes![Stats.BaseStrength] += 5;
+
+        updateStatsPlugIn.Verify(
+            p => p.UpdateStatsAsync(It.IsAny<AttributeDefinition>(), It.IsAny<float>()),
+            Times.Never);
+    }
+
+    private static Delegate? GetEventHandlerDelegate(Player player, string eventFieldName)
+        => (Delegate?)typeof(Player)
+            .GetField(eventFieldName, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?.GetValue(player);
 
     /// <summary>
     /// An offline player whose teardown fails, like a bot which lost the race on one of the engine's
