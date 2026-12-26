@@ -15,20 +15,32 @@ using Nito.AsyncEx;
 /// </summary>
 public sealed class OfflinePartyMember : IPartyMember
 {
+    private WeakReference<GameMap>? _currentMap;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="OfflinePartyMember"/> class.
     /// </summary>
     /// <param name="player">The player.</param>
     public OfflinePartyMember(IPartyMember player)
+        : this(player, DateTime.UtcNow)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OfflinePartyMember"/> class with an explicit disconnect timestamp.
+    /// </summary>
+    /// <param name="player">The player.</param>
+    /// <param name="disconnectedAtUtc">The UTC timestamp when the member disconnected.</param>
+    public OfflinePartyMember(IPartyMember player, DateTime disconnectedAtUtc)
     {
         this.Name = player.Name;
         this.Id = player.Id;
         this.CurrentHealth = player.CurrentHealth;
         this.MaximumHealth = player.MaximumHealth;
-        this.CurrentMap = player.CurrentMap;
+        this._currentMap = player.CurrentMap is { } map ? new WeakReference<GameMap>(map) : null;
         this.Position = player.Position;
         this.Logger = player?.Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-        this.DisconnectedAtUtc = DateTime.UtcNow;
+        this.DisconnectedAtUtc = disconnectedAtUtc;
     }
 
     /// <summary>
@@ -61,7 +73,9 @@ public sealed class OfflinePartyMember : IPartyMember
     public Point Position { get; set; }
 
     /// <inheritdoc />
-    public GameMap? CurrentMap { get; }
+    public GameMap? CurrentMap => this._currentMap is { } currentMap && currentMap.TryGetTarget(out var map)
+        ? map
+        : null;
 
     /// <inheritdoc />
     public ICustomPlugInContainer<IViewPlugIn> ViewPlugIns { get; } = new DummyViewPlugInContainer();
@@ -80,6 +94,11 @@ public sealed class OfflinePartyMember : IPartyMember
 
     /// <inheritdoc />
     public ValueTask RemoveObserverAsync(IWorldObserver observer) => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Releases the weak map reference when this snapshot is evicted or the party is disposed.
+    /// </summary>
+    internal void ClearMapReference() => this._currentMap = null;
 
     private class DummyViewPlugInContainer : ICustomPlugInContainer<IViewPlugIn>
     {

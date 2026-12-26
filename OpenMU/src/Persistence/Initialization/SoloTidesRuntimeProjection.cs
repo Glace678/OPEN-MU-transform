@@ -81,7 +81,7 @@ public static class SoloTidesRuntimeProjection
         }
 
         // The initializer has already removed the old value from its owning collection.
-        public ValueTask<bool> DeleteAsync<T>(T obj) where T : class => ValueTask.FromResult(true);
+        public ValueTask<bool> DeleteAsync<T>(T obj, CancellationToken cancellationToken = default) where T : class => ValueTask.FromResult(true);
         public bool IsSupporting(Type type) => false;
         public void Dispose() { }
         public bool Detach(object obj) => throw new NotSupportedException();

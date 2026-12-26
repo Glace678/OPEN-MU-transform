@@ -108,8 +108,9 @@ public interface IContext : IDisposable
     /// </summary>
     /// <typeparam name="T">The type of the object.</typeparam>
     /// <param name="obj">The object.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><c>True</c>, if successful; Otherwise, false.</returns>
-    ValueTask<bool> DeleteAsync<T>(T obj)
+    ValueTask<bool> DeleteAsync<T>(T obj, CancellationToken cancellationToken = default)
         where T : class;
 
     /// <summary>

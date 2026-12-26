@@ -221,9 +221,10 @@ public partial class GuildServer : IGuildServer
             return null;
         }
 
-        var container = this.CreateGuildContainer(guild, context);
+        var container = this.CreateUnpublishedGuildContainer(guild, context);
         container.SetServerId(masterId, serverId);
         container.Members[masterId].PlayerName = masterName;
+        this.RegisterGuildContainer(container);
         return container;
     }
 
@@ -244,7 +245,7 @@ public partial class GuildServer : IGuildServer
 
     private async ValueTask<GuildContainer?> CreateGuildContainerAsync(Guid guildId)
     {
-        using var l = await this._createContainerLock.LockAsync();
+        using var l = await this._createContainerLock.LockAsync().ConfigureAwait(false);
         if (this._guildIdMapping.TryGetValue(guildId, out var existingId)
             && this._guildDictionary.TryGetValue(existingId, out var existingContainer))
         {
@@ -252,31 +253,59 @@ public partial class GuildServer : IGuildServer
         }
 
         var context = this._persistenceContextProvider.CreateNewGuildContext();
-        var guildinfo = await context.GetByIdAsync<Guild>(guildId).ConfigureAwait(false);
-        if (guildinfo is null)
+        GuildContainer? guild = null;
+        var registered = false;
+        try
         {
-            this._logger.LogWarning("GuildMemberEnter: Guild {0} not found", guildId);
-            context.Dispose();
-            return null;
+            var guildinfo = await context.GetByIdAsync<Guild>(guildId).ConfigureAwait(false);
+            if (guildinfo is null)
+            {
+                this._logger.LogWarning("GuildMemberEnter: Guild {0} not found", guildId);
+                return null;
+            }
+
+            guild = this.CreateUnpublishedGuildContainer(guildinfo, context);
+            await guild.LoadMemberNamesAsync().ConfigureAwait(false);
+
+            var allianceMasterId = guildinfo.AllianceGuild?.GetId() ?? Guid.Empty;
+            if (allianceMasterId != Guid.Empty)
+            {
+                await this.LoadAllianceMembersAsync(allianceMasterId, context, guildinfo.Id).ConfigureAwait(false);
+            }
+
+            this.RegisterGuildContainer(guild);
+            registered = true;
+            if (allianceMasterId != Guid.Empty)
+            {
+                this._fullyLoadedAllianceIds.TryAdd(allianceMasterId, 0);
+            }
+
+            return guild;
         }
-
-        var guild = this.CreateGuildContainer(guildinfo, context);
-        await guild.LoadMemberNamesAsync().ConfigureAwait(false);
-
-        if (guildinfo.AllianceGuild is { } allianceMaster)
+        finally
         {
-            var allianceMasterId = allianceMaster.GetId();
-            await this.LoadAllianceMembersAsync(allianceMasterId, context).ConfigureAwait(false);
-        }
+            if (!registered)
+            {
+                if (guild is not null)
+                {
+                    this._idGenerator.GiveBack((int)guild.Id);
+                }
 
-        return guild;
+                context.Dispose();
+            }
+        }
     }
 
-    private GuildContainer CreateGuildContainer(Guild guild, IGuildServerContext databaseContext)
+    private GuildContainer CreateUnpublishedGuildContainer(Guild guild, IGuildServerContext databaseContext)
     {
         var id = (uint)this._idGenerator.GenerateId();
+        return new GuildContainer(guild, id, databaseContext);
+    }
 
-        var guildContainer = new GuildContainer(guild, id, databaseContext);
+    private void RegisterGuildContainer(GuildContainer guildContainer)
+    {
+        var id = guildContainer.Id;
+        var guild = guildContainer.Guild;
         this._guildDictionary.Add(id, guildContainer);
         this._guildIdMapping.Add(guild.Id, id);
         if (!string.IsNullOrEmpty(guild.Name))
@@ -285,7 +314,6 @@ public partial class GuildServer : IGuildServer
         }
 
         this._alliances.Update([(id, GetAllianceMasterGuid(guild))]);
-        return guildContainer;
     }
 
     private void RemoveGuildContainer(GuildContainer guildContainer)

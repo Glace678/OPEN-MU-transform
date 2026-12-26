@@ -34,10 +34,7 @@ public partial class FriendServer
             candidates = friends.ToArray();
         }
 
-        foreach (var friendName in candidates)
-        {
-            await this.ReconcileOnlinePairAsync(online, friendName).ConfigureAwait(false);
-        }
+        await this.ReconcileOnlineFriendsAsync(characterId, online, candidates).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -94,28 +91,55 @@ public partial class FriendServer
         }
     }
 
-    private async ValueTask ReconcileOnlinePairAsync(OnlineFriend expected, string friendName)
+    private async ValueTask ReconcileOnlineFriendsAsync(
+        Guid characterId,
+        OnlineFriend expected,
+        string[] candidates)
     {
         var characterName = expected.PlayerName;
-        if (string.Equals(characterName, friendName, StringComparison.Ordinal))
+        var onlineCandidates = this.FilterOnlineCandidates(characterName, candidates);
+        if (onlineCandidates.Count == 0)
         {
             return;
         }
 
-        using var pair = await this.LockFriendPairAsync(characterName, friendName).ConfigureAwait(false);
+        using var stripes = await this.LockStripesAsync(characterName, onlineCandidates).ConfigureAwait(false);
         if (!this.OnlineFriends.TryGetValue(characterName, out var actual)
-            || !ReferenceEquals(expected, actual) || !this.OnlineFriends.ContainsKey(friendName))
+            || !ReferenceEquals(expected, actual))
         {
             return;
         }
 
-        // A delete may have followed the initial list read. Never reconnect from that stale snapshot.
+        var stillOnline = this.FilterOnlineCandidates(characterName, onlineCandidates);
+        if (stillOnline.Count == 0)
+        {
+            return;
+        }
+
+        // A delete may have followed the initial list read. Verify all online candidates in one query
+        // while holding every involved stripe in ascending stripe-index order.
         using var context = this._persistenceContextProvider.CreateNewFriendServerContext();
-        var friendship = await context.GetFriendByNamesAsync(characterName, friendName).ConfigureAwait(false);
-        if (friendship is { Accepted: true, RequestOpen: false })
+        var acceptedFriends = await context.GetAcceptedFriendNamesAsync(characterId, stillOnline)
+            .ConfigureAwait(false);
+        foreach (var friendName in acceptedFriends)
         {
             this.ConnectOnlineFriends(characterName, friendName);
         }
+    }
+
+    private List<string> FilterOnlineCandidates(string characterName, IReadOnlyCollection<string> candidates)
+    {
+        var result = new List<string>(candidates.Count);
+        foreach (var friendName in candidates)
+        {
+            if (!string.Equals(characterName, friendName, StringComparison.Ordinal)
+                && this.OnlineFriends.ContainsKey(friendName))
+            {
+                result.Add(friendName);
+            }
+        }
+
+        return result;
     }
 
     private void ConnectOnlineFriends(string firstName, string secondName)
@@ -145,6 +169,44 @@ public partial class FriendServer
 
     private async ValueTask<IDisposable> LockPlayerAsync(string name)
         => await this._playerStateLocks[this.GetStripe(name)].LockAsync().ConfigureAwait(false);
+
+    private async ValueTask<IDisposable> LockStripesAsync(string characterName, List<string> friendNames)
+    {
+        var stripes = new int[friendNames.Count + 1];
+        stripes[0] = this.GetStripe(characterName);
+        for (var i = 0; i < friendNames.Count; i++)
+        {
+            stripes[i + 1] = this.GetStripe(friendNames[i]);
+        }
+
+        Array.Sort(stripes);
+        var leases = new List<IDisposable>(stripes.Length);
+        try
+        {
+            var previous = -1;
+            foreach (var stripe in stripes)
+            {
+                if (stripe == previous)
+                {
+                    continue;
+                }
+
+                previous = stripe;
+                leases.Add(await this._playerStateLocks[stripe].LockAsync().ConfigureAwait(false));
+            }
+
+            return new StripeGroup(leases);
+        }
+        catch
+        {
+            for (var i = leases.Count - 1; i >= 0; i--)
+            {
+                leases[i].Dispose();
+            }
+
+            throw;
+        }
+    }
 
     private async ValueTask<IDisposable> LockFriendPairAsync(string firstName, string secondName)
     {
@@ -176,6 +238,17 @@ public partial class FriendServer
         {
             higher.Dispose();
             lower.Dispose();
+        }
+    }
+
+    private sealed class StripeGroup(List<IDisposable> leases) : IDisposable
+    {
+        public void Dispose()
+        {
+            for (var i = leases.Count - 1; i >= 0; i--)
+            {
+                leases[i].Dispose();
+            }
         }
     }
 }

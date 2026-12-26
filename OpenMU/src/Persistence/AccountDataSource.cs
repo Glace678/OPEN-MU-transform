@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.Persistence;
 
 using System.Collections;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
@@ -52,9 +53,11 @@ public sealed class AccountDataSource : DataSourceBase<Account>
     protected override IReadOnlyDictionary<Type, Func<Account, IEnumerable>> TypeToEnumerables => Enumerables;
 
     /// <inheritdoc />
-    protected override async ValueTask<IContext> CreateNewContextAsync()
+    protected override async ValueTask<IContext> CreateNewContextAsync(CancellationToken cancellationToken = default)
     {
-        var gameConfiguration = await this._gameConfigurationSource.GetOwnerAsync(Guid.Empty).ConfigureAwait(false);
+        var gameConfiguration = await this._gameConfigurationSource
+            .GetOwnerAsync(Guid.Empty, cancellationToken)
+            .ConfigureAwait(false);
         return this.ContextProvider.CreateNewPlayerContext(gameConfiguration);
     }
 }

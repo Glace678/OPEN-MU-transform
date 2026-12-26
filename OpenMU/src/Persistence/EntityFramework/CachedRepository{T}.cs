@@ -1,4 +1,4 @@
-﻿// <copyright file="CachedRepository{T}.cs" company="MUnique">
+// <copyright file="CachedRepository{T}.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -19,7 +19,11 @@ public class CachedRepository<T> : IRepository<T>
 
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
+    private readonly object _snapshotLock = new();
+
     private readonly HashSet<Guid> _deletedDuringLoad = new();
+
+    private T[] _snapshot = [];
 
     private bool _allLoaded;
 
@@ -42,34 +46,210 @@ public class CachedRepository<T> : IRepository<T>
     protected IRepository<T> BaseRepository { get; }
 
     /// <inheritdoc/>
-    async ValueTask<IEnumerable> IRepository.GetAllAsync(CancellationToken cancellationToken = default)
+    ValueTask<IEnumerable> IRepository.GetAllAsync(CancellationToken cancellationToken = default)
     {
-        return await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<IEnumerable>(cancellationToken);
+        }
+
+        if (Volatile.Read(ref this._allLoaded))
+        {
+            return ValueTask.FromResult<IEnumerable>(Volatile.Read(ref this._snapshot));
+        }
+
+        return this.GetAllNonGenericSlowAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IEnumerable<T>> GetAllAsync(CancellationToken cancellationToken = default)
+    public ValueTask<IEnumerable<T>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        Task loadingTask;
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<IEnumerable<T>>(cancellationToken);
+        }
+
+        if (Volatile.Read(ref this._allLoaded))
+        {
+            return ValueTask.FromResult<IEnumerable<T>>(Volatile.Read(ref this._snapshot));
+        }
+
+        return this.GetAllSlowAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<T?>(cancellationToken);
+        }
+
+        if (Volatile.Read(ref this._allLoaded))
+        {
+            this._cache.TryGetValue(id, out var cached);
+            return ValueTask.FromResult(cached);
+        }
+
+        return this.GetByIdSlowAsync(id, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    ValueTask<object?> IRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<object?>(cancellationToken);
+        }
+
+        if (Volatile.Read(ref this._allLoaded))
+        {
+            this._cache.TryGetValue(id, out var cached);
+            return ValueTask.FromResult<object?>(cached);
+        }
+
+        return this.GetByIdNonGenericSlowAsync(id, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> DeleteAsync(object obj)
+    {
+        if (obj is not IIdentifiable identifiable)
+        {
+            return false;
+        }
+
+        return await this.DeleteAsync(identifiable.Id).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> DeleteAsync(Guid id)
+    {
+        if (!await this.BaseRepository.DeleteAsync(id).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (this.BaseRepository is IContextStackProvider contextStackProvider
+            && contextStackProvider.ContextStack.GetCurrentContext() is EntityFrameworkContextBase outerContext)
+        {
+            outerContext.RegisterPostCommitAction(() => this.EvictAfterCommitAsync(id));
+            return true;
+        }
+
+        await this.EvictAfterCommitAsync(id).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Adds the object to the cache.
+    /// </summary>
+    /// <param name="id">The identifier.</param>
+    /// <param name="obj">The object.</param>
+    protected virtual void AddToCache(Guid id, T obj)
+    {
+        // Correct semantics: if the exact same instance is already cached, the call is idempotent;
+        // a *different* instance with the same id is the real conflict and must throw. Note that
+        // BasicModel entities override Equals(object) by Id, so ReferenceEquals is required here.
+        lock (this._snapshotLock)
+        {
+            if (this._cache.TryGetValue(id, out var value))
+            {
+                if (ReferenceEquals(value, obj))
+                {
+                    return;
+                }
+
+                throw new ArgumentException("Another object with the same id is already in cache.");
+            }
+
+            if (this._cache.TryAdd(id, obj) && Volatile.Read(ref this._allLoaded))
+            {
+                Volatile.Write(ref this._snapshot, this._cache.Values.ToArray());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the object from cache.
+    /// </summary>
+    /// <param name="id">The identifier.</param>
+    protected virtual void RemoveFromCache(Guid id)
+    {
+        lock (this._snapshotLock)
+        {
+            if (this._cache.TryRemove(id, out _) && Volatile.Read(ref this._allLoaded))
+            {
+                Volatile.Write(ref this._snapshot, this._cache.Values.ToArray());
+            }
+        }
+    }
+
+    private async ValueTask<IEnumerable> GetAllNonGenericSlowAsync(CancellationToken cancellationToken)
+    {
+        return await this.GetAllSlowAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<object?> GetByIdNonGenericSlowAsync(Guid id, CancellationToken cancellationToken)
+    {
+        return await this.GetByIdSlowAsync(id, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<IEnumerable<T>> GetAllSlowAsync(CancellationToken cancellationToken)
+    {
+        var loadingTask = await this.GetOrStartLoadingTaskAsync(cancellationToken).ConfigureAwait(false);
+        if (loadingTask is not null)
+        {
+            await loadingTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return Volatile.Read(ref this._snapshot);
+    }
+
+    private async ValueTask<T?> GetByIdSlowAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var loadingTask = await this.GetOrStartLoadingTaskAsync(cancellationToken).ConfigureAwait(false);
+        if (loadingTask is not null)
+        {
+            await loadingTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        this._cache.TryGetValue(id, out var result);
+        return result;
+    }
+
+    private async ValueTask<Task?> GetOrStartLoadingTaskAsync(CancellationToken cancellationToken)
+    {
         await this._loadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (this._allLoaded)
+            if (Volatile.Read(ref this._allLoaded))
             {
-                // Return a materialized snapshot instead of the live view, so a concurrent
-                // cache modification during enumeration can't throw.
-                return this._cache.Values.ToArray();
+                return null;
             }
 
-            loadingTask = this._loadingTask ??= this.LoadAllAsync();
+            return this._loadingTask ??= this.StartIsolatedLoadAsync();
         }
         finally
         {
             this._loadLock.Release();
         }
+    }
 
-        await loadingTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return this._cache.Values.ToArray();
+    private Task StartIsolatedLoadAsync()
+    {
+        // Prevent the first caller's AsyncLocal ContextStack (and its DbContext lifetime)
+        // from flowing into the shared load task so caller cancellation/disposal cannot
+        // poison _loadingTask for other concurrent waiters.
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            return Task.Run(this.LoadAllAsync);
+        }
+
+        using (ExecutionContext.SuppressFlow())
+        {
+            return Task.Run(this.LoadAllAsync);
+        }
     }
 
     private async Task LoadAllAsync()
@@ -89,7 +269,13 @@ public class CachedRepository<T> : IRepository<T>
                 }
 
                 this._deletedDuringLoad.Clear();
-                this._allLoaded = true;
+                lock (this._snapshotLock)
+                {
+                    Volatile.Write(ref this._snapshot, this._cache.Values.ToArray());
+                    Volatile.Write(ref this._allLoaded, true);
+                }
+
+                this._loadingTask = null;
             }
             finally
             {
@@ -113,43 +299,12 @@ public class CachedRepository<T> : IRepository<T>
         }
     }
 
-    /// <inheritdoc/>
-    public async ValueTask<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    private async ValueTask EvictAfterCommitAsync(Guid id)
     {
-        await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
-        this._cache.TryGetValue(id, out var result);
-        return result;
-    }
-
-    /// <inheritdoc/>
-    async ValueTask<object?> IRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask<bool> DeleteAsync(object obj)
-    {
-        if (obj is not IIdentifiable identifiable)
-        {
-            return false;
-        }
-
-        return await this.DeleteAsync(identifiable.Id).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask<bool> DeleteAsync(Guid id)
-    {
-        if (!await this.BaseRepository.DeleteAsync(id).ConfigureAwait(false))
-        {
-            return false;
-        }
-
         await this._loadLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!this._allLoaded && this._loadingTask is not null)
+            if (!Volatile.Read(ref this._allLoaded) && this._loadingTask is not null)
             {
                 this._deletedDuringLoad.Add(id);
             }
@@ -160,45 +315,5 @@ public class CachedRepository<T> : IRepository<T>
         {
             this._loadLock.Release();
         }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Adds the object to the cache.
-    /// </summary>
-    /// <param name="id">The identifier.</param>
-    /// <param name="obj">The object.</param>
-    protected virtual void AddToCache(Guid id, T obj)
-    {
-        // Correct semantics: if the exact same instance is already cached, the call is idempotent;
-        // a *different* instance with the same id is the real conflict and must throw. Note that
-        // BasicModel entities override Equals(object) by Id, so ReferenceEquals is required here.
-        while (true)
-        {
-            if (this._cache.TryGetValue(id, out var value))
-            {
-                if (ReferenceEquals(value, obj))
-                {
-                    return;
-                }
-
-                throw new ArgumentException("Another object with the same id is already in cache.");
-            }
-
-            if (this._cache.TryAdd(id, obj))
-            {
-                return;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Removes the object from cache.
-    /// </summary>
-    /// <param name="id">The identifier.</param>
-    protected virtual void RemoveFromCache(Guid id)
-    {
-        this._cache.TryRemove(id, out _);
     }
 }

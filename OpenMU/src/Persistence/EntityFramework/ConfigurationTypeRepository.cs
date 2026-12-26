@@ -1,4 +1,4 @@
-﻿// <copyright file="ConfigurationTypeRepository.cs" company="MUnique">
+// <copyright file="ConfigurationTypeRepository.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -29,12 +29,12 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
     private readonly Func<GameConfiguration, T, bool>? _itemRemover;
 
     /// <summary>
-    /// A cache which holds each <typeparamref name="T"/> in a dictionary to be able to access it by faster by id.
+    /// A cache which holds each <typeparamref name="T"/> in a concurrent dictionary to be able to access it faster by id
+    /// without locking on reads.
     /// There is one cache for each <see cref="GameConfiguration"/>, because it could be possible that more than one
     /// <see cref="GameConfiguration"/> could be hosted by one server.
     /// </summary>
-    private readonly IDictionary<GameConfiguration, IDictionary<Guid,
-        T>> _cache = new ConcurrentDictionary<GameConfiguration, IDictionary<Guid, T>>();
+    private readonly ConcurrentDictionary<GameConfiguration, ConcurrentDictionary<Guid, T>> _cache = new();
 
     private readonly object _cacheLock = new();
 
@@ -84,12 +84,17 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
     public ValueTask<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        this.EnsureCacheForCurrentConfiguration();
+        var configuration = this.GetCurrentGameConfiguration();
+        if (!this._cache.TryGetValue(configuration, out var dictionary))
+        {
+            this.EnsureCacheForCurrentConfiguration();
+            if (!this._cache.TryGetValue(configuration, out dictionary))
+            {
+                return ValueTask.FromResult<T?>(null);
+            }
+        }
 
-        // Use TryGetValue instead of the indexer: concurrent cache construction could otherwise
-        // raise KeyNotFoundException.
-        if (this._cache.TryGetValue(this.GetCurrentGameConfiguration(), out var dictionary)
-            && dictionary.TryGetValue(id, out var result))
+        if (dictionary.TryGetValue(id, out var result))
         {
             return ValueTask.FromResult<T?>(result);
         }
@@ -98,29 +103,32 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
     }
 
     /// <inheritdoc />
-    public async ValueTask<bool> DeleteAsync(object obj)
+    public ValueTask<bool> DeleteAsync(object obj)
     {
         if (obj is not T item)
         {
-            return false;
+            return ValueTask.FromResult(false);
         }
 
         var gameConfiguration = this.GetCurrentGameConfiguration();
-        var removed = this._itemRemover is { } itemRemover
-            ? itemRemover(gameConfiguration, item)
-            : this._collectionSelector(gameConfiguration).Remove(item);
-        if (removed && item is IIdentifiable identifiable)
+        bool removed;
+        lock (this._cacheLock)
         {
-            lock (this._cacheLock)
+            removed = this._itemRemover is { } itemRemover
+                ? itemRemover(gameConfiguration, item)
+                : this._collectionSelector(gameConfiguration).Remove(item);
+            if (removed && item is IIdentifiable identifiable)
             {
                 if (this._cache.TryGetValue(gameConfiguration, out var cachedItems))
                 {
-                    cachedItems.Remove(identifiable.Id);
+                    cachedItems.TryRemove(identifiable.Id, out _);
                 }
+
+                ConfigurationIdReferenceResolver.Instance.RemoveReference(identifiable.Id);
             }
         }
 
-        return removed;
+        return ValueTask.FromResult(removed);
     }
 
     /// <inheritdoc />
@@ -142,11 +150,14 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
 
     /// <summary>
     /// Ensures the cache for the current configuration.
-    /// TODO: Call this at a better place and time - so that we can remove this check before every GetById.
     /// </summary>
     public void EnsureCacheForCurrentConfiguration()
     {
         var configuration = this.GetCurrentGameConfiguration();
+        if (this._cache.ContainsKey(configuration))
+        {
+            return;
+        }
 
         lock (this._cacheLock)
         {
@@ -155,14 +166,19 @@ internal class ConfigurationTypeRepository<T> : IRepository<T>, IConfigurationTy
                 return;
             }
 
-            var dictionary = this._collectionSelector(configuration)
-                .Where(item => item is IIdentifiable)
-                .ToDictionary(item => ((IIdentifiable)item).Id, item => item);
-            this._cache.Add(configuration, dictionary);
-            foreach (var item in dictionary.Values)
+            var dictionary = new ConcurrentDictionary<Guid, T>();
+            foreach (var item in this._collectionSelector(configuration))
             {
-                ConfigurationIdReferenceResolver.Instance.AddReference((IIdentifiable)item);
+                if (item is IIdentifiable identifiable)
+                {
+                    dictionary[identifiable.Id] = item;
+                    ConfigurationIdReferenceResolver.Instance.AddReference(identifiable);
+                }
             }
+
+            // Publish the dictionary after populating ConfigurationIdReferenceResolver so readers
+            // observing a warmed cache never see missing JSON references.
+            this._cache.TryAdd(configuration, dictionary);
         }
     }
 

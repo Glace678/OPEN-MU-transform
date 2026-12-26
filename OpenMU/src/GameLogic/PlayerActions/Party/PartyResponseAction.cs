@@ -24,45 +24,60 @@ public class PartyResponseAction
             return;
         }
 
-        if (player.LastPartyRequester is null)
-        {
-            return;
-        }
-
+        var requester = player.LastPartyRequester;
+        player.LastPartyRequester = null;
         await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
 
-        if (!accepted)
+        if (requester is null || !accepted || player.Party is not null)
         {
-            player.LastPartyRequester = null;
-            return;
-        }
-
-        if (player.Party != null)
-        {
-            player.LastPartyRequester = null;
             return;
         }
 
         if (player.CurrentMiniGame?.Definition.AllowParty is false)
         {
-            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PartyNotPossibleDuringEvent)).ConfigureAwait(false);
-            player.LastPartyRequester = null;
+            await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PartyNotPossibleDuringEvent))
+                .ConfigureAwait(false);
             return;
         }
 
-        if (player.LastPartyRequester.Party != null)
+        if (!IsRequesterEligible(requester))
         {
-            // The Requester got a party already, so add him to his party
-            await player.LastPartyRequester.Party.AddAsync(player).ConfigureAwait(false);
-        }
-        else
-        {
-            var master = player.LastPartyRequester;
-            var party = player.GameContext.PartyManager.CreateParty();
-            await party.AddAsync(master).ConfigureAwait(false);
-            await party.AddAsync(player).ConfigureAwait(false);
+            return;
         }
 
-        player.LastPartyRequester = null;
+        if (requester.Party is { } existingParty)
+        {
+            if (!Equals(existingParty.PartyMaster, requester))
+            {
+                return;
+            }
+
+            await existingParty.AddAsync(player).ConfigureAwait(false);
+            return;
+        }
+
+        var party = player.GameContext.PartyManager.CreateParty();
+        if (!await party.AddAsync(requester).ConfigureAwait(false)
+            || !await party.AddAsync(player).ConfigureAwait(false))
+        {
+            await party.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static bool IsRequesterEligible(IPartyMember requester)
+    {
+        if (!requester.IsConnected)
+        {
+            return false;
+        }
+
+        if (requester is Player requesterPlayer)
+        {
+            return !requesterPlayer.IsDisposed
+                && !requesterPlayer.IsDisposing
+                && requesterPlayer.PlayerState.CurrentState == PlayerState.EnteredWorld;
+        }
+
+        return true;
     }
 }

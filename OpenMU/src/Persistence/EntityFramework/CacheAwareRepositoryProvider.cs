@@ -1,13 +1,15 @@
-﻿// <copyright file="CacheAwareRepositoryProvider.cs" company="MUnique">
+// <copyright file="CacheAwareRepositoryProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Persistence.EntityFramework;
 
+using System.Threading;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.DataModel;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.Interfaces;
+using MUnique.OpenMU.Persistence.EntityFramework.Json;
 
 /// <summary>
 /// This provider holds two other repository providers:
@@ -40,6 +42,8 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
     /// <inheritdoc />
     public IContextStack ContextStack { get; } = new ContextStack();
 
+    private CachingRepositoryProvider CachingProvider => Volatile.Read(ref this._cachingRepositoryProvider);
+
     /// <inheritdoc />
     public IRepository? GetRepository(Type objectType)
     {
@@ -49,7 +53,7 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
             return this._nonCachingRepositoryProvider.GetRepository(objectType);
         }
 
-        return this._cachingRepositoryProvider.GetRepository(objectType)
+        return this.CachingProvider.GetRepository(objectType)
                ?? this._nonCachingRepositoryProvider.GetRepository(objectType);
     }
 
@@ -63,7 +67,7 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
             return this._nonCachingRepositoryProvider.GetRepository<T>();
         }
 
-        return this._cachingRepositoryProvider.GetRepository<T>()
+        return this.CachingProvider.GetRepository<T>()
                ?? this._nonCachingRepositoryProvider.GetRepository<T>();
     }
 
@@ -78,26 +82,29 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
             return this._nonCachingRepositoryProvider.GetRepository<T, TRepository>();
         }
 
-        return this._cachingRepositoryProvider.GetRepository<T, TRepository>()
+        return this.CachingProvider.GetRepository<T, TRepository>()
                ?? this._nonCachingRepositoryProvider.GetRepository<T, TRepository>();
     }
 
     /// <inheritdoc />
     public void EnsureCachesForCurrentGameConfiguration()
     {
-        this._cachingRepositoryProvider.EnsureCachesForCurrentGameConfiguration();
+        this.CachingProvider.EnsureCachesForCurrentGameConfiguration();
     }
 
     /// <inheritdoc />
     public void ResetCache()
     {
-        this._cachingRepositoryProvider = new CachingRepositoryProvider(this._loggerFactory, this);
+        var nextProvider = new CachingRepositoryProvider(this._loggerFactory, this);
+        Interlocked.Exchange(ref this._cachingRepositoryProvider, nextProvider);
+        ConfigurationIdReferenceResolver.Instance.Clear();
     }
 
     /// <inheritdoc />
     public async ValueTask UpdateCachedInstanceAsync(object changedInstance)
     {
-        if (this._cachingRepositoryProvider.GetRepository(changedInstance.GetType().BaseType
+        var cachingProvider = this.CachingProvider;
+        if (cachingProvider.GetRepository(changedInstance.GetType().BaseType
             ?? changedInstance.GetType()) is IConfigurationTypeRepository repository)
         {
             repository.UpdateCachedInstances(changedInstance);
@@ -105,7 +112,7 @@ internal class CacheAwareRepositoryProvider : ICacheAwareRepositoryProvider, ICo
         else
         {
             // not all types have an own repository.
-            var gameConfigRepo = this._cachingRepositoryProvider.GetRepository<GameConfiguration>();
+            var gameConfigRepo = cachingProvider.GetRepository<GameConfiguration>();
             if (gameConfigRepo is null)
             {
                 return;

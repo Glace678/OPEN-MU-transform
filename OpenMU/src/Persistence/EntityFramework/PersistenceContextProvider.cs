@@ -1,4 +1,4 @@
-﻿// <copyright file="PersistenceContextProvider.cs" company="MUnique">
+// <copyright file="PersistenceContextProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -60,10 +60,12 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// <summary>
     /// Applies all pending updates to the database schema.
     /// </summary>
-    public async Task ApplyAllPendingUpdatesAsync()
+    /// <param name="cancellationToken">The cancellation token.</param>
+    public async Task ApplyAllPendingUpdatesAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         await using var installationContext = new EntityDataContext();
-        await installationContext.Database.MigrateAsync().ConfigureAwait(false);
+        await installationContext.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -158,9 +160,13 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     /// migrations — required when the database is provisioned externally and the connecting role is
     /// not permitted to create or drop databases.
     /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The disposable that should be disposed of when the data creation process is finished.</returns>
-    public async Task<IDisposable> ReCreateDatabaseAsync(bool dropExistingDatabase = true)
+    public async Task<IDisposable> ReCreateDatabaseAsync(
+        bool dropExistingDatabase = true,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var changePublisher = this._changeListener;
         this._changeListener = null;
         try
@@ -170,7 +176,7 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
                 try
                 {
                     await using var installationContext = new EntityDataContext();
-                    await installationContext.Database.EnsureDeletedAsync().ConfigureAwait(false);
+                    await installationContext.Database.EnsureDeletedAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (NpgsqlException)
                 {
@@ -178,7 +184,7 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
                 }
             }
 
-            await this.ApplyAllPendingUpdatesAsync().ConfigureAwait(false);
+            await this.ApplyAllPendingUpdatesAsync(cancellationToken).ConfigureAwait(false);
 
             // The configuration reference cache holds objects of the previous database; drop it
             // after the schema is (re)created so no stale references survive a recreation.
@@ -208,6 +214,7 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     public void ResetCache()
     {
         this.RepositoryProvider = new CacheAwareRepositoryProvider(this._loggerFactory, this._changeListener);
+        Json.ConfigurationIdReferenceResolver.Instance.Clear();
     }
 
     /// <inheritdoc />

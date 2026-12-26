@@ -1,4 +1,4 @@
-﻿// <copyright file="PlayerContext.cs" company="MUnique">
+// <copyright file="PlayerContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -104,9 +104,19 @@ internal class PlayerContext : CachingEntityFrameworkContext, IPlayerContext, IA
         }
 
         using var l = await this.Lock.LockAsync(cancellationToken).ConfigureAwait(false);
-        persistentHeader.Receiver = await this.Context.Set<Character>()
-            .FirstOrDefaultAsync(c => c.Name == letterHeader.ReceiverName, cancellationToken).ConfigureAwait(false);
-        return persistentHeader.Receiver != null;
+        var receiverId = await this.Context.Set<Character>()
+            .AsNoTracking()
+            .Where(c => c.Name == letterHeader.ReceiverName)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (receiverId is null)
+        {
+            return false;
+        }
+
+        persistentHeader.ReceiverId = receiverId.Value;
+        return true;
     }
 
     /// <inheritdoc />

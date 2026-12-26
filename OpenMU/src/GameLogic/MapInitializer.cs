@@ -1,4 +1,4 @@
-﻿// <copyright file="MapInitializer.cs" company="MUnique">
+// <copyright file="MapInitializer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -107,24 +107,29 @@ public class MapInitializer : IMapInitializer
             this._spawnedMonsters.AddOrUpdate(spawnArea, spawnedCount, (_, _) => spawnedCount);
         }
 
-        this._configurationChangeMediator?.RegisterForNew<MonsterSpawnArea, GameMap>(createdMap, async (spawnArea, map) =>
-        {
-            if (!Equals(spawnArea.GameMap, map.Definition))
+        if (this._configurationChangeMediator?.RegisterForNew<MonsterSpawnArea, GameMap>(
+            createdMap,
+            async (spawnArea, map) =>
             {
-                return;
-            }
-
-            short spawnedCount = 0;
-            for (int i = 0; i < spawnArea.Quantity; i++)
-            {
-                if (await this.InitializeSpawnAsync(i, map, spawnArea).ConfigureAwait(false) is not null)
+                if (!Equals(spawnArea.GameMap, map.Definition))
                 {
-                    spawnedCount++;
+                    return;
                 }
-            }
 
-            this._spawnedMonsters.AddOrUpdate(spawnArea, spawnedCount, (_, _) => spawnedCount);
-        });
+                short spawnedCount = 0;
+                for (int i = 0; i < spawnArea.Quantity; i++)
+                {
+                    if (await this.InitializeSpawnAsync(i, map, spawnArea).ConfigureAwait(false) is not null)
+                    {
+                        spawnedCount++;
+                    }
+                }
+
+                this._spawnedMonsters.AddOrUpdate(spawnArea, spawnedCount, (_, _) => spawnedCount);
+            }) is { } newSpawnRegistration)
+        {
+            createdMap.RegisterDisposable(newSpawnRegistration);
+        }
 
         this._logger.LogDebug("Finished creating monster instances for map {createdMap}", createdMap.Definition.Name);
     }
@@ -313,7 +318,7 @@ public class MapInitializer : IMapInitializer
             attackableNpc.RegisterDisposable(definitionRegistration);
         }
 
-        this._configurationChangeMediator?.RegisterObject(
+        if (this._configurationChangeMediator?.RegisterObject(
             spawnArea,
             spawnedObject,
             async (unregisterAction, area, o) =>
@@ -336,7 +341,6 @@ public class MapInitializer : IMapInitializer
                     if (newNpc is not null)
                     {
                         this._spawnedMonsters.AddOrUpdate(spawnArea, spawnArea.Quantity, (_, _) => spawnArea.Quantity);
-                        this.RegisterForConfigChanges(createdMap, area, newNpc);
                     }
 
                     return;
@@ -361,11 +365,16 @@ public class MapInitializer : IMapInitializer
             {
                 await o.DisposeAsync().ConfigureAwait(false);
                 this._spawnedMonsters.TryRemove(spawnArea, out var _);
-            });
-
-        if (spawnedObject.Definition.MerchantStore is { } merchantStore)
+            }) is { } spawnAreaRegistration)
         {
-            this._configurationChangeMediator?.RegisterObject(merchantStore, spawnedObject, async (_, itemStorage, o) =>
+            spawnedObject.RegisterDisposable(spawnAreaRegistration);
+        }
+
+        if (spawnedObject.Definition.MerchantStore is { } merchantStore
+            && this._configurationChangeMediator?.RegisterObject(
+                merchantStore,
+                spawnedObject,
+                async (_, itemStorage, o) =>
             {
                 await o.ForEachObservingAsync<Player>(
                     async player =>
@@ -378,7 +387,9 @@ public class MapInitializer : IMapInitializer
                         }
                     },
                     false).ConfigureAwait(false);
-            });
+            }) is { } merchantStoreRegistration)
+        {
+            spawnedObject.RegisterDisposable(merchantStoreRegistration);
         }
     }
 

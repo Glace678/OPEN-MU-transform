@@ -1,4 +1,4 @@
-﻿// <copyright file="ListAdapter.cs" company="MUnique">
+// <copyright file="ListAdapter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -41,10 +41,20 @@ public class ListAdapter<TClass, TEfCore> : CollectionAdapter<TClass, TEfCore>, 
                 throw new ArgumentException($"The item needs to be of type {typeof(TEfCore)}.", nameof(value));
             }
 
-            var oldItem = this._rawList[index];
-            this._rawList[index] = efCoreItem;
-            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
-                efCoreItem, oldItem, index));
+            if (this.HasCollectionChangedSubscribers)
+            {
+                var oldItem = this._rawList[index];
+                this._rawList[index] = efCoreItem;
+                this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+                    NotifyCollectionChangedAction.Replace,
+                    efCoreItem,
+                    oldItem,
+                    index));
+            }
+            else
+            {
+                this._rawList[index] = efCoreItem;
+            }
         }
     }
 
@@ -68,14 +78,30 @@ public class ListAdapter<TClass, TEfCore> : CollectionAdapter<TClass, TEfCore>, 
         }
 
         this._rawList.Insert(index, efCoreItem);
-        this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, efCoreItem, index));
+        if (this.HasCollectionChangedSubscribers)
+        {
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+                NotifyCollectionChangedAction.Add,
+                efCoreItem,
+                index));
+        }
     }
 
     /// <inheritdoc />
     public void RemoveAt(int index)
     {
-        var removedItem = this._rawList[index];
-        this._rawList.RemoveAt(index);
-        this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removedItem, index));
+        if (this.HasCollectionChangedSubscribers)
+        {
+            var removedItem = this._rawList[index];
+            this._rawList.RemoveAt(index);
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+                NotifyCollectionChangedAction.Remove,
+                removedItem,
+                index));
+        }
+        else
+        {
+            this._rawList.RemoveAt(index);
+        }
     }
 }

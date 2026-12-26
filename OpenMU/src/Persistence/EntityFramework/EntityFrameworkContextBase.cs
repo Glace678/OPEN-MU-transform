@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.Persistence.EntityFramework;
 
 using System.Collections;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -25,7 +26,9 @@ internal class EntityFrameworkContextBase : IContext
     private readonly bool _isOwner;
     private readonly IConfigurationChangeListener? _changeListener;
     private readonly AsyncLock _lock = new();
+    private readonly object _postCommitActionsLock = new();
     private readonly ILogger _logger;
+    private List<Func<ValueTask>>? _postCommitActions;
     private bool _isDisposed;
     private int _notificationSuspensions;
 
@@ -56,7 +59,14 @@ internal class EntityFrameworkContextBase : IContext
     ~EntityFrameworkContextBase() => this.Dispose(false);
 
     /// <inheritdoc />
-    public bool HasChanges => this.Context.ChangeTracker.HasChanges();
+    public bool HasChanges
+    {
+        get
+        {
+            using var l = this._lock.Lock();
+            return this.Context.ChangeTracker.HasChanges();
+        }
+    }
 
     /// <summary>
     /// Gets the entity framework context.
@@ -89,70 +99,48 @@ internal class EntityFrameworkContextBase : IContext
         // The mutation is a single, quick operation, so a bounded retry lands on a stable moment
         // instead of failing the whole save - which would otherwise leave the session unpersisted and
         // roll the player back on relog.
-        // Keep the failed write and its reconciliation in the same unit-of-work
-        // lock. No other save may advance the tracked state between them.
-        using var saveLock = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
+        // Keep each write attempt and its failed-write reconciliation in the same
+        // lock scope, then release the lock before retry backoff delays so waiting
+        // callers are not blocked across Task.Delay.
         const int maxAttempts = 3;
         var attempt = 0;
         while (true)
         {
             attempt++;
-            try
+            int retryDelayMs;
+            using (await this._lock.LockAsync(cancellationToken).ConfigureAwait(false))
             {
-                return await this.SaveChangesCoreAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (DbUpdateConcurrencyException ex) when (attempt < maxAttempts)
-            {
-                this._logger.LogWarning(ex,
-                    "Optimistic concurrency conflict while saving (attempt {Attempt}/{MaxAttempts}); merging and retrying.", attempt, maxAttempts);
-
-                // Only the rows EF identified are stale. Do not DetectChanges or
-                // snapshot every attribute, navigation and bag item in the session.
-                foreach (var entry in ex.Entries)
+                try
                 {
-                    if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+                    var result = await this.SaveChangesCoreAsync(cancellationToken).ConfigureAwait(false);
+                    if (result)
                     {
-                        throw;
+                        await this.RunPostCommitActionsAsync().ConfigureAwait(false);
                     }
 
-                    var database = await entry.GetDatabaseValuesAsync(cancellationToken).ConfigureAwait(false);
-                    if (database is null)
-                    {
-                        if (entry.State != EntityState.Deleted)
-                        {
-                            // Do not report a successful save or resurrect a row
-                            // which someone else removed. Keep local intent tracked.
-                            throw;
-                        }
-
-                        entry.State = EntityState.Detached; // already deleted
-                        continue;
-                    }
-
-                    var unchanged = entry.State == EntityState.Modified
-                        ? entry.Properties.Where(p => !p.IsModified && !p.Metadata.IsPrimaryKey()).ToArray()
-                        : [];
-                    entry.OriginalValues.SetValues(database);
-                    foreach (var property in unchanged)
-                    {
-                        property.CurrentValue = database[property.Metadata];
-                        property.IsModified = false;
-                    }
+                    return result;
                 }
+                catch (DbUpdateConcurrencyException ex) when (attempt < maxAttempts)
+                {
+                    this._logger.LogWarning(ex,
+                        "Optimistic concurrency conflict while saving (attempt {Attempt}/{MaxAttempts}); merging and retrying.", attempt, maxAttempts);
+                    await this.ReconcileConcurrencyConflictAsync(ex, cancellationToken).ConfigureAwait(false);
+                    retryDelayMs = attempt * 10;
+                }
+                catch (InvalidOperationException ex) when (attempt < maxAttempts && IsConcurrentEnumerationConflict(ex))
+                {
+                    // A player's entities can be mutated by game logic on a non-serialized flow (e.g.
+                    // item destruction on an attacker's combat thread), so change detection can fail
+                    // while enumerating a tracked collection. Nothing is stale or conflicting here, so
+                    // the correct handling is a plain retry on a stable moment. We must NOT Reload:
+                    // that would discard the caller's pending changes and silently lose the save.
+                    this._logger.LogWarning(ex,
+                        "Concurrent collection change while saving (attempt {Attempt}/{MaxAttempts}); retrying without reloading.", attempt, maxAttempts);
+                    retryDelayMs = attempt * 10;
+                }
+            }
 
-                await Task.Delay(attempt * 10, cancellationToken).ConfigureAwait(false);
-            }
-            catch (InvalidOperationException ex) when (attempt < maxAttempts && IsConcurrentEnumerationConflict(ex))
-            {
-                // A player's entities can be mutated by game logic on a non-serialized flow (e.g.
-                // item destruction on an attacker's combat thread), so change detection can fail
-                // while enumerating a tracked collection. Nothing is stale or conflicting here, so
-                // the correct handling is a plain retry on a stable moment. We must NOT Reload:
-                // that would discard the caller's pending changes and silently lose the save.
-                this._logger.LogWarning(ex,
-                    "Concurrent collection change while saving (attempt {Attempt}/{MaxAttempts}); retrying without reloading.", attempt, maxAttempts);
-                await Task.Delay(attempt * 10, cancellationToken).ConfigureAwait(false);
-            }
+            await Task.Delay(retryDelayMs, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -273,10 +261,11 @@ internal class EntityFrameworkContextBase : IContext
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> DeleteAsync<T>(T obj)
+    public async ValueTask<bool> DeleteAsync<T>(T obj, CancellationToken cancellationToken = default)
         where T : class
     {
-        using var l = await this._lock.LockAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        using var l = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
 
         var result = false;
         var entry = this.Context.Entry(obj);
@@ -305,10 +294,10 @@ internal class EntityFrameworkContextBase : IContext
     }
 
     /// <inheritdoc/>
-    public async Task<T?> GetByIdAsync<T>(Guid id, CancellationToken cancellationToken)
+    public async Task<T?> GetByIdAsync<T>(Guid id, CancellationToken cancellationToken = default)
         where T : class
     {
-        using var l = await this._lock.LockAsync(cancellationToken);
+        using var l = await this._lock.LockAsync(cancellationToken).ConfigureAwait(false);
         using var context = this.RepositoryProvider.ContextStack.UseContext(this);
         return await this.GetRepository<T>().GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
     }
@@ -387,17 +376,61 @@ internal class EntityFrameworkContextBase : IContext
         => entityType.GetSchema() == SchemaNames.Configuration;
 
     /// <summary>
+    /// Registers an asynchronous callback to run once <see cref="SaveChangesAsync"/> commits.
+    /// If the context is disposed or saving fails without committing, the callback is discarded.
+    /// </summary>
+    /// <param name="action">The post-commit action to invoke.</param>
+    internal void RegisterPostCommitAction(Func<ValueTask> action)
+    {
+        lock (this._postCommitActionsLock)
+        {
+            this._postCommitActions ??= new List<Func<ValueTask>>();
+            this._postCommitActions.Add(action);
+        }
+    }
+
+    /// <summary>
     /// Releases unmanaged and - optionally - managed resources.
     /// </summary>
     /// <param name="dispose"><c>true</c> to release both managed and unmanaged resources; <c>false</c> to release only unmanaged resources.</param>
     protected virtual void Dispose(bool dispose)
     {
-        if (!dispose || !this._isOwner)
+        if (!dispose)
+        {
+            return;
+        }
+
+        lock (this._postCommitActionsLock)
+        {
+            this._postCommitActions = null;
+        }
+
+        if (!this._isOwner)
         {
             return;
         }
 
         this.Context.Dispose();
+    }
+
+    private async ValueTask RunPostCommitActionsAsync()
+    {
+        List<Func<ValueTask>>? actions;
+        lock (this._postCommitActionsLock)
+        {
+            actions = this._postCommitActions;
+            this._postCommitActions = null;
+        }
+
+        if (actions is null)
+        {
+            return;
+        }
+
+        foreach (var action in actions)
+        {
+            await action().ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -412,6 +445,45 @@ internal class EntityFrameworkContextBase : IContext
     {
         return exception is InvalidOperationException
             && exception.Message.Contains("Collection was modified", StringComparison.Ordinal);
+    }
+
+    private async ValueTask ReconcileConcurrencyConflictAsync(
+        DbUpdateConcurrencyException ex,
+        CancellationToken cancellationToken)
+    {
+        // Only the rows EF identified are stale. Do not DetectChanges or
+        // snapshot every attribute, navigation and bag item in the session.
+        foreach (var entry in ex.Entries)
+        {
+            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+            {
+                ExceptionDispatchInfo.Capture(ex).Throw();
+            }
+
+            var database = await entry.GetDatabaseValuesAsync(cancellationToken).ConfigureAwait(false);
+            if (database is null)
+            {
+                if (entry.State != EntityState.Deleted)
+                {
+                    // Do not report a successful save or resurrect a row
+                    // which someone else removed. Keep local intent tracked.
+                    ExceptionDispatchInfo.Capture(ex).Throw();
+                }
+
+                entry.State = EntityState.Detached; // already deleted
+                continue;
+            }
+
+            var unchanged = entry.State == EntityState.Modified
+                ? entry.Properties.Where(p => !p.IsModified && !p.Metadata.IsPrimaryKey()).ToArray()
+                : [];
+            entry.OriginalValues.SetValues(database);
+            foreach (var property in unchanged)
+            {
+                property.CurrentValue = database[property.Metadata];
+                property.IsModified = false;
+            }
+        }
     }
 
     private async ValueTask<bool> SaveChangesCoreAsync(CancellationToken cancellationToken)

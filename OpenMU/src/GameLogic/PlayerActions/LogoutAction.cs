@@ -1,9 +1,10 @@
-﻿// <copyright file="LogoutAction.cs" company="MUnique">
+// <copyright file="LogoutAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.GameLogic.PlayerActions;
 
+using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.GameLogic.Views.Login;
 
 /// <summary>
@@ -18,21 +19,44 @@ public class LogoutAction
     /// <param name="logoutType">Type of the logout.</param>
     public async ValueTask LogoutAsync(Player player, LogoutType logoutType)
     {
-        await player.RemoveFromGameAsync().ConfigureAwait(false);
+        if (!Enum.IsDefined(logoutType))
+        {
+            player.Logger.LogWarning("Rejected logout with undefined LogoutType {LogoutType}.", logoutType);
+            return;
+        }
 
-        if (logoutType == LogoutType.CloseGame)
+        var currentState = player.PlayerState.CurrentState;
+        if (currentState is null || currentState.IsDisconnectedOrFinished() || !IsInGameState(currentState))
+        {
+            player.Logger.LogWarning(
+                "Ignored logout ({LogoutType}) outside in-game state ({CurrentState}).",
+                logoutType,
+                currentState);
+            return;
+        }
+
+        if (logoutType is LogoutType.CloseGame or LogoutType.BackToServerSelection)
         {
             await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
             await player.DisconnectAsync().ConfigureAwait(false);
+            return;
         }
-        else
-        {
-            if (logoutType == LogoutType.BackToCharacterSelection)
-            {
-                await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
-            }
 
-            await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
-        }
+        await player.RemoveFromGameAsync().ConfigureAwait(false);
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await player.InvokeViewPlugInAsync<ILogoutPlugIn>(p => p.LogoutAsync(logoutType)).ConfigureAwait(false);
+    }
+
+    private static bool IsInGameState(State state)
+    {
+        return state == PlayerState.EnteredWorld
+            || state == PlayerState.ChangingMap
+            || state == PlayerState.Dead
+            || state == PlayerState.NpcDialogOpened
+            || state == PlayerState.PartyRequest
+            || state == PlayerState.GuildRequest
+            || state == PlayerState.TradeRequested
+            || state == PlayerState.TradeOpened
+            || state == PlayerState.TradeButtonPressed;
     }
 }

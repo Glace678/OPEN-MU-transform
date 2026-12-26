@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ConnectionSettings xmlns="http://www.munique.net/ConnectionSettings">
   <!--
     SECURITY (75-01): Plaintext passwords are NO LONGER stored in this file.
@@ -13,12 +13,20 @@
     If a required password variable is unset, the application FAILS FAST at startup
     (it does NOT fall back to a default password).
     Existing deployed credentials must be rotated out-of-band; see the delivery checklist.
+
+    TUNING (OMU-07): Per-role pool budgets sum to 85 (< PostgreSQL default max_connections=100).
+    Optional positive-integer environment variable overrides:
+      OPENMU_DB_ADMIN_MAX_POOL_SIZE / OPENMU_DB_CONFIG_MAX_POOL_SIZE /
+      OPENMU_DB_ACCOUNT_MAX_POOL_SIZE / OPENMU_DB_FRIEND_MAX_POOL_SIZE /
+      OPENMU_DB_GUILD_MAX_POOL_SIZE
+      OPENMU_DB_MAX_AUTO_PREPARE
+      OPENMU_DB_OLTP_COMMAND_TIMEOUT
   -->
   <Connections>
     <Connection>
       <!-- The user role of this context should have rights to create/update a database and user roles. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.EntityDataContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=15;Command Timeout=120;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
@@ -26,43 +34,43 @@
            created before the game database exists. This schema is deliberately not granted to any
            of the game server roles, so a game server can't read or modify admin panel credentials. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.AdminAuth.AdminPanelContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=15;Command Timeout=120;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The user role of this context should have rights to select/insert/update/delete data in all schemas. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.TypedContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=postgres;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=15;Command Timeout=120;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The user role of this context should have rights to select the config schema -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.ConfigurationContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=config;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=config;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=15;Max Auto Prepare=64;Auto Prepare Min Usages=2;Command Timeout=120;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The account context should connect with a user with less privileges. It should not be allowed to edit configuration tables, for example. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.AccountContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=account;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=account;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=35;Max Auto Prepare=64;Auto Prepare Min Usages=2;Command Timeout=30;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The trade context should connect with a user with less privileges. It should just be allowed to edit the item table. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.TradeContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=account;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=account;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=35;Max Auto Prepare=64;Auto Prepare Min Usages=2;Command Timeout=30;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The friend context should connect with a user with less privileges. It should not be allowed to edit configuration tables, for example. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.FriendContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=friend;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=friend;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=10;Max Auto Prepare=64;Auto Prepare Min Usages=2;Command Timeout=30;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
     <Connection>
       <!-- The guild context should connect with a user with less privileges. It should not be allowed to edit Guild and GuildMember and to read the Character table. -->
       <ContextTypeName>MUnique.OpenMU.Persistence.EntityFramework.GuildContext</ContextTypeName>
-      <ConnectionString>Server=localhost;Port=5432;User Id=guild;Password=__SET_BY_ENV__;Database=openmu;Command Timeout=120;</ConnectionString>
+      <ConnectionString>Server=localhost;Port=5432;User Id=guild;Password=__SET_BY_ENV__;Database=openmu;Maximum Pool Size=10;Max Auto Prepare=64;Auto Prepare Min Usages=2;Command Timeout=30;</ConnectionString>
       <DatabaseEngine>Npgsql</DatabaseEngine>
     </Connection>
   </Connections>

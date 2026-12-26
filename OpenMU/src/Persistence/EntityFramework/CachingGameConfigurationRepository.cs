@@ -1,4 +1,4 @@
-﻿// <copyright file="CachingGameConfigurationRepository.cs" company="MUnique">
+// <copyright file="CachingGameConfigurationRepository.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -54,13 +54,32 @@ internal class CachingGameConfigurationRepository : CachingGenericRepository<Gam
     }
 
     /// <inheritdoc />
-    public override async ValueTask<IEnumerable<GameConfiguration>> GetAllAsync(CancellationToken cancellationToken = default)
+    public override async ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
     {
-        if (this.RepositoryProvider.ContextStack.GetCurrentContext() is not EntityFrameworkContextBase currentContext)
+        var results = new Dictionary<Guid, object>();
+        foreach (var id in ids.Distinct())
         {
-            throw new InvalidOperationException("There is no current context set.");
+            if (id == Guid.Empty)
+            {
+                continue;
+            }
+
+            if (await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } config)
+            {
+                results[id] = config;
+            }
         }
 
+        return results;
+    }
+
+    /// <inheritdoc />
+    public override async ValueTask<IEnumerable<GameConfiguration>> GetAllAsync(
+        CancellationToken cancellationToken = default)
+    {
+        using var currentContext = this.GetContext();
         var database = currentContext.Context.Database;
         await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try

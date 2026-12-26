@@ -40,31 +40,16 @@ using Nito.AsyncEx;
 /// <summary>Manages character selection, world entry and ordered session teardown.</summary>
 public partial class Player
 {
+    private readonly AsyncLock _worldLifecycleLock = new();
+
     private TaskCompletionSource? _disconnectCompletion;
 
     /// <summary>
     /// Sets the selected character.
     /// </summary>
     /// <param name="character">The character.</param>
-    public async ValueTask SetSelectedCharacterAsync(Character? character)
-    {
-        if (this._selectedCharacter == character)
-        {
-            return;
-        }
-
-        if (character is null)
-        {
-            await this.LeaveSelectedCharacterAsync().ConfigureAwait(false);
-            return;
-        }
-
-        this._selectedCharacter = character;
-        await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
-        await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-        this._appearanceData.RaiseAppearanceChanged();
-    }
+    public ValueTask SetSelectedCharacterAsync(Character? character)
+        => this.RunPersistenceExclusiveAsync(() => this.SetSelectedCharacterLockedAsync(character));
 
     /// <summary>
     /// Disconnects the player from the game. Recursive connection callbacks do not join themselves.
@@ -90,36 +75,12 @@ public partial class Player
         await this.RunPersistenceExclusiveAsync(this.RemoveSinglePlayerStateFromGameAsync).ConfigureAwait(false);
     }
 
-    private async ValueTask RemoveSinglePlayerStateFromGameAsync()
-    {
-        await this.HandleMoveToNextSafezoneAsync().ConfigureAwait(false);
-
-        await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
-
-        if (this.ShopStorage is { } shopStorage)
-        {
-            using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
-            {
-                shopStorage.StoreOpen = false;
-            }
-        }
-
-        await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
-
-        this.OpenedNpc = null;
-
-        await this.SetSelectedCharacterAsync(null).ConfigureAwait(false);
-        await this.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
-
-        try
-        {
-            await this.SaveProgressAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            this.Logger.LogError(ex, "Couldn't save when leaving the game. Player: {player}", this);
-        }
-    }
+    /// <summary>
+    /// Runs an asynchronous operation serialized by this player's map-transition gate.
+    /// </summary>
+    /// <param name="work">The operation to execute.</param>
+    internal ValueTask RunSerializedMapTransitionAsync(Func<ValueTask> work)
+        => this._mapTransitions.RunSerializedTransitionAsync(work);
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
@@ -150,12 +111,11 @@ public partial class Player
         this._petCommandManager = null;
         this.LastAttackedTarget.SetTarget(null);
 
-        await this.RunPersistenceExclusiveAsync(() =>
-        {
-            this.PersistenceContext.Dispose();
-            return ValueTask.CompletedTask;
-        }).ConfigureAwait(false);
+        await this._persistence.DisposeContextAsync().ConfigureAwait(false);
+        await this._summon.RemoveAsync().ConfigureAwait(false);
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
+        this.UnsubscribeAttributeHandlers();
+        this.DisposeCurrentMapPowerUps();
         await this._observerToWorldViewAdapter.ClearObservingObjectsListAsync().ConfigureAwait(false);
         this._observerToWorldViewAdapter.Dispose();
         this._movement.Dispose();
@@ -166,7 +126,10 @@ public partial class Player
         this.PlayerDisconnected = null;
         this.PlayerEnteredWorld = null;
         this.PlayerLeftWorld = null;
+        this.PlayerEnteredMap = null;
+        this.PlayerLeftMap = null;
         this.PlayerPickedUpItem = null;
+        this.Died = null;
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
@@ -177,6 +140,48 @@ public partial class Player
     protected virtual async ValueTask InternalDisconnectAsync()
     {
         await this.RemoveFromGameAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask SetSelectedCharacterLockedAsync(Character? character)
+    {
+        using (await this._worldLifecycleLock.LockAsync().ConfigureAwait(false))
+        {
+            await this.SetSelectedCharacterCoreAsync(character).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask RemoveSinglePlayerStateFromGameAsync()
+    {
+        using (await this._worldLifecycleLock.LockAsync().ConfigureAwait(false))
+        {
+            await this.HandleMoveToNextSafezoneAsync().ConfigureAwait(false);
+
+            await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
+
+            if (this.ShopStorage is { } shopStorage)
+            {
+                using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+                {
+                    shopStorage.StoreOpen = false;
+                }
+            }
+
+            await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
+
+            this.OpenedNpc = null;
+
+            await this.SetSelectedCharacterCoreAsync(null).ConfigureAwait(false);
+            await this.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            await this.SaveProgressAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(ex, "Couldn't save when leaving the game. Player: {player}", this);
+        }
     }
 
     private ValueTask BeginDisconnectAsync(bool join)
@@ -291,53 +296,92 @@ public partial class Player
         }
     }
 
-    private async ValueTask LeaveSelectedCharacterAsync()
+    private async ValueTask SetSelectedCharacterCoreAsync(Character? character)
     {
-        if (this._muHelperLazy.IsValueCreated)
+        if (this._selectedCharacter == character)
         {
-            await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
+            return;
         }
 
-        this.RemovePetCommandManager();
-        this.LastAttackedTarget.SetTarget(null);
-        this._comboStateLazy = null;
-        lock (this._skillCooldowns)
+        if (character is null)
         {
-            this._skillCooldowns.Clear();
+            await this.LeaveSelectedCharacterAsync().ConfigureAwait(false);
+            return;
         }
+
+        this._selectedCharacter = character;
+        await this.OnPlayerEnteredWorldAsync().ConfigureAwait(false);
+        await this.PlayerEnteredWorld.SafeInvokeAsync(this).ConfigureAwait(false);
 
         this._appearanceData.RaiseAppearanceChanged();
+    }
 
-        await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
-
-        (this.SkillList as IDisposable)?.Dispose();
-        this.SkillList = null;
-
-        if (this.DuelRoom is { } duelRoom)
+    private async ValueTask LeaveSelectedCharacterAsync()
+    {
+        try
         {
-            if (!duelRoom.IsDuelist(this))
+            if (this._muHelperLazy.IsValueCreated)
             {
-                await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+                await this._muHelperLazy.Value.StopAsync().ConfigureAwait(false);
             }
-            else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+
+            this.RemovePetCommandManager();
+            await this._summon.RemoveAsync().ConfigureAwait(false);
+            this.LastAttackedTarget.SetTarget(null);
+            this._comboStateLazy = null;
+            lock (this._skillCooldowns)
             {
-                // The other player did not respond (or the duel did not start yet); without this,
-                // the room and the other player's duel state would leak until a server restart.
-                await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+                this._skillCooldowns.Clear();
             }
-            else if (duelRoom.State is DuelState.DuelStarted)
+
+            this._appearanceData.RaiseAppearanceChanged();
+
+            await this.PlayerLeftWorld.SafeInvokeAsync(this).ConfigureAwait(false);
+
+            (this.SkillList as IDisposable)?.Dispose();
+            this.SkillList = null;
+
+            if (this.DuelRoom is { } duelRoom)
             {
-                await duelRoom.CancelDuelAsync().ConfigureAwait(false);
-                if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                if (!duelRoom.IsDuelist(this))
                 {
-                    await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                    await duelRoom.RemoveSpectatorAsync(this).ConfigureAwait(false);
+                }
+                else if (duelRoom.State is DuelState.DuelRequested or DuelState.DuelAccepted)
+                {
+                    // The other player did not respond (or the duel did not start yet); without this,
+                    // the room and the other player's duel state would leak until a server restart.
+                    await duelRoom.ResetAndDisposeAsync(DuelStartResult.FailedByError).ConfigureAwait(false);
+                }
+                else if (duelRoom.State is DuelState.DuelStarted)
+                {
+                    await duelRoom.CancelDuelAsync().ConfigureAwait(false);
+                    if (this.GameContext.Configuration.DuelConfiguration?.Exit is { } exit)
+                    {
+                        await this._mapTransitions.PlaceAtGateAsync(exit).ConfigureAwait(false);
+                    }
                 }
             }
         }
+        finally
+        {
+            this.DuelRoom = null;
+            this.UnsubscribeAttributeHandlers();
+            this.DisposeCurrentMapPowerUps();
+            this._selectedCharacter = null;
+        }
+    }
 
-        this.DuelRoom = null;
+    private void UnsubscribeAttributeHandlers()
+    {
+        if (this.Attributes is not { } attributes)
+        {
+            return;
+        }
 
-        this._selectedCharacter = null;
+        attributes.AttributeValueChanged -= this.OnAttributeValueChanged;
+        attributes.GetOrCreateAttribute(Stats.TransformationSkin).ValueChanged -= this.OnTransformationSkinChanged;
+        attributes.GetOrCreateAttribute(Stats.AmmunitionAmount).ValueChanged -= this.OnAmmunitionAmountChanged;
     }
 
     private async ValueTask OnPlayerEnteredWorldAsync()

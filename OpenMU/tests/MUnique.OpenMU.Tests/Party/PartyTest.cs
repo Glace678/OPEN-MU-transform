@@ -1,4 +1,4 @@
-﻿// <copyright file="PartyTest.cs" company="MUnique">
+// <copyright file="PartyTest.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -388,6 +388,191 @@ public class PartyTest
         await party.KickPlayerAsync(200).ConfigureAwait(false);
 
         Assert.That(party.PartyList, Has.Count.EqualTo(3));
+    }
+
+    /// <summary>
+    /// Tests that accepting a party invite from a disposed requester does not create a party.
+    /// </summary>
+    [Test]
+    public async ValueTask PartyResponseRejectsDisposedRequesterAsync()
+    {
+        var handler = new PartyResponseAction();
+        var player = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        var requester = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        player.LastPartyRequester = requester;
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.PartyRequest).ConfigureAwait(false);
+        await requester.DisposeAsync().ConfigureAwait(false);
+
+        await handler.HandleResponseAsync(player, true).ConfigureAwait(false);
+
+        Assert.That(player.Party, Is.Null);
+        Assert.That(requester.Party, Is.Null);
+        Assert.That(player.LastPartyRequester, Is.Null);
+        Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+    }
+
+    /// <summary>
+    /// Tests that accepting a party invite from a disconnected requester does not create a party.
+    /// </summary>
+    [Test]
+    public async ValueTask PartyResponseRejectsDisconnectedRequesterAsync()
+    {
+        var handler = new PartyResponseAction();
+        var player = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        var requester = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        player.LastPartyRequester = requester;
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.PartyRequest).ConfigureAwait(false);
+        await requester.PlayerState.TryAdvanceToAsync(PlayerState.Disconnected).ConfigureAwait(false);
+
+        await handler.HandleResponseAsync(player, true).ConfigureAwait(false);
+
+        Assert.That(player.Party, Is.Null);
+        Assert.That(requester.Party, Is.Null);
+        Assert.That(player.LastPartyRequester, Is.Null);
+        Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+    }
+
+    /// <summary>
+    /// Tests that accepting a party invite from a requester who is no longer party master is rejected.
+    /// </summary>
+    [Test]
+    public async ValueTask PartyResponseRejectsNonMasterRequesterAsync()
+    {
+        var handler = new PartyResponseAction();
+        var party = await this.CreatePartyWithMembersAsync(2).ConfigureAwait(false);
+        var nonMaster = (Player)party.PartyList[1];
+        var target = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        target.LastPartyRequester = nonMaster;
+        await target.PlayerState.TryAdvanceToAsync(PlayerState.PartyRequest).ConfigureAwait(false);
+
+        await handler.HandleResponseAsync(target, true).ConfigureAwait(false);
+
+        Assert.That(target.Party, Is.Null);
+        Assert.That(party.PartyList, Does.Not.Contain(target));
+        Assert.That(target.LastPartyRequester, Is.Null);
+        Assert.That(target.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+    }
+
+    /// <summary>
+    /// Tests that responding when <see cref="IPartyMember.LastPartyRequester"/> is null restores EnteredWorld.
+    /// </summary>
+    [Test]
+    public async ValueTask PartyResponseRestoresEnteredWorldWhenRequesterIsNullAsync()
+    {
+        var handler = new PartyResponseAction();
+        var player = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+        player.LastPartyRequester = null;
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.PartyRequest).ConfigureAwait(false);
+
+        await handler.HandleResponseAsync(player, true).ConfigureAwait(false);
+
+        Assert.That(player.Party, Is.Null);
+        Assert.That(player.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+    }
+
+    /// <summary>
+    /// Tests that concurrent <see cref="Party.AddAsync"/> calls leave a player in at most one party.
+    /// </summary>
+    [Test]
+    public async ValueTask ConcurrentAddAsyncLeavesPlayerInAtMostOnePartyAsync()
+    {
+        for (var iteration = 0; iteration < 25; iteration++)
+        {
+            var manager = new PartyManager(5, new NullLogger<Party>());
+            await using var partyA = manager.CreateParty();
+            await using var partyB = manager.CreateParty();
+            var masterA = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+            var masterB = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+            var joiner = await this.CreatePartyMemberAsync().ConfigureAwait(false);
+            await partyA.AddAsync(masterA).ConfigureAwait(false);
+            await partyB.AddAsync(masterB).ConfigureAwait(false);
+
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var joinA = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                return await partyA.AddAsync(joiner).ConfigureAwait(false);
+            });
+            var joinB = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                return await partyB.AddAsync(joiner).ConfigureAwait(false);
+            });
+
+            gate.SetResult();
+            var results = await Task.WhenAll(joinA, joinB).ConfigureAwait(false);
+
+            Assert.That(results.Any(r => r), Is.True);
+            var inA = partyA.PartyList.Contains(joiner);
+            var inB = partyB.PartyList.Contains(joiner);
+            Assert.That(inA ^ inB, Is.True);
+            Assert.That(joiner.Party, Is.SameAs(inA ? partyA : partyB));
+        }
+    }
+
+    /// <summary>
+    /// Tests that <see cref="PartyKickAction.KickPlayerAsync"/> racing against concurrent exits
+    /// never throws <see cref="IndexOutOfRangeException"/> or leaves inconsistent party membership.
+    /// </summary>
+    [Test]
+    public async ValueTask ConcurrentKickActionAndMemberExitNeverThrowsAsync()
+    {
+        for (var iteration = 0; iteration < 25; iteration++)
+        {
+            await using var party = await this.CreatePartyWithMembersAsync(4).ConfigureAwait(false);
+            var master = (Player)party.PartyList[0];
+            var exitingMember = (Player)party.PartyList[1];
+            var stableMember = (Player)party.PartyList[2];
+
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var exitTask = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                await party.KickMySelfAsync(exitingMember).ConfigureAwait(false);
+            });
+            var kickTask = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                await this._kickAction.KickPlayerAsync(master, 3).ConfigureAwait(false);
+            });
+
+            gate.SetResult();
+            await Task.WhenAll(exitTask, kickTask).ConfigureAwait(false);
+
+            Assert.That(party.PartyList, Does.Not.Contain(exitingMember));
+            Assert.That(party.PartyList, Does.Contain(master));
+            Assert.That(party.PartyList, Does.Contain(stableMember));
+            Assert.That(stableMember.Party, Is.SameAs(party));
+        }
+    }
+
+    /// <summary>
+    /// Tests that kicking a resolved member by identity removes only that member even after an earlier
+    /// member exits and shifts another member into the old slot index.
+    /// </summary>
+    [Test]
+    public async ValueTask KickMemberByIdentityDoesNotKickShiftedBystanderAsync()
+    {
+        await using var party = await this.CreatePartyWithMembersAsync(4).ConfigureAwait(false);
+        var master = (Player)party.PartyList[0];
+        var exitingMember = (Player)party.PartyList[1];
+        var target = (Player)party.PartyList[2];
+        var bystander = (Player)party.PartyList[3];
+
+        // Member 1 exits, shifting bystander into index 2 (target's former slot).
+        await party.KickMySelfAsync(exitingMember).ConfigureAwait(false);
+        Assert.That(party.PartyList[2], Is.SameAs(bystander));
+
+        // Kicking the previously resolved target removes target, not bystander.
+        await party.KickMemberAsync(master, target).ConfigureAwait(false);
+        Assert.That(party.PartyList, Does.Not.Contain(target));
+        Assert.That(party.PartyList, Does.Contain(bystander));
+        Assert.That(bystander.Party, Is.SameAs(party));
+
+        // Repeating the kick for an already-removed target is a no-op and never kicks bystander.
+        await party.KickMemberAsync(master, target).ConfigureAwait(false);
+        Assert.That(party.PartyList, Does.Contain(bystander));
+        Assert.That(party.PartyList, Has.Count.EqualTo(2));
     }
 
     private static IGameServerContext CreateGameServerContext(IFriendServer friendServer)

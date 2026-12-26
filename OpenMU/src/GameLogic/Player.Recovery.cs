@@ -198,6 +198,11 @@ public partial class Player
         "Catching all Exceptions.")]
     private async void OnAttributeValueChanged(object? sender, IAttribute attribute)
     {
+        if (this.SelectedCharacter is null || this.IsDisposing || this.IsDisposed || this.Attributes is null)
+        {
+            return;
+        }
+
         try
         {
             _ = LimitCurrentAttribute(Stats.MaximumHealth, Stats.CurrentHealth)
@@ -230,6 +235,11 @@ public partial class Player
         "Catching all Exceptions.")]
     private async void OnAmmunitionAmountChanged(object? sender, EventArgs args)
     {
+        if (this.SelectedCharacter is null || this.IsDisposing || this.IsDisposed || this.Attributes is null)
+        {
+            return;
+        }
+
         try
         {
             // Clamp to the byte range instead of casting, which would wrap an amount > 255.

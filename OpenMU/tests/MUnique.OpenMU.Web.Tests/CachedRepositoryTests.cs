@@ -146,6 +146,245 @@ public class CachedRepositoryTests
         Assert.That(await failingRepository.GetByIdAsync(other.Id).ConfigureAwait(false), Is.SameAs(other));
     }
 
+    /// <summary>
+    /// Warm concurrent GetByIdAsync and GetAllAsync hits reuse the immutable snapshot array
+    /// without reloading or allocating per hit.
+    /// </summary>
+    [Test]
+    public async Task WarmConcurrentReadsShareImmutableSnapshotWithoutPerHitAllocationsAsync()
+    {
+        var firstEntity = new TestEntity();
+        var secondEntity = new TestEntity();
+        var baseRepository = new FakeRepository { Entities = { firstEntity, secondEntity } };
+        var repository = new CachedRepository<TestEntity>(baseRepository);
+
+        var initialSnapshot = await repository.GetAllAsync().ConfigureAwait(false);
+        Assert.That(initialSnapshot, Is.InstanceOf<TestEntity[]>());
+        Assert.That(baseRepository.LoadCount, Is.EqualTo(1));
+
+        var concurrentGets = Enumerable.Range(0, 16)
+            .Select(_ => Task.Run(async () =>
+            {
+                var all = await repository.GetAllAsync().ConfigureAwait(false);
+                var byId = await repository.GetByIdAsync(firstEntity.Id).ConfigureAwait(false);
+                var missing = await repository.GetByIdAsync(Guid.NewGuid()).ConfigureAwait(false);
+                return (all, byId, missing);
+            }))
+            .ToArray();
+
+        var results = await Task.WhenAll(concurrentGets).ConfigureAwait(false);
+        Assert.That(baseRepository.LoadCount, Is.EqualTo(1));
+        foreach (var (all, byId, missing) in results)
+        {
+            Assert.That(all, Is.SameAs(initialSnapshot));
+            Assert.That(byId, Is.SameAs(firstEntity));
+            Assert.That(missing, Is.Null);
+        }
+
+        // Warm-up once on this thread, then verify zero heap allocation per warm hit.
+        _ = await repository.GetByIdAsync(firstEntity.Id).ConfigureAwait(false);
+        _ = await repository.GetAllAsync().ConfigureAwait(false);
+
+        var beforeById = GC.GetAllocatedBytesForCurrentThread();
+        var byIdAllMatched = true;
+        for (var i = 0; i < 200; i++)
+        {
+            var found = repository.GetByIdAsync(firstEntity.Id);
+            byIdAllMatched &= found.IsCompletedSuccessfully && ReferenceEquals(found.Result, firstEntity);
+        }
+
+        var byIdBytes = GC.GetAllocatedBytesForCurrentThread() - beforeById;
+
+        var beforeGetAll = GC.GetAllocatedBytesForCurrentThread();
+        var getAllAllMatched = true;
+        for (var i = 0; i < 200; i++)
+        {
+            var all = repository.GetAllAsync();
+            getAllAllMatched &= all.IsCompletedSuccessfully && ReferenceEquals(all.Result, initialSnapshot);
+        }
+
+        var getAllBytes = GC.GetAllocatedBytesForCurrentThread() - beforeGetAll;
+
+        Assert.That(byIdAllMatched, Is.True);
+        Assert.That(getAllAllMatched, Is.True);
+        Assert.That(byIdBytes, Is.EqualTo(0));
+        Assert.That(getAllBytes, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    /// Deleting after load rebuilds the immutable snapshot without mutating previously returned snapshots.
+    /// </summary>
+    [Test]
+    public async Task DeleteAfterLoadRebuildsImmutableSnapshotAsync()
+    {
+        var first = new TestEntity();
+        var second = new TestEntity();
+        var baseRepository = new FakeRepository { Entities = { first, second } };
+        var repository = new CachedRepository<TestEntity>(baseRepository);
+
+        var beforeDelete = (TestEntity[])await repository.GetAllAsync().ConfigureAwait(false);
+        Assert.That(beforeDelete, Has.Length.EqualTo(2));
+
+        Assert.That(await repository.DeleteAsync(first.Id).ConfigureAwait(false), Is.True);
+
+        var afterDelete = (TestEntity[])await repository.GetAllAsync().ConfigureAwait(false);
+        Assert.That(beforeDelete, Has.Length.EqualTo(2));
+        Assert.That(afterDelete, Is.Not.SameAs(beforeDelete));
+        Assert.That(afterDelete, Has.Length.EqualTo(1));
+        Assert.That(afterDelete[0], Is.SameAs(second));
+        Assert.That(await repository.GetByIdAsync(first.Id).ConfigureAwait(false), Is.Null);
+        Assert.That(await repository.GetByIdAsync(second.Id).ConfigureAwait(false), Is.SameAs(second));
+    }
+
+    /// <summary>
+    /// First-caller cancellation and AsyncLocal context disposal during LoadAllAsync does not poison
+    /// _loadingTask or cause ObjectDisposedException for a second waiting caller.
+    /// </summary>
+    [Test]
+    public async Task FirstCallerCancellationAndContextDisposalDoesNotPoisonSharedLoadAsync()
+    {
+        var entity = new TestEntity();
+        var activeContext = new AsyncLocal<DisposableContext?>();
+        var loadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var baseRepository = new ContextSensitiveFakeRepository(
+            activeContext,
+            loadStarted,
+            releaseLoad,
+            entity);
+        var repository = new CachedRepository<TestEntity>(baseRepository);
+
+        using var firstCts = new CancellationTokenSource();
+        var firstCaller = Task.Run(async () =>
+        {
+            using var callerContext = new DisposableContext();
+            activeContext.Value = callerContext;
+            try
+            {
+                await repository.GetAllAsync(firstCts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                activeContext.Value = null;
+            }
+        });
+
+        await loadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var secondCaller = repository.GetByIdAsync(entity.Id).AsTask();
+
+        firstCts.Cancel();
+        Assert.ThrowsAsync<TaskCanceledException>(async () => await firstCaller.ConfigureAwait(false));
+
+        // First caller's context is now disposed; release the shared load and verify caller 2 succeeds.
+        releaseLoad.SetResult();
+
+        var loaded = await secondCaller.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(loaded, Is.SameAs(entity));
+        Assert.That(baseRepository.LoadCount, Is.EqualTo(1));
+        Assert.That(baseRepository.ObservedCallerContextDuringLoad, Is.False);
+    }
+
+    /// <summary>
+    /// A delete occurring while LoadAllAsync is in flight excludes the deleted entity from both
+    /// the cache and the published snapshot once loading completes.
+    /// </summary>
+    [Test]
+    public async Task DeleteDuringLoadExcludesEntityFromSnapshotAsync()
+    {
+        var kept = new TestEntity();
+        var deleted = new TestEntity();
+        var loadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var baseRepository = new ContextSensitiveFakeRepository(
+            new AsyncLocal<DisposableContext?>(),
+            loadStarted,
+            releaseLoad,
+            kept,
+            deleted);
+        var repository = new CachedRepository<TestEntity>(baseRepository);
+
+        var loadTask = repository.GetAllAsync().AsTask();
+        await loadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.That(await repository.DeleteAsync(deleted.Id).ConfigureAwait(false), Is.True);
+        releaseLoad.SetResult();
+
+        var values = (TestEntity[])await loadTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(values, Has.Length.EqualTo(1));
+        Assert.That(values[0], Is.SameAs(kept));
+        Assert.That(await repository.GetByIdAsync(deleted.Id).ConfigureAwait(false), Is.Null);
+    }
+
+    private sealed class DisposableContext : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => this.IsDisposed = true;
+    }
+
+    private sealed class ContextSensitiveFakeRepository : IRepository<TestEntity>
+    {
+        private readonly AsyncLocal<DisposableContext?> _activeContext;
+        private readonly TaskCompletionSource _loadStarted;
+        private readonly TaskCompletionSource _releaseLoad;
+        private readonly List<TestEntity> _entities;
+
+        public ContextSensitiveFakeRepository(
+            AsyncLocal<DisposableContext?> activeContext,
+            TaskCompletionSource loadStarted,
+            TaskCompletionSource releaseLoad,
+            params TestEntity[] entities)
+        {
+            this._activeContext = activeContext;
+            this._loadStarted = loadStarted;
+            this._releaseLoad = releaseLoad;
+            this._entities = entities.ToList();
+        }
+
+        public int LoadCount { get; private set; }
+
+        public bool ObservedCallerContextDuringLoad { get; private set; }
+
+        public async ValueTask<IEnumerable<TestEntity>> GetAllAsync(CancellationToken cancellationToken = default)
+        {
+            this.LoadCount++;
+            var borrowedContext = this._activeContext.Value;
+            if (borrowedContext is not null)
+            {
+                this.ObservedCallerContextDuringLoad = true;
+            }
+
+            // Capture snapshot before releasing so delete-during-load tests exercise _deletedDuringLoad.
+            var snapshot = this._entities.ToArray();
+            this._loadStarted.TrySetResult();
+            await this._releaseLoad.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            if (borrowedContext is { IsDisposed: true })
+            {
+                throw new ObjectDisposedException(nameof(DisposableContext));
+            }
+
+            return snapshot;
+        }
+
+        public ValueTask<TestEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(this._entities.FirstOrDefault(e => e.Id == id));
+
+        public ValueTask<bool> DeleteAsync(object obj)
+            => obj is IIdentifiable identifiable ? this.DeleteAsync(identifiable.Id) : ValueTask.FromResult(false);
+
+        public ValueTask<bool> DeleteAsync(Guid id)
+            => ValueTask.FromResult(this._entities.RemoveAll(e => e.Id == id) > 0);
+
+        async ValueTask<IEnumerable> IRepository.GetAllAsync(CancellationToken cancellationToken)
+            => await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
+
+        ValueTask<object?> IRepository.GetByIdAsync(Guid id, CancellationToken cancellationToken)
+            => ValueTask.FromResult<object?>(this._entities.FirstOrDefault(e => e.Id == id));
+    }
+
     private sealed class ExposedCachedRepository : CachedRepository<TestEntity>
     {
         public ExposedCachedRepository(IRepository<TestEntity> baseRepository)

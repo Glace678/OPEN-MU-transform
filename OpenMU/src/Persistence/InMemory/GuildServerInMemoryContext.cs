@@ -1,9 +1,10 @@
-﻿// <copyright file="GuildServerInMemoryContext.cs" company="MUnique">
+// <copyright file="GuildServerInMemoryContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Persistence.InMemory;
 
+using System.Threading;
 using MUnique.OpenMU.Persistence.BasicModel;
 
 /// <summary>
@@ -21,17 +22,24 @@ public class GuildServerInMemoryContext : InMemoryContext, IGuildServerContext
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> GuildWithNameExistsAsync(string name)
+    public async ValueTask<bool> GuildWithNameExistsAsync(string name, CancellationToken cancellationToken = default)
     {
-        return (await this.Provider.GetRepository<DataModel.Entities.Guild>().GetAllAsync().ConfigureAwait(false)).Any(g => g.Name == name);
+        cancellationToken.ThrowIfCancellationRequested();
+        var guilds = await this.Provider.GetRepository<DataModel.Entities.Guild>()
+            .GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return guilds.Any(g => g.Name == name);
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(Guid guildId)
+    public async ValueTask<IReadOnlyDictionary<Guid, string>> GetMemberNamesAsync(
+        Guid guildId, CancellationToken cancellationToken = default)
     {
-        var members = (await this.Provider.GetRepository<GuildMember>().GetAllAsync().ConfigureAwait(false))
-                                            .Where(member => member.GuildId == guildId);
-        var characters = await this.Provider.GetRepository<Character>().GetAllAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var members = (await this.Provider.GetRepository<GuildMember>()
+                .GetAllAsync(cancellationToken).ConfigureAwait(false))
+            .Where(member => member.GuildId == guildId);
+        var characters = await this.Provider.GetRepository<Character>()
+            .GetAllAsync(cancellationToken).ConfigureAwait(false);
         return members
             .Select(m => (m.Id, Name: characters.FirstOrDefault(c => c.Id == m.Id)?.Name!))
             .Where(m => m.Name is not null)
@@ -39,10 +47,12 @@ public class GuildServerInMemoryContext : InMemoryContext, IGuildServerContext
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(Guid guildId)
+    public async ValueTask<IReadOnlyList<DataModel.Entities.Guild>> GetAlliancesAsync(
+        Guid guildId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return (await this.Provider.GetRepository<DataModel.Entities.Guild>()
-            .GetAllAsync()
+            .GetAllAsync(cancellationToken)
             .ConfigureAwait(false))
             .Where(g => g.AllianceGuild?.GetId() == guildId)
             .ToList();

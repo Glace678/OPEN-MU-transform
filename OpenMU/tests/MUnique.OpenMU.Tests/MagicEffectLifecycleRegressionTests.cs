@@ -69,9 +69,10 @@ public class MagicEffectLifecycleRegressionTests
         var disposal = retiring.DisposeAsync().AsTask();
         await retiring.Entered.Task.ConfigureAwait(false);
         var replacement = new MagicEffect(Timeout.InfiniteTimeSpan, definition);
-        await player.MagicEffectList.AddEffectAsync(replacement).ConfigureAwait(false);
+        var addReplacement = player.MagicEffectList.AddEffectAsync(replacement).AsTask();
+        Assert.That(await player.MagicEffectList.TryGetEffectAsync(103), Is.SameAs(replacement));
         retiring.Release.SetResult();
-        await disposal.ConfigureAwait(false);
+        await Task.WhenAll(disposal, addReplacement).ConfigureAwait(false);
         Assert.That(await player.MagicEffectList.TryGetEffectAsync(103), Is.SameAs(replacement));
         Assert.DoesNotThrow(replacement.ResetTimer);
         await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
@@ -885,6 +886,72 @@ public class MagicEffectLifecycleRegressionTests
         }));
 
         await target.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Disposing the list batches removal into one empty snapshot with zero deactivate notifications.</summary>
+    [Test]
+    public async Task DisposeAsyncSkipsDeactivateNotificationsAndPublishesSharedEmptySnapshotAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var baselineStrength = player.Attributes![Stats.TotalStrength];
+        var initialEmptySnapshot = player.MagicEffectList.ActiveEffects;
+        var deactivatePlugIn = Mock.Get(player.ViewPlugIns.GetPlugIn<IDeactivateMagicEffectPlugIn>()!);
+
+        var effects = new List<MagicEffect>();
+        for (short i = 1; i <= 5; i++)
+        {
+            var definition = new MagicEffectDefinition { Number = i, InformObservers = true };
+            var effect = new MagicEffect(
+                Timeout.InfiniteTimeSpan,
+                definition,
+                new MagicEffect.ElementWithTarget(new SimpleElement(10, AggregateType.AddRaw), Stats.TotalStrength));
+            effects.Add(effect);
+            await player.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+        }
+
+        Assert.That(player.Attributes[Stats.TotalStrength], Is.EqualTo(baselineStrength + 50));
+        deactivatePlugIn.Invocations.Clear();
+
+        await player.MagicEffectList.DisposeAsync().ConfigureAwait(false);
+
+        deactivatePlugIn.Verify(
+            p => p.DeactivateMagicEffectAsync(It.IsAny<MagicEffect>(), It.IsAny<IAttackable>()),
+            Times.Never);
+        Assert.That(player.MagicEffectList.ActiveEffects, Is.SameAs(initialEmptySnapshot));
+        Assert.That(player.MagicEffectList.VisibleEffects, Is.Empty);
+        Assert.That(player.Attributes[Stats.TotalStrength], Is.EqualTo(baselineStrength));
+        Assert.That(effects.All(e => e.IsDisposed), Is.True);
+    }
+
+    /// <summary>Clearing all effects on a live player still sends deactivate notifications and removes power-ups.</summary>
+    [Test]
+    public async Task ClearAllEffectsOnLivePlayerNotifiesDeactivateAndRemovesPowerUpsAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var baselineStrength = player.Attributes![Stats.TotalStrength];
+        var initialEmptySnapshot = player.MagicEffectList.ActiveEffects;
+        var deactivatePlugIn = Mock.Get(player.ViewPlugIns.GetPlugIn<IDeactivateMagicEffectPlugIn>()!);
+
+        for (short i = 10; i < 13; i++)
+        {
+            var definition = new MagicEffectDefinition { Number = i, InformObservers = true };
+            var effect = new MagicEffect(
+                Timeout.InfiniteTimeSpan,
+                definition,
+                new MagicEffect.ElementWithTarget(new SimpleElement(5, AggregateType.AddRaw), Stats.TotalStrength));
+            await player.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+        }
+
+        deactivatePlugIn.Invocations.Clear();
+
+        await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+
+        deactivatePlugIn.Verify(
+            p => p.DeactivateMagicEffectAsync(It.IsAny<MagicEffect>(), player),
+            Times.Exactly(3));
+        Assert.That(player.MagicEffectList.ActiveEffects, Is.SameAs(initialEmptySnapshot));
+        Assert.That(player.MagicEffectList.VisibleEffects, Is.Empty);
+        Assert.That(player.Attributes[Stats.TotalStrength], Is.EqualTo(baselineStrength));
     }
 
     private static async Task<(List<(string Kind, uint Damage)> Events, float FinalHealth)>

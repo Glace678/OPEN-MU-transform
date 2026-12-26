@@ -51,14 +51,13 @@ public class Disposable : IDisposable
             {
                 this.Dispose(true);
                 succeeded = true;
+                GC.SuppressFinalize(this);
             }
             finally
             {
                 this.CompleteDispose(succeeded);
             }
         }
-
-        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -68,10 +67,15 @@ public class Disposable : IDisposable
     protected bool TryBeginDispose() => System.Threading.Interlocked.CompareExchange(ref this._disposeState, 1, 0) == 0;
 
     /// <summary>
-    /// Completes a disposal attempt initiated by <see cref="TryBeginDispose"/>.
+    /// Completes a disposal attempt initiated by <see cref="TryBeginDispose"/>, transitioning
+    /// the instance to a terminal disposed state even when disposal threw an exception.
     /// </summary>
     /// <param name="succeeded"><c>true</c> if disposal succeeded; otherwise, <c>false</c>.</param>
-    protected void CompleteDispose(bool succeeded) => System.Threading.Volatile.Write(ref this._disposeState, succeeded ? 2 : 0);
+    protected void CompleteDispose(bool succeeded)
+    {
+        _ = succeeded;
+        System.Threading.Volatile.Write(ref this._disposeState, 2);
+    }
 
     /// <summary>
     /// Releases unmanaged and - optionally - managed resources.
