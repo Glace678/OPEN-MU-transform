@@ -59,9 +59,10 @@ public class MagicEffectLifecycleRegressionTests
         var disposal = retiring.DisposeAsync().AsTask();
         await retiring.Entered.Task.ConfigureAwait(false);
         var replacement = new MagicEffect(Timeout.InfiniteTimeSpan, definition);
-        await player.MagicEffectList.AddEffectAsync(replacement).ConfigureAwait(false);
+        var addReplacement = player.MagicEffectList.AddEffectAsync(replacement).AsTask();
+        Assert.That(await player.MagicEffectList.TryGetEffectAsync(103), Is.SameAs(replacement));
         retiring.Release.SetResult();
-        await disposal.ConfigureAwait(false);
+        await Task.WhenAll(disposal, addReplacement).ConfigureAwait(false);
         Assert.That(await player.MagicEffectList.TryGetEffectAsync(103), Is.SameAs(replacement));
         Assert.DoesNotThrow(replacement.ResetTimer);
         await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);

@@ -9,24 +9,30 @@ namespace MUnique.OpenMU.GameLogic;
 /// </summary>
 public class AsyncDisposable : Disposable, IAsyncDisposable
 {
+    private readonly object _disposeSync = new();
+    private Task? _disposeTask;
+
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (this.TryBeginDispose())
+        TaskCompletionSource completion;
+        lock (this._disposeSync)
         {
-            var succeeded = false;
-            try
+            if (this._disposeTask is not null)
             {
-                await this.DisposeAsyncCore().ConfigureAwait(false);
-                this.Dispose(true);
-                succeeded = true;
-                GC.SuppressFinalize(this);
+                return new ValueTask(this._disposeTask);
             }
-            finally
+
+            if (!this.TryBeginDispose())
             {
-                this.CompleteDispose(succeeded);
+                return ValueTask.CompletedTask;
             }
+
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            this._disposeTask = completion.Task;
         }
+
+        return new ValueTask(this.ExecuteDisposeAsync(completion));
     }
 
     /// <summary>
@@ -38,5 +44,33 @@ public class AsyncDisposable : Disposable, IAsyncDisposable
     protected virtual ValueTask DisposeAsyncCore()
     {
         return ValueTask.CompletedTask;
+    }
+
+    private async Task ExecuteDisposeAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await this.DisposeAsyncCore().ConfigureAwait(false);
+            this.Dispose(true);
+            GC.SuppressFinalize(this);
+            this.FinishDispose(succeeded: true);
+            completion.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            this.FinishDispose(succeeded: false);
+            completion.TrySetException(ex);
+            _ = completion.Task.Exception;
+            throw;
+        }
+    }
+
+    private void FinishDispose(bool succeeded)
+    {
+        this.CompleteDispose(succeeded);
+        lock (this._disposeSync)
+        {
+            this._disposeTask = null;
+        }
     }
 }
