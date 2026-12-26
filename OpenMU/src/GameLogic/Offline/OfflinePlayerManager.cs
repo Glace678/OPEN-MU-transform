@@ -42,6 +42,10 @@ public sealed class OfflinePlayerManager
         }
     }
 
+    /// <summary>Gets or sets the factory used to construct offline player instances.</summary>
+    internal Func<IGameContext, OfflinePlayer> OfflinePlayerFactory { get; set; }
+        = static gameContext => new OfflinePlayer(gameContext);
+
     /// <summary>Reopens offline admission after the server completed its previous drain.</summary>
     public void OpenAdmission() => this._closed = false;
 
@@ -262,7 +266,10 @@ public sealed class OfflinePlayerManager
             return false;
         }
 
+        var loginKey = realPlayer.Account?.LoginName ?? loginName;
+        var isTemplatePlayer = realPlayer.IsTemplatePlayer;
         var disconnected = false;
+        var loginSlotAcquired = false;
         OfflinePlayer? ghost = null;
         try
         {
@@ -282,7 +289,18 @@ public sealed class OfflinePlayerManager
                 return false;
             }
 
-            ghost = new OfflinePlayer(realPlayer.GameContext);
+            if (!isTemplatePlayer && realPlayer.GameContext is IGameServerContext serverContext)
+            {
+                loginSlotAcquired = await serverContext.LoginServer
+                    .TryLoginAsync(loginKey, serverContext.Id)
+                    .ConfigureAwait(false);
+                if (!loginSlotAcquired)
+                {
+                    return false;
+                }
+            }
+
+            ghost = this.OfflinePlayerFactory(realPlayer.GameContext);
             var generation = Interlocked.Increment(ref this._nextGeneration);
             ghost.SessionLease = new OfflineSessionLease(lane.NormalizedAccountKey, generation, ghost);
             if (!await ghost.InitializeAsync(loginName, name).ConfigureAwait(false))
@@ -295,6 +313,7 @@ public sealed class OfflinePlayerManager
                 if (!this._closed)
                 {
                     lane.ActivePlayer = ghost;
+                    lane.LoginSlotKey = loginSlotAcquired ? loginKey : null;
                 }
             }
 
@@ -304,14 +323,89 @@ public sealed class OfflinePlayerManager
         {
             if (lane.ActivePlayer is null)
             {
-                if (ghost is not null)
-                {
-                    await ghost.StopAsync().ConfigureAwait(false);
-                    await ghost.DisposeAsync().ConfigureAwait(false);
-                }
-
-                await RefundInitialZenCostAsync(realPlayer, loginName, name, fee, disconnected).ConfigureAwait(false);
+                await RollbackStartAsync(
+                        realPlayer,
+                        ghost,
+                        loginName,
+                        name,
+                        fee,
+                        disconnected,
+                        loginSlotAcquired ? loginKey : null)
+                    .ConfigureAwait(false);
             }
+        }
+    }
+
+    private static async ValueTask RollbackStartAsync(
+        Player realPlayer,
+        OfflinePlayer? ghost,
+        string loginName,
+        string characterName,
+        int fee,
+        bool disconnected,
+        string? acquiredLoginSlotKey)
+    {
+        if (ghost is not null)
+        {
+            await SafeStopAndDisposeGhostAsync(ghost).ConfigureAwait(false);
+        }
+
+        if (acquiredLoginSlotKey is not null)
+        {
+            await TryReleaseLoginSlotAsync(realPlayer.GameContext, realPlayer.Logger, acquiredLoginSlotKey)
+                .ConfigureAwait(false);
+        }
+
+        await RefundInitialZenCostAsync(realPlayer, loginName, characterName, fee, disconnected).ConfigureAwait(false);
+    }
+
+    private static async ValueTask SafeStopAndDisposeGhostAsync(OfflinePlayer ghost)
+    {
+        try
+        {
+            await ghost.StopAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ghost.Logger.LogError(
+                ex,
+                "Error stopping rollback offline player for {AccountLoginName}.",
+                ghost.AccountLoginName);
+        }
+
+        try
+        {
+            await ghost.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ghost.Logger.LogError(
+                ex,
+                "Error disposing rollback offline player for {AccountLoginName}.",
+                ghost.AccountLoginName);
+        }
+    }
+
+    private static async ValueTask TryReleaseLoginSlotAsync(
+        IGameContext gameContext,
+        ILogger logger,
+        string loginKey)
+    {
+        if (gameContext is not IGameServerContext serverContext)
+        {
+            return;
+        }
+
+        try
+        {
+            await serverContext.LoginServer.LogOffAsync(loginKey, serverContext.Id).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                ex,
+                "Failed to release login server slot for offline account {LoginKey}.",
+                loginKey);
         }
     }
 
@@ -322,11 +416,39 @@ public sealed class OfflinePlayerManager
             return false;
         }
 
-        await owner.StopAsync().ConfigureAwait(false);
-        await owner.DisposeAsync().ConfigureAwait(false);
-        lock (this._sync)
+        try
         {
-            lane.ActivePlayer = null;
+            await owner.StopAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                await owner.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                owner.Logger.LogError(
+                    ex,
+                    "Error disposing offline player {AccountLoginName} during stop.",
+                    owner.AccountLoginName);
+            }
+
+            string? loginSlotKey;
+            lock (this._sync)
+            {
+                loginSlotKey = lane.LoginSlotKey;
+                lane.LoginSlotKey = null;
+                if (ReferenceEquals(lane.ActivePlayer, owner))
+                {
+                    lane.ActivePlayer = null;
+                }
+            }
+
+            if (loginSlotKey is not null)
+            {
+                await TryReleaseLoginSlotAsync(owner.GameContext, owner.Logger, loginSlotKey).ConfigureAwait(false);
+            }
         }
 
         return true;
@@ -341,6 +463,8 @@ public sealed class OfflinePlayerManager
         public int Users { get; set; }
 
         public OfflinePlayer? ActivePlayer { get; set; }
+
+        public string? LoginSlotKey { get; set; }
 
         public ValueTask<bool> StopActiveAsync() => manager.StopInsideAsync(this, null);
     }
