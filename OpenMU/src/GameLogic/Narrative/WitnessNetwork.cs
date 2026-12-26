@@ -11,6 +11,7 @@ namespace MUnique.OpenMU.GameLogic.Narrative;
 public sealed partial class WitnessNetwork
 {
     private const int MaxNodes = 192, MaxEvents = 128, MaxLetters = 384, MaxContacts = 8, MaxHops = 3;
+    private const int MaxDigestStages = 6;
     public Dictionary<string, Node> Nodes { get; set; } = new(StringComparer.Ordinal);
     public List<Report> Reports { get; set; } = [];
     public List<Delivery> Post { get; set; } = [];
@@ -23,15 +24,10 @@ public sealed partial class WitnessNetwork
         if (this.RosterVersion >= 2) return;
         this.RosterVersion = 2;
         var oldNpc = this.Nodes.Keys.ToArray();
-        static string Canonical(string key)
-        {
-            var parts = key.Split(':');
-            return parts.Length == 7 && parts[0] == "npc" && int.TryParse(parts[3], out int id) &&
-                WorldBlueprint.Classic(id) != null ? WorldBlueprint.KeyFor(id) : key;
-        }
 
         for (int i = 0; i < this.Letters.Count; i++)
             this.Letters[i] = this.Letters[i] with { Witness = Canonical(this.Letters[i].Witness) };
+        this.MigrateDigests();
         foreach (var p in blueprint.Cast)
         {
             if (!this.Nodes.ContainsKey(p.Key) && this.Nodes.Count >= MaxNodes)
@@ -57,6 +53,49 @@ public sealed partial class WitnessNetwork
         foreach (var k in oldNpc)
             if (Canonical(k) != k && report.Audience.TryGetValue(k, out var original)) report.Audience.TryAdd(Canonical(
                 k), original);
+    }
+
+    private static string Canonical(string key)
+    {
+        var parts = key.Split(':');
+        return parts.Length == 7 && parts[0] == "npc" && int.TryParse(parts[3], out int id) &&
+            WorldBlueprint.Classic(id) != null ? WorldBlueprint.KeyFor(id) : key;
+    }
+
+    private void MigrateDigests()
+    {
+        if (this.Digests.Count == 0) return;
+        foreach (var oldKey in this.Digests.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray())
+        {
+            var slashIndex = oldKey.IndexOf('/');
+            if (slashIndex <= 0) continue;
+            var witnessKey = oldKey[(slashIndex + 1)..];
+            var canonicalWitness = Canonical(witnessKey);
+            if (canonicalWitness == witnessKey) continue;
+            var targetKey = oldKey[..slashIndex] + "/" + canonicalWitness;
+            this.Digests.Remove(oldKey, out var legacyStages);
+            this.Digests.TryGetValue(targetKey, out var existingStages);
+            this.Digests[targetKey] = MergeDigests(existingStages, legacyStages);
+        }
+    }
+
+    private static List<Digest> MergeDigests(List<Digest>? existingStages, List<Digest>? legacyStages)
+    {
+        var merged = (existingStages ?? []).Concat(legacyStages ?? [])
+            .DistinctBy(d => d.Id)
+            .OrderBy(d => d.Start).ThenBy(d => d.End).ThenBy(d => d.Id)
+            .ToList();
+        while (merged.Count > MaxDigestStages)
+        {
+            var oldest = merged[0];
+            var following = merged[1];
+            merged.RemoveAt(1);
+            var end = following.End > oldest.End ? following.End : oldest.End;
+            var facts = (oldest.Facts ?? []).Take(1).Concat((following.Facts ?? []).Take(2)).ToArray();
+            merged[0] = oldest with { End = end, Facts = facts };
+        }
+
+        return merged;
     }
 
     public void Meet(StoryView site, int minutes = 2)
