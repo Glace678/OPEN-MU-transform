@@ -6,8 +6,14 @@ namespace MUnique.OpenMU.Tests;
 
 using System.Reflection;
 using System.Threading;
+using Moq;
+using MUnique.OpenMU.AttributeSystem;
+using MUnique.OpenMU.DataModel.Attributes;
 using MUnique.OpenMU.DataModel.Configuration;
+using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.Pathfinding;
 
 /// <summary>Drives real effect/list lifetime transitions with the existing deterministic clock.</summary>
 [TestFixture]
@@ -82,6 +88,412 @@ public class MagicEffectLifecycleRegressionTests
         await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
         Assert.That(during, Has.Count.EqualTo(1));
         Assert.That(player.MagicEffectList.ActiveEffects, Is.Empty);
+    }
+
+    /// <summary>Poison and bleeding timers stay dormant until MagicEffectsList registration arms them.</summary>
+    [Test]
+    public async Task PeriodicEffectsRemainDormantBeforeRegistrationAndTickOnScheduleAsync()
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.1f);
+        var owner = new RecordingAttackable(initialHealth: 200f);
+        var poisonDef = CreatePeriodicDefinition(number: 105, targetAttribute: Stats.IsPoisoned);
+        var bleedingDef = CreatePeriodicDefinition(number: 106, targetAttribute: Stats.IsBleeding);
+
+        var poison = new PoisonMagicEffect(
+            clock, new SimpleElement(1f, AggregateType.AddRaw), poisonDef, TimeSpan.FromSeconds(7), attacker, owner);
+        var bleeding = new BleedingMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            bleedingDef,
+            TimeSpan.FromSeconds(3.5),
+            attacker,
+            owner,
+            damage: 15.8f);
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.That(owner.DamageEvents, Is.Empty);
+
+        await owner.MagicEffectList.AddEffectAsync(poison).ConfigureAwait(false);
+        await owner.MagicEffectList.AddEffectAsync(bleeding).ConfigureAwait(false);
+
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        Assert.That(owner.DamageEvents, Is.Empty);
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.That(owner.DamageEvents, Is.EqualTo(new[] { ("Bleeding", 15u) }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.That(owner.DamageEvents, Is.EqualTo(new[] { ("Bleeding", 15u), ("Bleeding", 15u) }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.That(owner.DamageEvents, Is.EqualTo(new[]
+        {
+            ("Bleeding", 15u),
+            ("Bleeding", 15u),
+            ("Bleeding", 15u),
+            ("Poison", 20u),
+        }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.That(await owner.MagicEffectList.TryGetEffectAsync(106), Is.Null);
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(4));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(5));
+        Assert.That(owner.DamageEvents[^1], Is.EqualTo(("Poison", 20u)));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.That(await owner.MagicEffectList.TryGetEffectAsync(105), Is.Null);
+        clock.Advance(TimeSpan.FromSeconds(9));
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(5));
+    }
+
+    /// <summary>Concurrent periodic callbacks exit cleanly while an earlier poison or bleeding tick is in-flight.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PeriodicEffectBlocksReentrantTicksAsync(bool isPoison)
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.25f);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new RecordingAttackable(initialHealth: 100f, firstEntered, releaseFirst);
+
+        var interval = isPoison ? TimeSpan.FromMilliseconds(3000) : TimeSpan.FromMilliseconds(1000);
+        MagicEffect effect = isPoison
+            ? new PoisonMagicEffect(
+                clock,
+                new SimpleElement(1f, AggregateType.AddRaw),
+                CreatePeriodicDefinition(107, Stats.IsPoisoned),
+                TimeSpan.FromSeconds(30),
+                attacker,
+                owner)
+            : new BleedingMagicEffect(
+                clock,
+                new SimpleElement(1f, AggregateType.AddRaw),
+                CreatePeriodicDefinition(108, Stats.IsBleeding),
+                TimeSpan.FromSeconds(30),
+                attacker,
+                owner,
+                damage: 12f);
+
+        await owner.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+
+        clock.Advance(interval);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(1));
+
+        // Overlapping ticks while the first tick is awaiting must be blocked by the Interlocked guard.
+        clock.Advance(interval);
+        clock.Advance(interval);
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(1));
+
+        releaseFirst.SetResult();
+        await Task.Yield();
+        await Task.Delay(5).ConfigureAwait(false);
+
+        clock.Advance(interval);
+        Assert.That(owner.DamageEvents, Has.Count.EqualTo(2));
+
+        await owner.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>DisposeAsyncCore stops periodic timers and suppresses ticks before EffectTimeOut completes.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PeriodicEffectSuppressesTicksDuringDisposeAsyncCoreAsync(bool isPoison)
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.2f);
+        var owner = new RecordingAttackable(initialHealth: 100f);
+        var interval = isPoison ? TimeSpan.FromMilliseconds(3000) : TimeSpan.FromMilliseconds(1000);
+
+        MagicEffect effect = isPoison
+            ? new PoisonMagicEffect(
+                clock,
+                new SimpleElement(1f, AggregateType.AddRaw),
+                CreatePeriodicDefinition(109, Stats.IsPoisoned),
+                TimeSpan.FromSeconds(30),
+                attacker,
+                owner)
+            : new BleedingMagicEffect(
+                clock,
+                new SimpleElement(1f, AggregateType.AddRaw),
+                CreatePeriodicDefinition(110, Stats.IsBleeding),
+                TimeSpan.FromSeconds(30),
+                attacker,
+                owner,
+                damage: 10f);
+
+        await owner.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+
+        var timeoutEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseTimeout = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        effect.EffectTimeOut += async _ =>
+        {
+            timeoutEntered.TrySetResult();
+            await releaseTimeout.Task.ConfigureAwait(false);
+        };
+
+        var disposeTask = effect.DisposeAsync().AsTask();
+        await timeoutEntered.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+
+        clock.Advance(interval);
+        clock.Advance(interval);
+        // Simulate a stale queued timer callback arriving while DisposeAsyncCore is awaiting EffectTimeOut.
+        typeof(MagicEffect).GetMethod("OnPeriodicTimerTick", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(effect, new object?[] { null });
+
+        Assert.That(owner.DamageEvents, Is.Empty);
+
+        releaseTimeout.SetResult();
+        await disposeTask.ConfigureAwait(false);
+        clock.Advance(interval);
+        Assert.That(owner.DamageEvents, Is.Empty);
+    }
+
+    /// <summary>Fractional tick damage below 1.0f never dispatches a 0u damage call.</summary>
+    [Test]
+    public async Task PeriodicEffectSkipsZeroTruncatedFractionalDamageAsync()
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.03f);
+        var owner = new RecordingAttackable(initialHealth: 30f);
+
+        // 30 * 0.03 = 0.9f (< 1.0f), and bleeding damage 0.99f (< 1.0f) must both be suppressed.
+        var poison = new PoisonMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(111, Stats.IsPoisoned),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner);
+        var bleeding = new BleedingMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(112, Stats.IsBleeding),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner,
+            damage: 0.99f);
+
+        await owner.MagicEffectList.AddEffectAsync(poison).ConfigureAwait(false);
+        await owner.MagicEffectList.AddEffectAsync(bleeding).ConfigureAwait(false);
+
+        for (var second = 0; second < 9; second++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.That(owner.DamageEvents, Is.Empty);
+        await owner.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Fixed-seed poison and bleeding replay produces identical damage logs and final health.</summary>
+    [Test]
+    public async Task FixedSeedPeriodicCombatReplayIsDeterministicAsync()
+    {
+        var firstRun = await RunFixedSeedPeriodicReplayAsync(seed: 20260404).ConfigureAwait(false);
+        var secondRun = await RunFixedSeedPeriodicReplayAsync(seed: 20260404).ConfigureAwait(false);
+
+        Assert.That(firstRun.Events, Is.Not.Empty);
+        Assert.That(firstRun.Events.All(e => e.Damage >= 1u), Is.True);
+        Assert.That(secondRun.Events, Is.EqualTo(firstRun.Events));
+        Assert.That(secondRun.FinalHealth, Is.EqualTo(firstRun.FinalHealth));
+    }
+
+    /// <summary>ApplyMagicEffectAsync wires attacker/owner TimeProvider into poison and bleeding effects.</summary>
+    [Test]
+    public async Task ApplyMagicEffectUsesPlayerTimeProviderForPoisonAndBleedingAsync()
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        typeof(Player).GetField("_timeProvider", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(attacker, clock);
+        attacker.Attributes!.AddElement(
+            new SimpleElement(0.2f, AggregateType.AddRaw), Stats.PoisonDamageMultiplier);
+        var target = new RecordingAttackable(initialHealth: 100f);
+
+        var poisonDef = CreatePeriodicDefinition(115, Stats.IsPoisoned);
+        var bleedingDef = CreatePeriodicDefinition(116, Stats.IsBleeding);
+        var poisonSkill = new SkillEntry
+        {
+            Skill = new Skill { MagicEffectDef = poisonDef },
+            PowerUpChance = new SimpleElement(1f, AggregateType.AddRaw),
+            PowerUpDuration = new SimpleElement(10f, AggregateType.AddRaw),
+            PowerUps = [(Stats.IsPoisoned, new SimpleElement(1f, AggregateType.AddRaw))],
+        };
+        var bleedingSkill = new SkillEntry
+        {
+            Skill = new Skill { MagicEffectDef = bleedingDef },
+            PowerUpChance = new SimpleElement(1f, AggregateType.AddRaw),
+            PowerUpDuration = new SimpleElement(10f, AggregateType.AddRaw),
+            PowerUps = [(Stats.IsBleeding, new SimpleElement(1f, AggregateType.AddRaw))],
+        };
+
+        await target.ApplyMagicEffectAsync(attacker, poisonSkill).ConfigureAwait(false);
+        await target.ApplyMagicEffectAsync(attacker, bleedingSkill, new HitInfo(10, 0, DamageAttributes.Undefined))
+            .ConfigureAwait(false);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.That(target.DamageEvents, Is.EqualTo(new[] { ("Bleeding", 6u) }));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.That(target.DamageEvents, Is.EqualTo(new[]
+        {
+            ("Bleeding", 6u),
+            ("Bleeding", 6u),
+            ("Bleeding", 6u),
+            ("Poison", 20u),
+        }));
+
+        await target.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<(List<(string Kind, uint Damage)> Events, float FinalHealth)>
+        RunFixedSeedPeriodicReplayAsync(int seed)
+    {
+        var rng = new Random(seed);
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.04f);
+        var owner = new RecordingAttackable(initialHealth: 250f, subtractHealthOnDamage: true);
+        var poisonDef = CreatePeriodicDefinition(113, Stats.IsPoisoned);
+        var bleedingDef = CreatePeriodicDefinition(114, Stats.IsBleeding);
+
+        for (var step = 0; step < 18; step++)
+        {
+            if (step == 0 || (step % 7 == 0 && rng.NextDouble() < 0.7))
+            {
+                var poison = new PoisonMagicEffect(
+                    clock,
+                    new SimpleElement(1f, AggregateType.AddRaw),
+                    poisonDef,
+                    TimeSpan.FromSeconds(rng.Next(4, 10)),
+                    attacker,
+                    owner);
+                await owner.MagicEffectList.AddEffectAsync(poison).ConfigureAwait(false);
+            }
+
+            if (step == 1 || (step % 5 == 0 && rng.NextDouble() < 0.8))
+            {
+                var bleedDamage = (float)(rng.NextDouble() * 8.0);
+                var bleeding = new BleedingMagicEffect(
+                    clock,
+                    new SimpleElement(1f, AggregateType.AddRaw),
+                    bleedingDef,
+                    TimeSpan.FromSeconds(rng.Next(2, 6)),
+                    attacker,
+                    owner,
+                    bleedDamage);
+                await owner.MagicEffectList.AddEffectAsync(bleeding).ConfigureAwait(false);
+            }
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await owner.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+        return (owner.DamageEvents.ToList(), owner.CurrentHealth);
+    }
+
+    private static MagicEffectDefinition CreatePeriodicDefinition(short number, AttributeDefinition targetAttribute)
+    {
+        var definition = new Persistence.BasicModel.MagicEffectDefinition { Number = number };
+        definition.PowerUpDefinitions.Add(
+            new Persistence.BasicModel.PowerUpDefinition { TargetAttribute = targetAttribute });
+        return definition;
+    }
+
+    private static IAttacker CreateAttacker(float poisonMultiplier)
+    {
+        var attributes = new Mock<IAttributeSystem>();
+        attributes.Setup(a => a[Stats.PoisonDamageMultiplier]).Returns(poisonMultiplier);
+        var attacker = new Mock<IAttacker>();
+        attacker.SetupGet(a => a.Attributes).Returns(attributes.Object);
+        return attacker.Object;
+    }
+
+    private sealed class RecordingAttackable : IAttackable
+    {
+        private readonly TaskCompletionSource? _firstTickEntered;
+        private readonly TaskCompletionSource? _releaseFirstTick;
+        private readonly bool _subtractHealthOnDamage;
+        private int _gateUsed;
+
+        public RecordingAttackable(
+            float initialHealth,
+            TaskCompletionSource? firstTickEntered = null,
+            TaskCompletionSource? releaseFirstTick = null,
+            bool subtractHealthOnDamage = false)
+        {
+            this.CurrentHealth = initialHealth;
+            this._firstTickEntered = firstTickEntered;
+            this._releaseFirstTick = releaseFirstTick;
+            this._subtractHealthOnDamage = subtractHealthOnDamage;
+            var attributes = new Mock<IAttributeSystem>();
+            attributes.Setup(a => a[Stats.CurrentHealth]).Returns(() => this.CurrentHealth);
+            this.Attributes = attributes.Object;
+            this.MagicEffectList = new MagicEffectsList(this);
+        }
+
+        public event EventHandler<DeathInformation>? Died;
+
+        public ushort Id => 1;
+
+        public GameMap CurrentMap => null!;
+
+        public Point Position { get; set; }
+
+        public IAttributeSystem Attributes { get; }
+
+        public MagicEffectsList MagicEffectList { get; }
+
+        public bool IsAlive => this.CurrentHealth > 0f;
+
+        public bool IsTeleporting => false;
+
+        public DeathInformation? LastDeath => null;
+
+        public float CurrentHealth { get; private set; }
+
+        public List<(string Kind, uint Damage)> DamageEvents { get; } = new();
+
+        public ValueTask<HitInfo?> AttackByAsync(
+            IAttacker attacker, SkillEntry? skill, bool isCombo, double damageFactor = 1.0, bool? isFinalStreakHit = null)
+            => ValueTask.FromResult<HitInfo?>(null);
+
+        public ValueTask ReflectDamageAsync(IAttacker reflector, uint damage) => ValueTask.CompletedTask;
+
+        public ValueTask ApplyPoisonDamageAsync(IAttacker initialAttacker, uint damage)
+            => this.RecordDamageAsync("Poison", damage);
+
+        public ValueTask ApplyBleedingDamageAsync(IAttacker initialAttacker, uint damage)
+            => this.RecordDamageAsync("Bleeding", damage);
+
+        public ValueTask KillInstantlyAsync()
+        {
+            this.CurrentHealth = 0f;
+            this.Died?.Invoke(this, new DeathInformation(0, string.Empty, default, 0));
+            return ValueTask.CompletedTask;
+        }
+
+        private async ValueTask RecordDamageAsync(string kind, uint damage)
+        {
+            this.DamageEvents.Add((kind, damage));
+            if (this._subtractHealthOnDamage)
+            {
+                this.CurrentHealth = Math.Max(0f, this.CurrentHealth - damage);
+            }
+
+            if (this._firstTickEntered is not null
+                && this._releaseFirstTick is not null
+                && Interlocked.Exchange(ref this._gateUsed, 1) == 0)
+            {
+                this._firstTickEntered.TrySetResult();
+                await this._releaseFirstTick.Task.ConfigureAwait(false);
+            }
+        }
     }
 
     private sealed class PausedEffect(MagicEffectDefinition definition)
