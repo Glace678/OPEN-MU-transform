@@ -18,6 +18,11 @@ using Nito.AsyncEx;
 /// </summary>
 public sealed partial class Party : AsyncDisposable
 {
+    /// <summary>
+    /// The default duration an offline party member slot is kept before expiry.
+    /// </summary>
+    public static readonly TimeSpan DefaultOfflineMemberTimeout = TimeSpan.FromMinutes(10);
+
     private static readonly Meter Meter = new(MeterName);
     private static readonly Counter<int> PartyCount = Meter.CreateCounter<int>("PartyCount");
 
@@ -171,6 +176,12 @@ public sealed partial class Party : AsyncDisposable
             {
                 try
                 {
+                    if (await this.EvictExpiredOfflineMembersAsync().ConfigureAwait(false))
+                    {
+                        _ = this.DisposeFromHealthLoopAsync();
+                        return;
+                    }
+
                     foreach (var member in this._partyMembers)
                     {
                         var plugIn = member.ViewPlugIns.GetPlugIn<IPartyHealthViewPlugIn>();
@@ -190,5 +201,20 @@ public sealed partial class Party : AsyncDisposable
         {
             // Expected during shutdown.
         }
+    }
+
+    private Task DisposeFromHealthLoopAsync()
+    {
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await this.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                this._logger.LogDebug(ex, "Error disposing expired party.");
+            }
+        });
     }
 }

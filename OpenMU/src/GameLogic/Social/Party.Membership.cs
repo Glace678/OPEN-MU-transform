@@ -8,6 +8,7 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -18,6 +19,8 @@ using MUnique.OpenMU.GameLogic.Views.Party;
 /// </content>
 public sealed partial class Party
 {
+    private static readonly ConditionalWeakTable<IPartyMember, object> MemberLocks = new();
+
     /// <summary>
     /// Adds a new member to the party.
     /// </summary>
@@ -30,31 +33,39 @@ public sealed partial class Party
             await existingParty.KickMySelfAsync(newMember).ConfigureAwait(false);
         }
 
-        lock (this._writeLock)
+        lock (MemberLocks.GetOrCreateValue(newMember))
         {
-            if (this._disbanding || this.IsDisposed || this.IsDisposing)
+            lock (this._writeLock)
             {
-                return false;
-            }
+                if (this._disbanding || this.IsDisposed || this.IsDisposing)
+                {
+                    return false;
+                }
 
-            if (this._partyMembers.Contains(newMember))
-            {
-                return true;
-            }
+                if (this._partyMembers.Contains(newMember))
+                {
+                    return true;
+                }
 
-            if (this._partyMembers.Length >= this._maxPartySize)
-            {
-                return false;
-            }
+                if (newMember.Party is { } currentParty && !ReferenceEquals(currentParty, this))
+                {
+                    return false;
+                }
 
-            if (this._partyMembers.Length == 0)
-            {
-                this.PartyMaster = newMember;
-            }
+                if (this._partyMembers.Length >= this._maxPartySize)
+                {
+                    return false;
+                }
 
-            newMember.Party = this;
-            this._partyManager.TrackMembership(newMember.Name, this);
-            this._partyMembers = [.. this._partyMembers, newMember];
+                if (this._partyMembers.Length == 0)
+                {
+                    this.PartyMaster = newMember;
+                }
+
+                newMember.Party = this;
+                this._partyManager.TrackMembership(newMember.Name, this);
+                Volatile.Write(ref this._partyMembers, [.. this._partyMembers, newMember]);
+            }
         }
 
         await this.SendPartyListAsync().ConfigureAwait(false);
@@ -100,7 +111,7 @@ public sealed partial class Party
                 oldAttr[Stats.NearbyPartyMemberCount] = 0;
             }
 
-            this._partyMembers = updated;
+            Volatile.Write(ref this._partyMembers, updated);
         }
 
         await this.SendPartyListAsync().ConfigureAwait(false);
@@ -114,7 +125,7 @@ public sealed partial class Party
     /// <param name="member">The member who is leaving temporarily.</param>
     public ValueTask LeaveTemporarilyAsync(IPartyMember member)
     {
-        var snapshot = new OfflinePartyMember(member);
+        var snapshot = new OfflinePartyMember(member, this._timeProvider.GetUtcNow().UtcDateTime);
         return this.ReplaceMemberAsync(member, snapshot);
     }
 
@@ -123,14 +134,22 @@ public sealed partial class Party
     /// </summary>
     /// <param name="index">The party list index of the member to kick.</param>
     public ValueTask KickPlayerAsync(byte index)
-        => this.ExitPartyAsync(null, index);
+        => this.ExitPartyAsync(null, index, null);
+
+    /// <summary>
+    /// Kicks the specified <paramref name="target"/> member if <paramref name="requester"/> is authorized.
+    /// </summary>
+    /// <param name="requester">The member requesting the kick.</param>
+    /// <param name="target">The member to kick.</param>
+    public ValueTask KickMemberAsync(IPartyMember requester, IPartyMember target)
+        => this.ExitPartyAsync(target, null, requester);
 
     /// <summary>
     /// Allows a member to kick themselves.
     /// </summary>
     /// <param name="sender">The member who initiated the kick.</param>
     public ValueTask KickMySelfAsync(IPartyMember sender)
-        => this.ExitPartyAsync(sender, null);
+        => this.ExitPartyAsync(sender, null, null);
 
     private static int ResolveRemovalIndex(IPartyMember[] members, IPartyMember? member, byte? requestedIndex)
     {
@@ -142,7 +161,89 @@ public sealed partial class Party
         return member is null ? -1 : Array.IndexOf(members, member);
     }
 
-    private async ValueTask ExitPartyAsync(IPartyMember? member, byte? requestedIndex)
+    private bool HasExpiredOfflineMember(IPartyMember[] members, DateTime nowUtc)
+    {
+        foreach (var member in members)
+        {
+            if (member is OfflinePartyMember offline
+                && nowUtc - offline.DisconnectedAtUtc >= DefaultOfflineMemberTimeout)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async ValueTask<bool> EvictExpiredOfflineMembersAsync()
+    {
+        var snapshot = Volatile.Read(ref this._partyMembers);
+        var nowUtc = this._timeProvider.GetUtcNow().UtcDateTime;
+        if (!this.HasExpiredOfflineMember(snapshot, nowUtc))
+        {
+            return false;
+        }
+
+        var updated = false;
+        lock (this._writeLock)
+        {
+            if (this._disbanding || this.IsDisposing || this.IsDisposed)
+            {
+                return false;
+            }
+
+            var remaining = new List<IPartyMember>(this._partyMembers.Length);
+            List<OfflinePartyMember>? expired = null;
+            foreach (var member in this._partyMembers)
+            {
+                if (member is OfflinePartyMember offline
+                    && nowUtc - offline.DisconnectedAtUtc >= DefaultOfflineMemberTimeout)
+                {
+                    expired ??= [];
+                    expired.Add(offline);
+                }
+                else
+                {
+                    remaining.Add(member);
+                }
+            }
+
+            if (expired is null)
+            {
+                return false;
+            }
+
+            if (remaining.Count < 2)
+            {
+                this._disbanding = true;
+                return true;
+            }
+
+            var next = remaining.ToArray();
+            Volatile.Write(ref this._partyMembers, next);
+            if (this.PartyMaster is not null && !next.Contains(this.PartyMaster))
+            {
+                this.PartyMaster = next[0];
+            }
+
+            foreach (var offline in expired)
+            {
+                this.CleanupMember(offline);
+            }
+
+            updated = true;
+        }
+
+        if (updated)
+        {
+            await this.SendPartyListAsync().ConfigureAwait(false);
+            await this.UpdateNearbyCountAsync().ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    private async ValueTask ExitPartyAsync(IPartyMember? member, byte? requestedIndex, IPartyMember? requester)
     {
         bool shouldDispose;
         byte removedIndex;
@@ -156,6 +257,11 @@ public sealed partial class Party
 
             removedIndex = (byte)index;
             member = this._partyMembers[index];
+            if (requester is not null && !Equals(requester, this.PartyMaster) && !Equals(requester, member))
+            {
+                return;
+            }
+
             shouldDispose = this._partyMembers.Length < 3;
             if (shouldDispose)
             {
@@ -214,6 +320,11 @@ public sealed partial class Party
         }
 
         this._partyManager.UntrackMembership(member.Name, this);
+
+        if (member is OfflinePartyMember offline)
+        {
+            offline.ClearMapReference();
+        }
 
         if (member is Player player && player.Attributes is { } attributes)
         {

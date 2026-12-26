@@ -1,4 +1,4 @@
-﻿// <copyright file="PartyKickAction.cs" company="MUnique">
+// <copyright file="PartyKickAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -24,21 +24,22 @@ public class PartyKickAction
             return;
         }
 
-        if (index >= party.PartyList.Count)
+        var partyList = party.PartyList;
+        if (index >= partyList.Count)
         {
             player.Logger.LogWarning(
                 "Player {0} tried to kick party member at invalid index {1} (party size {2}).",
-                player, index, party.PartyList.Count);
+                player, index, partyList.Count);
             return;
         }
 
-        if (!Equals(player, party.PartyList[0]) &&
-            !Equals(player, party.PartyList[index]))
+        var target = partyList[index];
+        if (!Equals(player, partyList[0]) && !Equals(player, target))
         {
             player.Logger.LogWarning("Suspicious party kick request of {0}, could be hack attempt.", player);
             return;
         }
 
-        await party.KickPlayerAsync(index).ConfigureAwait(false);
+        await party.KickMemberAsync(player, target).ConfigureAwait(false);
     }
 }
