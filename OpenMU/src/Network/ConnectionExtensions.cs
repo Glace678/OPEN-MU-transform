@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Network;
 
+using System.Threading;
+
 /// <summary>
 /// Extension methods for <see cref="IConnection"/>.
 /// Provides high-performance pipelined packet serialization and thread-safe transmission.
@@ -30,24 +32,61 @@ public static class ConnectionExtensions
     /// 包构造器委托，直接向连接输出流缓冲区写入数据并返回包的实际总字节长度.
     /// </param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation / 表示异步发送操作的任务.</returns>
-    public static async ValueTask SendAsync(this IConnection connection, Func<int> packetBuilder)
+    public static ValueTask SendAsync(this IConnection connection, Func<int> packetBuilder)
+    {
+        return connection.SendAsync(packetBuilder, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Sends a message asynchronously using a deferred packet builder delegate and cancellation token.
+    /// 使用延迟包构造委托与取消令牌异步发送协议数据包.
+    /// </summary>
+    /// <param name="connection">The target network connection / 目标网络连接.</param>
+    /// <param name="packetBuilder">
+    /// The packet builder delegate which formats data directly into <see cref="IConnection.Output"/> and returns the total packet length in bytes.
+    /// 包构造器委托，直接向连接输出流缓冲区写入数据并返回包的实际总字节长度.
+    /// </param>
+    /// <param name="cancellationToken">An optional caller cancellation token / 可选的调用方取消令牌.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation / 表示异步发送操作的任务.</returns>
+    public static async ValueTask SendAsync(
+        this IConnection connection,
+        Func<int> packetBuilder,
+        CancellationToken cancellationToken)
     {
         if (!connection.Connected)
         {
             return;
         }
 
-        using var l = await connection.OutputLock.LockAsync().ConfigureAwait(false);
-        if (!connection.Connected)
-        {
-            return;
-        }
+        var disconnectToken = connection.DisconnectToken;
+        using var linkedCts = cancellationToken.CanBeCanceled && disconnectToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(disconnectToken, cancellationToken)
+            : null;
+        var effectiveToken = linkedCts?.Token
+            ?? (cancellationToken.CanBeCanceled ? cancellationToken : disconnectToken);
 
-        var length = packetBuilder();
-        if (length > 0)
+        try
         {
-            connection.Output.Advance(length);
-            await connection.Output.FlushAsync().ConfigureAwait(false);
+            using var l = await connection.OutputLock.LockAsync(effectiveToken).ConfigureAwait(false);
+            if (!connection.Connected || disconnectToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var length = packetBuilder();
+            if (length > 0)
+            {
+                connection.Output.Advance(length);
+                var flushResult = await connection.Output.FlushAsync(effectiveToken).ConfigureAwait(false);
+                if (flushResult.IsCanceled || flushResult.IsCompleted)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (disconnectToken.IsCancellationRequested || !connection.Connected)
+        {
+            // Disconnect canceled the lock wait or pending flush; exit cleanly.
         }
     }
 }

@@ -43,6 +43,8 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     private readonly IPipelinedEncryptor? _encryptionPipe;
     private readonly ILogger<Connection> _logger;
     private readonly EndPoint _remoteEndPoint;
+    private readonly CancellationTokenSource _disconnectCts = new();
+    private readonly CancellationToken _disconnectToken;
 
     /// <summary>
     /// Lock for the lifecycle of the <see cref="_outgoingCapture"/>. The sinks themselves are
@@ -76,6 +78,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
         this.Source = decryptionPipe?.Reader ?? this._duplexPipe!.Input;
         this._remoteEndPoint = this.SocketConnection?.Socket.RemoteEndPoint ?? new IPEndPoint(IPAddress.Any, 0);
         this.LocalEndPoint = this.SocketConnection?.Socket.LocalEndPoint;
+        this._disconnectToken = this._disconnectCts.Token;
         this.OutputLock = new();
     }
 
@@ -103,6 +106,9 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
 
     /// <inheritdoc />
     public AsyncLock OutputLock { get; }
+
+    /// <inheritdoc />
+    public CancellationToken DisconnectToken => this._disconnectToken;
 
     /// <summary>
     /// Gets the name of the meter.
@@ -156,64 +162,9 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
     }
 
     /// <inheritdoc />
-    public async ValueTask DisconnectAsync()
+    public ValueTask DisconnectAsync()
     {
-        using var scope = this._logger.BeginScope(this._remoteEndPoint);
-        if (Interlocked.Exchange(ref this._disconnectSignaled, 1) == 1)
-        {
-            this._logger.LogDebug("Connection already disconnected.");
-            return;
-        }
-
-        this._disconnected = true;
-        ConnectionCounter.Add(-1);
-        this._logger.LogDebug("Disconnecting...");
-        try
-        {
-            if (this._duplexPipe is { } duplexPipe)
-            {
-                try
-                {
-                    await this.Source.CompleteAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    this._logger.LogDebug(ex, "Error while completing source pipe during disconnect.");
-                }
-
-                try
-                {
-                    if (this._outputWriter is { } outputWriter)
-                    {
-                        await outputWriter.CompleteAsync().ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await (this._encryptionPipe?.Writer ?? duplexPipe.Output).CompleteAsync().ConfigureAwait(false);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    this._logger.LogDebug(ex, "Error while completing output pipe during disconnect.");
-                }
-
-                try
-                {
-                    (duplexPipe as IDisposable)?.Dispose();
-                }
-                finally
-                {
-                    this._duplexPipe = null;
-                }
-            }
-        }
-        finally
-        {
-            this._logger.LogDebug("Disconnected");
-            this._disconnected = true;
-
-            await this.Disconnected.SafeInvokeAsync().ConfigureAwait(false);
-        }
+        return this.DisconnectCoreAsync(null);
     }
 
     /// <inheritdoc />
@@ -296,23 +247,7 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
             }
         }
 
-        try
-        {
-            if (this._outputWriter is { } outputWriter)
-            {
-                await outputWriter.CompleteAsync(exception).ConfigureAwait(false);
-            }
-            else if (this._duplexPipe is { } duplexPipe)
-            {
-                await (this._encryptionPipe?.Writer ?? duplexPipe.Output).CompleteAsync(exception).ConfigureAwait(false);
-            }
-        }
-        catch (Exception completeEx)
-        {
-            this._logger.LogDebug(completeEx, "Error while completing output pipe on read completion.");
-        }
-
-        await this.DisconnectAsync().ConfigureAwait(false);
+        await this.DisconnectCoreAsync(exception).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -453,6 +388,118 @@ public sealed class Connection : PacketPipeReaderBase, IConnection
             }
 
             capture.Stop();
+        }
+    }
+
+    private async ValueTask DisconnectCoreAsync(Exception? outputCompletionException)
+    {
+        using var scope = this._logger.BeginScope(this._remoteEndPoint);
+        if (Interlocked.Exchange(ref this._disconnectSignaled, 1) == 1)
+        {
+            this._logger.LogDebug("Connection already disconnected.");
+            return;
+        }
+
+        this._disconnected = true;
+        this.CancelDisconnectToken();
+        ConnectionCounter.Add(-1);
+        this._logger.LogDebug("Disconnecting...");
+        try
+        {
+            if (this._duplexPipe is { } duplexPipe)
+            {
+                await this.CompletePipesAndDisposeAsync(duplexPipe, outputCompletionException).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            this._logger.LogDebug("Disconnected");
+            this._disconnected = true;
+
+            try
+            {
+                await this.Disconnected.SafeInvokeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                this._disconnectCts.Dispose();
+            }
+        }
+    }
+
+    private void CancelDisconnectToken()
+    {
+        try
+        {
+            this._disconnectCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed during teardown.
+        }
+    }
+
+    private async ValueTask CompletePipesAndDisposeAsync(IDuplexPipe duplexPipe, Exception? outputCompletionException)
+    {
+        try
+        {
+            await this.Source.CompleteAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogDebug(ex, "Error while completing source pipe during disconnect.");
+        }
+
+        var activeOutputWriter = (PipeWriter?)this._outputWriter ?? this._encryptionPipe?.Writer ?? duplexPipe.Output;
+        var downstreamOutput = this._encryptionPipe is not null ? duplexPipe.Output : null;
+        await this.CompleteOutputWriterAsync(activeOutputWriter, downstreamOutput, outputCompletionException)
+            .ConfigureAwait(false);
+
+        try
+        {
+            (duplexPipe as IDisposable)?.Dispose();
+        }
+        finally
+        {
+            this._duplexPipe = null;
+        }
+    }
+
+    private async ValueTask CompleteOutputWriterAsync(
+        PipeWriter outputWriter,
+        PipeWriter? downstreamOutput,
+        Exception? exception)
+    {
+        this.TryCancelPendingFlush(outputWriter);
+        if (downstreamOutput is not null)
+        {
+            this.TryCancelPendingFlush(downstreamOutput);
+        }
+
+        // Acquire OutputLock only to complete the PipeWriter without racing an active sender,
+        // and release it before invoking Disconnected callbacks to prevent reentrancy deadlocks.
+        using (await this.OutputLock.LockAsync().ConfigureAwait(false))
+        {
+            try
+            {
+                await outputWriter.CompleteAsync(exception).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                this._logger.LogDebug(ex, "Error while completing output pipe during disconnect.");
+            }
+        }
+    }
+
+    private void TryCancelPendingFlush(PipeWriter writer)
+    {
+        try
+        {
+            writer.CancelPendingFlush();
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogDebug(ex, "Error while canceling pending output flush during disconnect.");
         }
     }
 
