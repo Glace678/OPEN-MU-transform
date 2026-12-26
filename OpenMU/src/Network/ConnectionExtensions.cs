@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.Network;
 
+using System.IO.Pipelines;
 using System.Threading;
 
 /// <summary>
@@ -33,9 +34,7 @@ public static class ConnectionExtensions
     /// </param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation / 表示异步发送操作的任务.</returns>
     public static ValueTask SendAsync(this IConnection connection, Func<int> packetBuilder)
-    {
-        return connection.SendAsync(packetBuilder, CancellationToken.None);
-    }
+        => connection.SendAsync(packetBuilder, static (_, builder) => builder(), CancellationToken.None);
 
     /// <summary>
     /// Sends a message asynchronously using a deferred packet builder delegate and cancellation token.
@@ -48,39 +47,212 @@ public static class ConnectionExtensions
     /// </param>
     /// <param name="cancellationToken">An optional caller cancellation token / 可选的调用方取消令牌.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation / 表示异步发送操作的任务.</returns>
-    public static async ValueTask SendAsync(
+    public static ValueTask SendAsync(
         this IConnection connection,
         Func<int> packetBuilder,
         CancellationToken cancellationToken)
+        => connection.SendAsync(packetBuilder, static (_, builder) => builder(), cancellationToken);
+
+    /// <summary>
+    /// Sends a message asynchronously using explicit state and a static-friendly packet builder delegate,
+    /// completing synchronously without allocating an async state machine when uncontended.
+    /// </summary>
+    /// <typeparam name="TState">The type of state passed to <paramref name="packetBuilder"/>.</typeparam>
+    /// <param name="connection">The target network connection.</param>
+    /// <param name="state">The state passed into <paramref name="packetBuilder"/> to avoid closure captures.</param>
+    /// <param name="packetBuilder">
+    /// A delegate that writes the packet into <see cref="IConnection.Output"/> and returns the written byte count.
+    /// </param>
+    /// <returns>A <see cref="ValueTask"/> representing the send operation.</returns>
+    public static ValueTask SendAsync<TState>(
+        this IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder)
+        => connection.SendAsync(state, packetBuilder, CancellationToken.None);
+
+    /// <summary>
+    /// Sends a message asynchronously using explicit state, a static-friendly packet builder delegate,
+    /// and a cancellation token, completing synchronously without allocating an async state machine when uncontended.
+    /// </summary>
+    /// <typeparam name="TState">The type of state passed to <paramref name="packetBuilder"/>.</typeparam>
+    /// <param name="connection">The target network connection.</param>
+    /// <param name="state">The state passed into <paramref name="packetBuilder"/> to avoid closure captures.</param>
+    /// <param name="packetBuilder">
+    /// A delegate that writes the packet into <see cref="IConnection.Output"/> and returns the written byte count.
+    /// </param>
+    /// <param name="cancellationToken">An optional caller cancellation token.</param>
+    /// <returns>A <see cref="ValueTask"/> representing the send operation.</returns>
+    public static ValueTask SendAsync<TState>(
+        this IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder,
+        CancellationToken cancellationToken)
     {
-        if (!connection.Connected)
+        var disconnectToken = connection.DisconnectToken;
+        if (!connection.Connected || disconnectToken.IsCancellationRequested)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        var disconnectToken = connection.DisconnectToken;
-        using var linkedCts = cancellationToken.CanBeCanceled && disconnectToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(disconnectToken, cancellationToken)
-            : null;
-        var effectiveToken = linkedCts?.Token
-            ?? (cancellationToken.CanBeCanceled ? cancellationToken : disconnectToken);
-
+        var (linkedCts, effectiveToken) = CreateEffectiveToken(disconnectToken, cancellationToken);
+        Task<IDisposable> lockTask;
         try
         {
-            using var l = await connection.OutputLock.LockAsync(effectiveToken).ConfigureAwait(false);
+            lockTask = connection.OutputLock.LockAsync(effectiveToken).AsTask();
+        }
+        catch (OperationCanceledException) when (disconnectToken.IsCancellationRequested || !connection.Connected)
+        {
+            linkedCts?.Dispose();
+            return ValueTask.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            linkedCts?.Dispose();
+            return ValueTask.FromException(ex);
+        }
+
+        if (!lockTask.IsCompletedSuccessfully)
+        {
+            return SendSlowAsync(connection, state, packetBuilder, lockTask, disconnectToken, effectiveToken, linkedCts);
+        }
+
+        // Guaranteed non-blocking because lockTask.IsCompletedSuccessfully is true.
+#pragma warning disable VSTHRD103
+        var lockGuard = lockTask.Result;
+#pragma warning restore VSTHRD103
+        return WriteAndFlushLocked(
+            connection,
+            state,
+            packetBuilder,
+            lockGuard,
+            disconnectToken,
+            effectiveToken,
+            linkedCts);
+    }
+
+    private static (CancellationTokenSource? LinkedCts, CancellationToken EffectiveToken) CreateEffectiveToken(
+        CancellationToken disconnectToken,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.CanBeCanceled && disconnectToken.CanBeCanceled)
+        {
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(disconnectToken, cancellationToken);
+            return (linked, linked.Token);
+        }
+
+        return (null, cancellationToken.CanBeCanceled ? cancellationToken : disconnectToken);
+    }
+
+    private static ValueTask WriteAndFlushLocked<TState>(
+        IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder,
+        IDisposable lockGuard,
+        CancellationToken disconnectToken,
+        CancellationToken effectiveToken,
+        CancellationTokenSource? linkedCts)
+    {
+        try
+        {
             if (!connection.Connected || disconnectToken.IsCancellationRequested)
             {
-                return;
+                lockGuard.Dispose();
+                linkedCts?.Dispose();
+                return ValueTask.CompletedTask;
             }
 
-            var length = packetBuilder();
-            if (length > 0)
+            var length = packetBuilder(connection, state);
+            if (length <= 0)
             {
-                connection.Output.Advance(length);
-                var flushResult = await connection.Output.FlushAsync(effectiveToken).ConfigureAwait(false);
+                lockGuard.Dispose();
+                linkedCts?.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            connection.Output.Advance(length);
+            var flushTask = connection.Output.FlushAsync(effectiveToken);
+            if (flushTask.IsCompletedSuccessfully)
+            {
+                // Guaranteed non-blocking and required to consume Pipe's IValueTaskSource token.
+#pragma warning disable VSTHRD103
+                _ = flushTask.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD103
+                lockGuard.Dispose();
+                linkedCts?.Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            return CompleteFlushAsync(flushTask, lockGuard, connection, disconnectToken, linkedCts);
+        }
+        catch (OperationCanceledException) when (disconnectToken.IsCancellationRequested || !connection.Connected)
+        {
+            lockGuard.Dispose();
+            linkedCts?.Dispose();
+            return ValueTask.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            lockGuard.Dispose();
+            linkedCts?.Dispose();
+            return ValueTask.FromException(ex);
+        }
+    }
+
+    private static async ValueTask CompleteFlushAsync(
+        ValueTask<FlushResult> flushTask,
+        IDisposable lockGuard,
+        IConnection connection,
+        CancellationToken disconnectToken,
+        CancellationTokenSource? linkedCts)
+    {
+        try
+        {
+            using (linkedCts)
+            using (lockGuard)
+            {
+                var flushResult = await flushTask.ConfigureAwait(false);
                 if (flushResult.IsCanceled || flushResult.IsCompleted)
                 {
                     return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (disconnectToken.IsCancellationRequested || !connection.Connected)
+        {
+            // Disconnect canceled the pending flush; exit cleanly.
+        }
+    }
+
+    private static async ValueTask SendSlowAsync<TState>(
+        IConnection connection,
+        TState state,
+        Func<IConnection, TState, int> packetBuilder,
+        Task<IDisposable> lockTask,
+        CancellationToken disconnectToken,
+        CancellationToken effectiveToken,
+        CancellationTokenSource? linkedCts)
+    {
+        try
+        {
+            using (linkedCts)
+#pragma warning disable VSTHRD003
+            using (await lockTask.ConfigureAwait(false))
+#pragma warning restore VSTHRD003
+            {
+                if (!connection.Connected || disconnectToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var length = packetBuilder(connection, state);
+                if (length > 0)
+                {
+                    connection.Output.Advance(length);
+                    var flushResult = await connection.Output.FlushAsync(effectiveToken).ConfigureAwait(false);
+                    if (flushResult.IsCanceled || flushResult.IsCompleted)
+                    {
+                        return;
+                    }
                 }
             }
         }

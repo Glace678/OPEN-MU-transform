@@ -1,4 +1,4 @@
-﻿// <copyright file="ObjectMovedPlugIn.cs" company="MUnique">
+// <copyright file="ObjectMovedPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -106,31 +106,11 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
     /// <param name="steps">The steps.</param>
     /// <param name="rotation">The rotation.</param>
     /// <param name="stepsLength">Length of the steps.</param>
-    protected virtual async ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
+    protected virtual ValueTask SendWalkAsync(IConnection connection, ushort objectId, Point sourcePoint,
         Point targetPoint, Memory<Direction> steps, Direction rotation, int stepsLength)
-    {
-        int Write()
-        {
-            var stepsSize = stepsLength == 0 ? 0 : (stepsLength / 2) + 2;
-            var size = ObjectWalkedRef.GetRequiredSize(stepsSize);
-            var span = connection.Output.GetSpan(size)[..size];
-
-            var walkPacket = new ObjectWalkedRef(span)
-            {
-                HeaderCode = this.GetWalkCode(),
-                ObjectId = objectId,
-                TargetX = targetPoint.X,
-                TargetY = targetPoint.Y,
-                TargetRotation = rotation.ToPacketByte(),
-                StepCount = (byte)stepsLength,
-            };
-
-            this.SetStepData(walkPacket, steps.Span[..stepsLength], stepsSize);
-            return size;
-        }
-
-        await connection.SendAsync(Write).ConfigureAwait(false);
-    }
+        => connection.SendAsync(
+            (this.GetWalkCode(), objectId, targetPoint, steps, rotation, stepsLength),
+            WriteWalk);
 
     /// <summary>
     /// Gets the walk code for the current client version.
@@ -203,7 +183,29 @@ public class ObjectMovedPlugIn : IObjectMovedPlugIn
         await this.SendWalkAsync(connection, objectId, obj.Position, targetPoint, steps, rotation, stepsLength).ConfigureAwait(false);
     }
 
-    private void SetStepData(ObjectWalkedRef walkPacket, Span<Direction> steps, int stepsSize)
+    private static int WriteWalk(
+        IConnection connection,
+        (byte Code, ushort ObjectId, Point TargetPoint, Memory<Direction> Steps, Direction Rotation, int StepsLength) state)
+    {
+        var stepsSize = state.StepsLength == 0 ? 0 : (state.StepsLength / 2) + 2;
+        var size = ObjectWalkedRef.GetRequiredSize(stepsSize);
+        var span = connection.Output.GetSpan(size)[..size];
+
+        var walkPacket = new ObjectWalkedRef(span)
+        {
+            HeaderCode = state.Code,
+            ObjectId = state.ObjectId,
+            TargetX = state.TargetPoint.X,
+            TargetY = state.TargetPoint.Y,
+            TargetRotation = state.Rotation.ToPacketByte(),
+            StepCount = (byte)state.StepsLength,
+        };
+
+        SetStepData(walkPacket, state.Steps.Span[..state.StepsLength], stepsSize);
+        return size;
+    }
+
+    private static void SetStepData(ObjectWalkedRef walkPacket, Span<Direction> steps, int stepsSize)
     {
         if (steps == default || walkPacket.StepCount == 0)
         {

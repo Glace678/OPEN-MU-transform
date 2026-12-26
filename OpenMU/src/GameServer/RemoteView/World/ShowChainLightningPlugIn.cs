@@ -1,4 +1,4 @@
-﻿// <copyright file="ShowChainLightningPlugIn.cs" company="MUnique">
+// <copyright file="ShowChainLightningPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -33,32 +33,37 @@ public class ShowChainLightningPlugIn : IShowChainLightningPlugIn
     public ShowChainLightningPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask ShowLightningChainAnimationAsync(IAttacker attacker, Skill skill, IReadOnlyCollection<IAttackable> targets)
+    public ValueTask ShowLightningChainAnimationAsync(
+        IAttacker attacker,
+        Skill skill,
+        IReadOnlyCollection<IAttackable> targets)
     {
         if (this._player?.Connection is not { Connected: true } connection)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        int WritePacket()
+        return connection.SendAsync((this._player, attacker, skill, targets), WritePacket);
+    }
+
+    private static int WritePacket(
+        IConnection connection,
+        (RemotePlayer Viewer, IAttacker Attacker, Skill Skill, IReadOnlyCollection<IAttackable> Targets) state)
+    {
+        var length = ChainLightningHitInfoRef.GetRequiredSize(state.Targets.Count);
+        var packet = new ChainLightningHitInfoRef(connection.Output.GetSpan(length)[..length]);
+        packet.SkillNumber = (ushort)state.Skill.Number;
+        packet.TargetCount = (byte)state.Targets.Count;
+        packet.PlayerId = state.Attacker.GetId(state.Viewer);
+
+        var i = 0;
+        foreach (var target in state.Targets)
         {
-            var length = ChainLightningHitInfoRef.GetRequiredSize(targets.Count);
-            var packet = new ChainLightningHitInfoRef(connection.Output.GetSpan(length)[..length]);
-            packet.SkillNumber = (ushort)skill.Number;
-            packet.TargetCount = (byte)targets.Count;
-            packet.PlayerId = attacker.GetId(this._player);
-
-            var i = 0;
-            foreach (var target in targets)
-            {
-                var objectId = packet[i];
-                objectId.TargetId = target.GetId(this._player);
-                i++;
-            }
-
-            return length;
+            var objectId = packet[i];
+            objectId.TargetId = target.GetId(state.Viewer);
+            i++;
         }
 
-        await connection.SendAsync(WritePacket).ConfigureAwait(false);
+        return length;
     }
 }

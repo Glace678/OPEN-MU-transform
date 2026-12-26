@@ -16,51 +16,20 @@ internal static class ScopeFrames
         => SendAsync(connection, (values, first, count, state, write),
             static (c, s) => s.write(c, s.values, s.first, s.count, s.state));
 
-    internal static async ValueTask SendAsync<TState>(
+    internal static ValueTask SendAsync<TState>(
         IConnection connection,
         TState state,
         Func<IConnection, TState, int> write,
         CancellationToken cancellationToken = default)
-    {
-        if (!connection.Connected)
+        => connection.SendAsync((state, write), static (c, s) =>
         {
-            return;
-        }
-
-        var disconnectToken = connection.DisconnectToken;
-        using var linkedCts = cancellationToken.CanBeCanceled && disconnectToken.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(disconnectToken, cancellationToken)
-            : null;
-        var effectiveToken = linkedCts?.Token
-            ?? (cancellationToken.CanBeCanceled ? cancellationToken : disconnectToken);
-
-        try
-        {
-            using var guard = await connection.OutputLock.LockAsync(effectiveToken).ConfigureAwait(false);
-            if (!connection.Connected
-                || disconnectToken.IsCancellationRequested
-                || (ScopeViewCalls.StaleRecipient is RemotePlayer stale
-                    && ReferenceEquals(stale.Connection, connection)))
+            if (ScopeViewCalls.StaleRecipient is RemotePlayer stale && ReferenceEquals(stale.Connection, c))
             {
-                return;
+                return 0;
             }
 
-            int bytes = write(connection, state);
-            if (bytes > 0)
-            {
-                connection.Output.Advance(bytes);
-                var flushResult = await connection.Output.FlushAsync(effectiveToken).ConfigureAwait(false);
-                if (flushResult.IsCanceled || flushResult.IsCompleted)
-                {
-                    return;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (disconnectToken.IsCancellationRequested || !connection.Connected)
-        {
-            // Disconnect canceled the lock wait or pending flush; exit cleanly.
-        }
-    }
+            return s.write(c, s.state);
+        }, cancellationToken);
 
     internal static async ValueTask ChunksAsync<T, TState>(
         IConnection connection, IEnumerable<T> source, int limit, TState state, Writer<T, TState> write,
