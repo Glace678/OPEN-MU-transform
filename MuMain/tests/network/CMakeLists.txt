@@ -54,3 +54,16 @@ add_executable(packet_wire_adapter_tests PacketWireAdapterTests.cpp)
 # The raw target supplies production definitions without forcing every game object into this test.
 target_link_libraries(packet_wire_adapter_tests PRIVATE MuClient)
 add_test(NAME packet_wire_adapter_tests COMMAND packet_wire_adapter_tests)
+
+# Compile the real CSMapServer.cpp against headless stubs so handover lifecycle,
+# auth-code consumption, null-socket guards, and main-thread timing are tested directly.
+mu_add_test(
+    NAME map_server_handover_tests
+    SOURCES
+        MapServerHandoverTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Network/Server/CSMapServer.cpp
+)
+target_include_directories(map_server_handover_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/map_server_stubs")
+target_compile_definitions(map_server_handover_tests PRIVATE
+    MU_CHARACTER_SCENE_CPP_PATH="${CMAKE_SOURCE_DIR}/src/source/Scenes/CharacterScene.cpp")

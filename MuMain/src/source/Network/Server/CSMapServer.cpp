@@ -7,11 +7,11 @@
 #include <cstddef>
 #include <cstring>
 #include <cwchar>
-#include <thread>
 
 #include "Data/Translation/MultiLanguage.h"
 #include "Network/Server/WSclient.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzOpenData.h"
 
 extern int     LogIn;
@@ -22,8 +22,7 @@ extern BYTE    Serial[SIZE_PROTOCOLSERIAL + 1];
 
 namespace
 {
-constexpr std::size_t               kIpAddressLength = 16;
-constexpr std::chrono::milliseconds kReconnectDelay(20);
+constexpr std::size_t kIpAddressLength = 16;
 
 std::uint32_t GetCurrentTickMilliseconds()
 {
@@ -42,12 +41,17 @@ CSMServer::CSMServer()
 
 void CSMServer::Init(void)
 {
-    m_hasServerInfo = false;
-    m_serverInfo    = {};
+    ClearServerInfo();
     m_heroId.clear();
 }
 
-void CSMServer::SetHeroID(wchar_t* ID)
+void CSMServer::ClearServerInfo()
+{
+    m_hasServerInfo = false;
+    m_serverInfo    = {};
+}
+
+void CSMServer::SetHeroID(const wchar_t* ID)
 {
     if (ID == nullptr)
     {
@@ -97,18 +101,17 @@ void CSMServer::GetServerAddress(wchar_t* szAddress)
 extern BOOL g_bGameServerConnected;
 void        CSMServer::ConnectChangeMapServer(MServerInfo sInfo)
 {
-    SetServerInfo(sInfo);
-
-    if (!m_hasServerInfo || LogIn == 0)
+    if (LogIn == 0)
     {
+        ClearServerInfo();
         return;
     }
+
+    SetServerInfo(sInfo);
 
     DeleteSocket();
     SaveOptions();
     SaveMacro(L"Data\\Macro.txt");
-
-    std::this_thread::sleep_for(kReconnectDelay);
 
     std::array<wchar_t, kIpAddressLength> ipAddress{};
     CMultiLanguage::ConvertFromUtf8Buffer(ipAddress.data(), ipAddress.size(), m_serverInfo.m_szMapSvrIpAddress.data(),
@@ -117,13 +120,35 @@ void        CSMServer::ConnectChangeMapServer(MServerInfo sInfo)
     if (CreateSocket(ipAddress.data(), m_serverInfo.m_wMapSvrPort))
     {
         g_bGameServerConnected = TRUE;
+        return;
     }
+
+    g_bGameServerConnected = FALSE;
+    ClearServerInfo();
 }
 
 void CSMServer::SendChangeMapServer(void)
 {
     if (!m_hasServerInfo || LogIn == 0)
     {
+        return;
+    }
+
+    auto* gameServer = (SocketClient != nullptr) ? SocketClient->ToGameServer() : nullptr;
+    if (gameServer == nullptr)
+    {
+        ClearServerInfo();
+        return;
+    }
+
+    if (m_heroId.empty() && CharacterAttribute != nullptr && CharacterAttribute->Name[0] != L'\0')
+    {
+        m_heroId.assign(CharacterAttribute->Name);
+    }
+
+    if (m_heroId.empty())
+    {
+        ClearServerInfo();
         return;
     }
 
@@ -140,6 +165,15 @@ void CSMServer::SendChangeMapServer(void)
     // field, corrupting the name the server reads.
     std::array<char, kNameFieldLength> characterName{};
     CMultiLanguage::ConvertToUtf8(characterName.data(), m_heroId.c_str(), static_cast<int>(characterName.size()));
+    if (characterName[0] == '\0')
+    {
+        ClearServerInfo();
+        return;
+    }
+
+    // Consume one-time handover tokens before dispatching so they cannot be replayed.
+    const MapServerInfo serverInfo = m_serverInfo;
+    ClearServerInfo();
 
     ClearCharacters(-1);
     InitGame();
@@ -150,9 +184,9 @@ void CSMServer::SendChangeMapServer(void)
 
     BuxConvert(reinterpret_cast<BYTE*>(loginId.data()), MAX_USERNAME_SIZE);
     BuxConvert(reinterpret_cast<BYTE*>(characterName.data()), MAX_USERNAME_SIZE);
-    SocketClient->ToGameServer()->SendServerChangeAuthentication(
+    gameServer->SendServerChangeAuthentication(
         reinterpret_cast<BYTE*>(loginId.data()), MAX_USERNAME_SIZE, reinterpret_cast<BYTE*>(characterName.data()),
-        MAX_USERNAME_SIZE, m_serverInfo.m_iJoinAuthCode1, m_serverInfo.m_iJoinAuthCode2, m_serverInfo.m_iJoinAuthCode3,
-        m_serverInfo.m_iJoinAuthCode4, GetCurrentTickMilliseconds(), Version, SIZE_PROTOCOLVERSION, Serial,
+        MAX_USERNAME_SIZE, serverInfo.m_iJoinAuthCode1, serverInfo.m_iJoinAuthCode2, serverInfo.m_iJoinAuthCode3,
+        serverInfo.m_iJoinAuthCode4, GetCurrentTickMilliseconds(), Version, SIZE_PROTOCOLVERSION, Serial,
         SIZE_PROTOCOLSERIAL);
 }
