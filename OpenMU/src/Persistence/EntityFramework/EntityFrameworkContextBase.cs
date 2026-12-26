@@ -25,7 +25,9 @@ internal class EntityFrameworkContextBase : IContext
     private readonly bool _isOwner;
     private readonly IConfigurationChangeListener? _changeListener;
     private readonly AsyncLock _lock = new();
+    private readonly object _postCommitActionsLock = new();
     private readonly ILogger _logger;
+    private List<Func<ValueTask>>? _postCommitActions;
     private bool _isDisposed;
     private int _notificationSuspensions;
 
@@ -99,7 +101,13 @@ internal class EntityFrameworkContextBase : IContext
             attempt++;
             try
             {
-                return await this.SaveChangesCoreAsync(cancellationToken).ConfigureAwait(false);
+                var result = await this.SaveChangesCoreAsync(cancellationToken).ConfigureAwait(false);
+                if (result)
+                {
+                    await this.RunPostCommitActionsAsync().ConfigureAwait(false);
+                }
+
+                return result;
             }
             catch (DbUpdateConcurrencyException ex) when (attempt < maxAttempts)
             {
@@ -387,17 +395,61 @@ internal class EntityFrameworkContextBase : IContext
         => entityType.GetSchema() == SchemaNames.Configuration;
 
     /// <summary>
+    /// Registers an asynchronous callback to run once <see cref="SaveChangesAsync"/> commits.
+    /// If the context is disposed or saving fails without committing, the callback is discarded.
+    /// </summary>
+    /// <param name="action">The post-commit action to invoke.</param>
+    internal void RegisterPostCommitAction(Func<ValueTask> action)
+    {
+        lock (this._postCommitActionsLock)
+        {
+            this._postCommitActions ??= new List<Func<ValueTask>>();
+            this._postCommitActions.Add(action);
+        }
+    }
+
+    /// <summary>
     /// Releases unmanaged and - optionally - managed resources.
     /// </summary>
     /// <param name="dispose"><c>true</c> to release both managed and unmanaged resources; <c>false</c> to release only unmanaged resources.</param>
     protected virtual void Dispose(bool dispose)
     {
-        if (!dispose || !this._isOwner)
+        if (!dispose)
+        {
+            return;
+        }
+
+        lock (this._postCommitActionsLock)
+        {
+            this._postCommitActions = null;
+        }
+
+        if (!this._isOwner)
         {
             return;
         }
 
         this.Context.Dispose();
+    }
+
+    private async ValueTask RunPostCommitActionsAsync()
+    {
+        List<Func<ValueTask>>? actions;
+        lock (this._postCommitActionsLock)
+        {
+            actions = this._postCommitActions;
+            this._postCommitActions = null;
+        }
+
+        if (actions is null)
+        {
+            return;
+        }
+
+        foreach (var action in actions)
+        {
+            await action().ConfigureAwait(false);
+        }
     }
 
     /// <summary>

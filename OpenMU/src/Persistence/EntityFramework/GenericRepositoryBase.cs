@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 /// Entities are getting eagerly (=completely) loaded automatically.
 /// </summary>
 /// <typeparam name="T">The type which this repository should manage.</typeparam>
-internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProperty
+internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProperty, IContextStackProvider
     where T : class
 {
     private readonly ILogger _logger;
@@ -34,6 +34,9 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
         this.FullEntityType = completeContext.Model.FindEntityType(typeof(T))
             ?? throw new InvalidOperationException($"{typeof(T)} is not included in the model");
     }
+
+    /// <inheritdoc/>
+    IContextStack IContextStackProvider.ContextStack => this.RepositoryProvider.ContextStack;
 
     /// <summary>
     /// Gets the repository provider.
