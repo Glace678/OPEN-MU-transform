@@ -1,4 +1,4 @@
-﻿// <copyright file="NodeComparer.cs" company="MUnique">
+// <copyright file="NodeComparer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -14,5 +14,5 @@ public class NodeComparer : IComparer<Node>
     /// <inheritdoc/>
     [SuppressMessage("ReSharper", "PossibleNullReferenceException",
         Justification = "We are sure that these parameters are never null. A check would reduce performance.")]
-    public int Compare(Node? a, Node? b) => a!.PredictedTotalCost - b!.PredictedTotalCost;
+    public int Compare(Node? a, Node? b) => a!.PredictedTotalCost.CompareTo(b!.PredictedTotalCost);
 }
