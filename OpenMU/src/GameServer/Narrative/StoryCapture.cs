@@ -62,13 +62,7 @@ internal static class StoryCapture
             })
             .DistinctBy(npc => npc.Key)
             .ToList();
-        if (p.Party is { } party)
-        {
-            foreach (var bot in party.PartyList.OfType<BotPlayer>().Where(x => x.CurrentMap == map
-                && x.SelectedCharacter != null && p.GetDistanceTo(x) <= 8).Take(3))
-                speakers.Add(new("bot:" + bot.SelectedCharacter!.Id.ToString("N"), bot.Name, NaturalStance(
-                    bot.SelectedCharacter.Id.GetHashCode(),0,0), true));
-        }
+        AppendCompanionSpeakers(p, map, speakers);
         var roads = map.Definition.EnterGates.Where(g => g.TargetGate?.Map != null)
             .Select(g => MapKey(g.TargetGate!.Map!)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
                 .Take(32).ToArray();
@@ -80,6 +74,40 @@ internal static class StoryCapture
             p.SelectedCharacter.Inventory?.Items.Where(i => i.ItemSlot < 12 && (i.IsExcellent() || i.IsAncient()))
                 .OrderBy(i => i.ItemSlot).Select(i => i.Definition?.Name.GetTranslation(culture)).FirstOrDefault(),
             p.SelectedCharacter.CharacterClass?.Number ?? 0);
+    }
+
+    private static void AppendCompanionSpeakers(RemotePlayer player, GameMap map, List<StorySpeaker> speakers)
+    {
+        if (player.Party is not { } party)
+        {
+            return;
+        }
+
+        var addedCount = 0;
+        foreach (var bot in party.PartyList.OfType<BotPlayer>())
+        {
+            if (bot.CurrentMap != map || player.GetDistanceTo(bot) > 8)
+            {
+                continue;
+            }
+
+            var companion = bot.SelectedCharacter;
+            if (companion is null)
+            {
+                continue;
+            }
+
+            var companionId = companion.Id;
+            speakers.Add(new(
+                "bot:" + companionId.ToString("N"),
+                companion.Name ?? string.Empty,
+                NaturalStance(companionId.GetHashCode(), 0, 0),
+                true));
+            if (++addedCount == 3)
+            {
+                break;
+            }
+        }
     }
 
     internal static bool MayReload(RemotePlayer p) => p.Account is { } a &&

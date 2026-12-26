@@ -1695,6 +1695,197 @@ public sealed class NarrativeWorldTests
         public void Advance(TimeSpan delta) => this._utcNow += delta;
     }
 
+    [Test]
+    public void StorySessionPermitsUptimeZeroCuesAndEnforcesCooldownAfterCue()
+    {
+        var nowMs = 0L;
+        var hero = Guid.NewGuid();
+        var session = new StorySession(() => nowMs);
+        session.Select(hero, "family", 0);
+
+        var firstRequest = session.TryBegin(1, immediate: false);
+        Assert.That(firstRequest, Is.Not.Null, "Non-immediate request succeeds at uptime zero");
+        session.Finish(firstRequest!);
+
+        Assert.That(
+            session.Battle(hero, 25, "2:0", won: true, strong: true, out var cueToken, out var generation),
+            Is.True,
+            "Combat cue arms during the first 30 seconds of OS uptime");
+        Assert.That(cueToken.IsCancellationRequested, Is.False);
+        Assert.That(generation, Is.GreaterThan(0));
+
+        nowMs = 3_000;
+        var cueRequest = session.BeginCue(hero, out var cueId);
+        Assert.That(cueRequest, Is.Not.Null);
+        Assert.That(cueId, Is.EqualTo(1u));
+        session.Finish(cueRequest!);
+        session.Disarm(generation);
+
+        nowMs = 10_000;
+        Assert.That(
+            session.Battle(hero, 25, "2:0", won: true, strong: true, out _, out _),
+            Is.False,
+            "Cooldown suppresses cues within 30s after BeginCue");
+
+        nowMs = 33_000;
+        Assert.That(
+            session.Battle(hero, 25, "2:0", won: true, strong: true, out var nextToken, out var nextGen),
+            Is.True);
+        Assert.That(nextGen, Is.GreaterThan(generation));
+        Assert.That(nextToken.IsCancellationRequested, Is.False);
+        session.Disarm(nextGen);
+    }
+
+    [Test]
+    public async Task StorySessionCancelsArmedCueAcrossSelectResetAndChecksDisarmGenerationAsync()
+    {
+        var nowMs = 0L;
+        var hero = Guid.NewGuid();
+        var session = new StorySession(() => nowMs);
+        session.Select(hero, "family", 0);
+
+        Assert.That(session.Battle(hero, 12, "0:0", won: true, strong: true, out var token1, out var gen1), Is.True);
+        session.Select(hero, "family", 1);
+        Assert.That(token1.IsCancellationRequested, Is.True, "Select cancels pending cue timer");
+
+        Assert.That(session.Battle(hero, 12, "0:0", won: true, strong: true, out var token2, out var gen2), Is.True);
+        Assert.That(gen2, Is.GreaterThan(gen1));
+
+        session.Disarm(gen1);
+        Assert.That(
+            session.Battle(hero, 12, "0:0", won: true, strong: true, out _, out _),
+            Is.False,
+            "Stale generation Disarm must not clear a newly armed cue");
+
+        session.Reset(leave: false);
+        Assert.That(token2.IsCancellationRequested, Is.True, "Reset(false) cancels pending cue timer");
+
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        try
+        {
+            var liveHero = player.SelectedCharacter!.Id;
+            var liveSession = StorySession.For(player);
+            liveSession.Select(liveHero, "family", 0);
+            Assert.That(
+                liveSession.Battle(liveHero, 12, "0:0", won: true, strong: true, out var cueToken, out var cueGen),
+                Is.True);
+
+            var cueTask = StoryCue.RunAsync(player, liveSession, liveHero, cueToken, cueGen, TimeSpan.FromSeconds(10));
+            liveSession.Reset(leave: true);
+            Assert.That(cueToken.IsCancellationRequested, Is.True, "Reset(true) cancels sleeping cue timer");
+            Assert.That(liveSession.Enabled, Is.False);
+
+            var completed = await Task.WhenAny(cueTask, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+            Assert.That(completed, Is.SameAs(cueTask), "Sleeping cue exits promptly on cancellation");
+            await cueTask.ConfigureAwait(false);
+        }
+        finally
+        {
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task StorySessionPropertiesRemainSynchronizedUnderConcurrentAccessAsync()
+    {
+        var session = new StorySession();
+        var hero = Guid.NewGuid();
+        session.Select(hero, "family", 0);
+
+        var writer = Task.Run(() =>
+        {
+            for (var i = 0; i < 400; i++)
+            {
+                session.Language = (i & 1) == 0 ? "en-US" : "zh-CN";
+                session.NativePanel = (i & 1) == 0;
+                session.Scope = (i & 1) == 0 ? "family" : "party";
+                session.Slot = i % 8;
+                session.Online = (i & 1) == 1;
+                if (i % 25 == 0)
+                {
+                    session.Select(hero, "party", i % 8);
+                }
+                else if (i % 50 == 1)
+                {
+                    session.Reset(leave: false);
+                }
+            }
+        });
+
+        var reader = Task.Run(() =>
+        {
+            for (var i = 0; i < 400; i++)
+            {
+                var scope = session.Scope;
+                var slot = session.Slot;
+                _ = session.Language;
+                _ = session.NativePanel;
+                _ = session.Online;
+                _ = session.Enabled;
+                Assert.That(scope, Is.EqualTo("family").Or.EqualTo("party"));
+                Assert.That(slot, Is.InRange(0, 7));
+            }
+        });
+
+        await Task.WhenAll(writer, reader).ConfigureAwait(false);
+    }
+
+    [Test]
+    public async Task StoryCaptureReadsCompanionCharacterAtomicallyAsync()
+    {
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var seed = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        var companion = seed.SelectedCharacter!;
+        companion.Id = Guid.NewGuid();
+        companion.Name = "Mira";
+
+        var bot = new MUnique.OpenMU.GameLogic.Bots.BotPlayer(game) { Account = seed.Account };
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await bot.SetSelectedCharacterAsync(companion).ConfigureAwait(false);
+        bot.IsAlive = true;
+
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        Assert.That(await party.AddAsync(leader).ConfigureAwait(false), Is.True);
+        Assert.That(await party.AddAsync(bot).ConfigureAwait(false), Is.True);
+
+        var session = StorySession.For(leader);
+        session.Select(leader.SelectedCharacter!.Id, "party", 0);
+        _ = StoryCapture.World(leader, "party", 0, out var founder);
+
+        using var cts = new CancellationTokenSource();
+        var toggleTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                await bot.SetSelectedCharacterAsync(null).ConfigureAwait(false);
+                await bot.SetSelectedCharacterAsync(companion).ConfigureAwait(false);
+            }
+        });
+
+        try
+        {
+            var expectedKey = "bot:" + companion.Id.ToString("N");
+            for (var i = 0; i < 300; i++)
+            {
+                var view = StoryCapture.Snapshot(leader, session, founder);
+                var botSpeaker = view.Speakers.FirstOrDefault(s => s.Companion);
+                if (botSpeaker is not null)
+                {
+                    Assert.That(botSpeaker.Key, Is.EqualTo(expectedKey));
+                    Assert.That(botSpeaker.Name, Is.EqualTo("Mira"));
+                }
+            }
+        }
+        finally
+        {
+            cts.Cancel();
+            await toggleTask.ConfigureAwait(false);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
+    }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
