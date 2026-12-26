@@ -538,18 +538,33 @@ internal sealed class PlayerMapTransitions
         this._pendingMapChangeAck = false;
         this._pendingTargetMap = null;
         this._blockedSpawnRecoveryHops = 0;
-        if (origin is null || player.SelectedCharacter is not { } character
-            || player.PlayerState.CurrentState.IsDisconnectedOrFinished())
+        if (origin is null)
         {
+            return;
+        }
+
+        if (this.IsInTeardownOrLoggedOut())
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
             return;
         }
 
         if (player.CurrentMap is { } partial && partial != origin.Map)
         {
             await partial.RemoveAsync(player).ConfigureAwait(false);
+            player.CurrentMap = null;
         }
 
         await this.ReleaseIncompatibleRespawnReservationAsync(origin.Map.Definition).ConfigureAwait(false);
+        await this._movement.ResetMovementStateAsync().ConfigureAwait(false);
+        if (!await this.TryEnsureEnteredWorldAsync().ConfigureAwait(false)
+            || player.SelectedCharacter is not { } character)
+        {
+            player.CurrentMap = null;
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return;
+        }
+
         this.ConsumeRespawnReservation(origin.Map);
         character.CurrentMap = origin.Map.Definition;
         character.PositionX = origin.Position.X;
@@ -557,8 +572,6 @@ internal sealed class PlayerMapTransitions
         player.Rotation = origin.Rotation;
         player.CurrentMap = origin.Map;
         player.IsAlive = true;
-        await this._movement.ResetMovementStateAsync().ConfigureAwait(false);
-        await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
         await origin.Map.AddAsync(player).ConfigureAwait(false);
         await this._summon.AddToMapAsync(origin.Map).ConfigureAwait(false);
     }
@@ -566,6 +579,12 @@ internal sealed class PlayerMapTransitions
     private async ValueTask<PendingMapChange> RespawnAtCoreAsync(ExitGate gate)
     {
         var player = this._player;
+        if (this.IsInTeardownOrLoggedOut())
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
         if (gate.Map is not null)
         {
             this._blockedSpawnRecoveryHops = 0;
@@ -578,49 +597,92 @@ internal sealed class PlayerMapTransitions
             return default;
         }
 
-        player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
-        player.SelectedCharacter.ThrowNotInitializedProperty(
-            player.SelectedCharacter.CurrentMap is null,
-            nameof(player.SelectedCharacter.CurrentMap));
+        if (this.IsInTeardownOrLoggedOut() || player.SelectedCharacter is not { } selectedCharacter)
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
+        selectedCharacter.ThrowNotInitializedProperty(
+            selectedCharacter.CurrentMap is null,
+            nameof(selectedCharacter.CurrentMap));
         await this.PlaceAtGateAsync(gate).ConfigureAwait(false);
         player.ClearRespawnAfterDeathToken();
 
+        if (this.IsInTeardownOrLoggedOut())
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
         if (player.ViewPlugIns.GetPlugIn<IRespawnAfterDeathPlugIn>() is { } respawnPlugIn)
         {
-            Interlocked.Increment(ref this._transitionEpoch);
-            this._pendingMapChangeAck = false;
-            this._pendingTargetMap = null;
-            this._hasCompletedInitialEntry = true;
-
-            var targetMap = await player.GameContext
-                .GetMapAsync(player.SelectedCharacter!.CurrentMap!.Number.ToUnsigned())
-                .ConfigureAwait(false)
-                ?? throw new InvalidOperationException("Current map not found.");
-            this.ConsumeRespawnReservation(targetMap);
-            player.CurrentMap = targetMap;
-            await respawnPlugIn.RespawnAsync().ConfigureAwait(false);
-            await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
-            player.IsAlive = true;
-            await player.CurrentMap.AddAsync(player).ConfigureAwait(false);
+            await this.CompleteDirectRespawnAsync(respawnPlugIn).ConfigureAwait(false);
             return default;
         }
 
         player.CurrentMap = null;
+        if (player.PlayerState.CurrentState != GameLogic.PlayerState.ChangingMap
+            && !await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.ChangingMap).ConfigureAwait(false))
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
         var epoch = this.ArmPendingMapChangeHandshake(player.SelectedCharacter!.CurrentMap!);
-        await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.ChangingMap).ConfigureAwait(false);
-        var view = !player.PlayerState.CurrentState.IsDisconnectedOrFinished()
+        var view = !this.IsInTeardownOrLoggedOut()
             ? player.ViewPlugIns.GetPlugIn<IMapChangePlugIn>()
             : null;
         return new PendingMapChange(true, view, epoch);
     }
 
+    private async ValueTask CompleteDirectRespawnAsync(IRespawnAfterDeathPlugIn respawnPlugIn)
+    {
+        var player = this._player;
+        Interlocked.Increment(ref this._transitionEpoch);
+        this._pendingMapChangeAck = false;
+        this._pendingTargetMap = null;
+        this._hasCompletedInitialEntry = true;
+
+        var targetMap = await player.GameContext
+            .GetMapAsync(player.SelectedCharacter!.CurrentMap!.Number.ToUnsigned())
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Current map not found.");
+        if (this.IsInTeardownOrLoggedOut())
+        {
+            player.CurrentMap = null;
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return;
+        }
+
+        await respawnPlugIn.RespawnAsync().ConfigureAwait(false);
+        if (!await this.TryEnsureEnteredWorldAsync().ConfigureAwait(false))
+        {
+            player.CurrentMap = null;
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return;
+        }
+
+        this.ConsumeRespawnReservation(targetMap);
+        player.CurrentMap = targetMap;
+        player.IsAlive = true;
+        await targetMap.AddAsync(player).ConfigureAwait(false);
+    }
+
     private async ValueTask<PendingMapChange> ClientReadyAfterMapChangeCoreAsync()
     {
         var player = this._player;
-        player.ThrowNotInitializedProperty(player.SelectedCharacter is null, nameof(player.SelectedCharacter));
-        player.SelectedCharacter.ThrowNotInitializedProperty(
-            player.SelectedCharacter.CurrentMap is null,
-            nameof(player.SelectedCharacter.CurrentMap));
+        var allowCharacterSelection = !this._hasCompletedInitialEntry;
+        if (this.IsInTeardownOrLoggedOut(allowCharacterSelection)
+            || player.SelectedCharacter is not { } selectedCharacter)
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
+        selectedCharacter.ThrowNotInitializedProperty(
+            selectedCharacter.CurrentMap is null,
+            nameof(selectedCharacter.CurrentMap));
 
         if (player.CurrentMap is not null)
         {
@@ -643,6 +705,12 @@ internal sealed class PlayerMapTransitions
         var expectedEpoch = this._pendingAckEpoch;
         var mapDefinition = this._pendingTargetMap ?? player.SelectedCharacter.CurrentMap;
         var resolvedMap = await this.ResolveTargetMapAsync(mapDefinition!).ConfigureAwait(false);
+        if (this.IsInTeardownOrLoggedOut(allowCharacterSelection))
+        {
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+            return default;
+        }
+
         if (resolvedMap is null)
         {
             await this.RestoreOriginAsync().ConfigureAwait(false);
@@ -676,8 +744,14 @@ internal sealed class PlayerMapTransitions
     private async ValueTask<PendingMapChange> LandAsync(GameMap resolvedMap)
     {
         var player = this._player;
-        if (player.SelectedCharacter is not { } selected || player.PlayerState.CurrentState.IsDisconnectedOrFinished())
+        var allowCharacterSelection = !this._hasCompletedInitialEntry;
+        if (!await this.TryEnsureEnteredWorldAsync(allowCharacterSelection).ConfigureAwait(false)
+            || player.SelectedCharacter is not { } selected)
         {
+            player.CurrentMap = null;
+            this._pendingMapChangeAck = false;
+            this._pendingTargetMap = null;
+            await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
             return default;
         }
 
@@ -687,7 +761,6 @@ internal sealed class PlayerMapTransitions
         this.ConsumeRespawnReservation(resolvedMap);
 
         player.CurrentMap = resolvedMap;
-        await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld).ConfigureAwait(false);
         player.IsAlive = true;
         await resolvedMap.AddAsync(player).ConfigureAwait(false);
 
@@ -708,6 +781,29 @@ internal sealed class PlayerMapTransitions
 
         await this._summon.AddToMapAsync(resolvedMap).ConfigureAwait(false);
         return default;
+    }
+
+    private bool IsInTeardownOrLoggedOut(bool allowCharacterSelection = false)
+    {
+        var player = this._player;
+        var state = player.PlayerState.CurrentState;
+        return player.SelectedCharacter is null
+               || state.IsDisconnectedOrFinished()
+               || state == GameLogic.PlayerState.Authenticated
+               || (!allowCharacterSelection && state == GameLogic.PlayerState.CharacterSelection);
+    }
+
+    private async ValueTask<bool> TryEnsureEnteredWorldAsync(bool allowCharacterSelection = false)
+    {
+        var player = this._player;
+        if (this.IsInTeardownOrLoggedOut(allowCharacterSelection))
+        {
+            return false;
+        }
+
+        return player.PlayerState.CurrentState == GameLogic.PlayerState.EnteredWorld
+               || await player.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.EnteredWorld)
+                   .ConfigureAwait(false);
     }
 
     private async ValueTask<GameMap?> ResolveTargetMapAsync(GameMapDefinition mapDefinition)
@@ -759,10 +855,15 @@ internal sealed class PlayerMapTransitions
             player.SetCurrentMapSilently(null);
         }
 
+        await this.ReleaseRespawnReservationAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask ReleaseRespawnReservationAsync()
+    {
         if (this._reservedSameMapRespawn is { } reservedMap)
         {
             this._reservedSameMapRespawn = null;
-            await reservedMap.RemoveAsync(player).ConfigureAwait(false);
+            await reservedMap.RemoveAsync(this._player).ConfigureAwait(false);
         }
     }
 
@@ -790,7 +891,7 @@ internal sealed class PlayerMapTransitions
         var currentMap = player.CurrentMap;
         if (currentMap is null)
         {
-            return true;
+            return !this.IsInTeardownOrLoggedOut();
         }
 
         if (willRespawnOnSameMap)
