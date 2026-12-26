@@ -1,4 +1,4 @@
-﻿// <copyright file="BanAccChatCommandPlugIn.cs" company="MUnique">
+// <copyright file="BanAccChatCommandPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -16,7 +16,7 @@ using MUnique.OpenMU.PlugIns;
 [Display(Name = nameof(PlugInResources.BanAccChatCommandPlugIn_Name),
     Description = nameof(PlugInResources.BanAccChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(BanAccChatCommandArgs), CharacterStatus.GameMaster)]
-public class BanAccChatCommandPlugIn : ChatCommandPlugInBase<BanAccChatCommandArgs>
+public class BanAccChatCommandPlugIn : ChatCommandPlugInBase<BanAccChatCommandArgs>, ICoordinatesCommandParticipants
 {
     private const string Command = "/banacc";
 

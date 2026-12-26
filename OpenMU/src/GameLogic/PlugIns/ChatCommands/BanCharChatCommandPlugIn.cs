@@ -1,4 +1,4 @@
-﻿// <copyright file="BanCharChatCommandPlugIn.cs" company="MUnique">
+// <copyright file="BanCharChatCommandPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -16,7 +16,7 @@ using MUnique.OpenMU.PlugIns;
 [Display(Name = nameof(PlugInResources.BanCharChatCommandPlugIn_Name),
     Description = nameof(PlugInResources.BanCharChatCommandPlugIn_Description), ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(BanCharChatCommandArgs), CharacterStatus.GameMaster)]
-public class BanCharChatCommandPlugIn : ChatCommandPlugInBase<BanCharChatCommandArgs>
+public class BanCharChatCommandPlugIn : ChatCommandPlugInBase<BanCharChatCommandArgs>, ICoordinatesCommandParticipants
 {
     private const string Command = "/banchar";
 
