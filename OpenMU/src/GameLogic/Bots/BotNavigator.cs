@@ -258,9 +258,15 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
     private readonly OfflinePlayer _player;
 
+    private readonly TimeProvider _timeProvider;
+
+    private readonly Func<CancellationToken, ValueTask>? _evaluateAsyncOverride;
+
     private readonly CancellationTokenSource _cts = new();
 
-    private Timer? _timer;
+    private readonly PeriodicTimer _timer;
+
+    private Task? _loopTask;
 
     private DateTime? _emptyGroundSince;
 
@@ -305,7 +311,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
     private DateTime? _resetDueAtUtc;
 
-    private short _leaderMapNumber;
+    private short? _leaderMapNumber;
 
     private DateTime _leaderOnMapSinceUtc = DateTime.MinValue;
 
@@ -314,8 +320,35 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     /// <param name="player">The bot player.</param>
     public BotNavigator(OfflinePlayer player)
+        : this(player, null, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="timeProvider">The optional time provider for periodic ticks and settle timing.</param>
+    public BotNavigator(OfflinePlayer player, TimeProvider? timeProvider)
+        : this(player, timeProvider, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BotNavigator"/> class with an optional evaluation hook for tests.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="timeProvider">The optional time provider for periodic ticks and settle timing.</param>
+    /// <param name="evaluateAsyncOverride">Optional evaluation callback used by deterministic concurrency tests.</param>
+    internal BotNavigator(
+        OfflinePlayer player,
+        TimeProvider? timeProvider,
+        Func<CancellationToken, ValueTask>? evaluateAsyncOverride)
     {
         this._player = player;
+        this._timeProvider = timeProvider ?? player.TimeProvider;
+        this._evaluateAsyncOverride = evaluateAsyncOverride;
+        this._timer = new PeriodicTimer(EvaluationInterval, this._timeProvider);
     }
 
     /// <summary>
@@ -324,22 +357,28 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     public void Start()
     {
-        // The token is captured ONCE, not read from the (later disposed) source on every shot: a timer
-        // callback which is already running when Dispose gets rid of the source would throw an
-        // ObjectDisposedException right in the callback - unhandled, on a thread pool thread, taking the
-        // whole server process down with it. Same pattern as the MU Helper tick.
-        var cancellationToken = this._cts.Token;
-        this._timer ??= new Timer(
-            state => _ = this.SafeEvaluateAsync(cancellationToken),
-            null,
-            TimeSpan.FromMilliseconds(2000 + Rand.NextInt(0, 1500)),
-            EvaluationInterval);
+        if (this._loopTask is not null || this.IsDisposing || this.IsDisposed)
+        {
+            return;
+        }
+
+        this._loopTask = this.RunLoopAsync(this._cts.Token);
     }
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
-        await this._cts.CancelAsync().ConfigureAwait(false);
+        this._timer.Dispose();
+        try
+        {
+            await this._cts.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already cancelled and disposed synchronously.
+        }
+
+        await this.AwaitLoopShutdownAsync().ConfigureAwait(false);
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
@@ -348,11 +387,55 @@ internal sealed partial class BotNavigator : AsyncDisposable
     {
         if (disposing)
         {
-            this._timer?.Dispose();
-            this._timer = null;
+            this._timer.Dispose();
+            try
+            {
+                this._cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ignore if already disposed.
+            }
+
             this._cts.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private async Task RunLoopAsync(CancellationToken cancellationToken)
+    {
+        var initialDelay = TimeSpan.FromMilliseconds(2000 + Rand.NextInt(0, 1500));
+        await Task.Delay(initialDelay, this._timeProvider, cancellationToken).ConfigureAwait(false);
+
+        while (await this._timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await this.SafeEvaluateAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask AwaitLoopShutdownAsync()
+    {
+        if (this._loopTask is not { } loopTask)
+        {
+            return;
+        }
+
+        try
+        {
+            await loopTask.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Expected during shutdown.
+        }
+        catch (Exception ex)
+        {
+            this._player.Logger.LogError(
+                ex,
+                "Error in bot navigator loop task for {Account}.",
+                this._player.AccountLoginName);
+        }
     }
 }

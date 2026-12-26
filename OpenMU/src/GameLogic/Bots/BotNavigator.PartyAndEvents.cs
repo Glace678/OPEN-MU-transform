@@ -24,6 +24,29 @@ using MUnique.OpenMU.Persistence;
 internal sealed partial class BotNavigator
 {
     /// <summary>
+    /// Whether the leader has been on his current map long enough (<see cref="LeaderSettleTime"/>) for the
+    /// bot to follow him there. Tracks the leader's map per bot, so each follower makes the call on its own.
+    /// </summary>
+    /// <param name="leader">The party leader to check.</param>
+    /// <returns><c>true</c> if the leader has stayed on the current map for at least <see cref="LeaderSettleTime"/>.</returns>
+    internal bool HasLeaderSettled(Player leader)
+    {
+        if (leader.CurrentMap?.Definition is not { } leaderMap)
+        {
+            return false;
+        }
+
+        var nowUtc = this._timeProvider.GetUtcNow().UtcDateTime;
+        if (this._leaderMapNumber != leaderMap.Number)
+        {
+            this._leaderMapNumber = leaderMap.Number;
+            this._leaderOnMapSinceUtc = nowUtc;
+        }
+
+        return nowUtc - this._leaderOnMapSinceUtc >= LeaderSettleTime;
+    }
+
+    /// <summary>
     /// Marches the bot back to the place of its death while revenge is armed (see
     /// <see cref="OfflinePlayer.TryGetRevengeDestination"/>). The single attempt is spent as soon as
     /// the bot arrives or runs into its killer on the way - no extra combat logic is needed here,
@@ -256,25 +279,5 @@ internal sealed partial class BotNavigator
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// Whether the leader has been on his current map long enough (<see cref="LeaderSettleTime"/>) for the
-    /// bot to follow him there. Tracks the leader's map per bot, so each follower makes the call on its own.
-    /// </summary>
-    private bool HasLeaderSettled(Player leader)
-    {
-        if (leader.CurrentMap?.Definition is not { } leaderMap)
-        {
-            return false;
-        }
-
-        if (this._leaderMapNumber != leaderMap.Number)
-        {
-            this._leaderMapNumber = leaderMap.Number;
-            this._leaderOnMapSinceUtc = DateTime.UtcNow;
-        }
-
-        return DateTime.UtcNow - this._leaderOnMapSinceUtc >= LeaderSettleTime;
     }
 }

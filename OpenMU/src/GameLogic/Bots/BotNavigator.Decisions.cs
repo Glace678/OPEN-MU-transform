@@ -34,7 +34,10 @@ internal sealed partial class BotNavigator
 
         try
         {
-            await this.EvaluateAsync(cancellationToken).ConfigureAwait(false);
+            var evaluation = this._evaluateAsyncOverride is not null
+                ? this._evaluateAsyncOverride(cancellationToken)
+                : this.EvaluateAsync(cancellationToken);
+            await evaluation.ConfigureAwait(false);
             this._player.OnAiTickSucceeded();
         }
         catch (OperationCanceledException)
