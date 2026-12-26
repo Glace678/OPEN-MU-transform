@@ -38,61 +38,8 @@ internal sealed class PlayerSummon
     /// Creates a summoned monster for the player.
     /// </summary>
     /// <param name="definition">The definition.</param>
-    /// <exception cref="InvalidOperationException">Can't add the player summon for a player which isn't spawned yet.</exception>
-    public async ValueTask CreateAsync(MonsterDefinition definition)
-    {
-        if (this._player.CurrentMap is not { } gameMap)
-        {
-            throw new InvalidOperationException("Can't add a summon for a player which isn't spawned yet.");
-        }
-
-        if (this.Current is not null)
-        {
-            await this.RemoveAsync().ConfigureAwait(false);
-        }
-
-        var area = new MonsterSpawnArea
-        {
-            GameMap = gameMap.Definition,
-            MonsterDefinition = definition,
-            SpawnTrigger = SpawnTrigger.OnceAtEventStart,
-            Quantity = 1,
-            X1 = (byte)Math.Max(this._player.Position.X - 3, byte.MinValue),
-            X2 = (byte)Math.Min(this._player.Position.X + 3, byte.MaxValue),
-            Y1 = (byte)Math.Max(this._player.Position.Y - 3, byte.MinValue),
-            Y2 = (byte)Math.Min(this._player.Position.Y + 3, byte.MaxValue),
-        };
-        var intelligence = new SummonedMonsterIntelligence(this._player);
-        var monster = new Monster(area, definition, gameMap, NullDropGenerator.Instance, intelligence,
-            this._player.GameContext.PlugInManager, this._player.GameContext.PathFinderPool);
-        area.MaximumHealthOverride = (int)monster.Attributes[Stats.MaximumHealth];
-        area.MaximumHealthOverride += (int)(monster.Attributes[Stats.MaximumHealth] * this._player.Attributes?[Stats.SummonedMonsterHealthIncrease] ?? 0);
-        if (SoloTides.IsEnabled(this._player.GameContext.Configuration))
-        {
-            var ownerLevel = Math.Clamp(this._player.Attributes?[Stats.Level] ?? 1, 1, 400);
-            var maximumHealth = (int)Math.Round(55 + (3.0 * ownerLevel));
-            area.MaximumHealthOverride = Math.Clamp(area.MaximumHealthOverride.GetValueOrDefault(), 1, maximumHealth);
-        }
-
-        try
-        {
-            this.Current = (monster, intelligence);
-            monster.Initialize();
-            await gameMap.AddAsync(monster).ConfigureAwait(false);
-            monster.OnSpawn();
-        }
-        catch
-        {
-            if (this.Current is { } current && ReferenceEquals(current.Monster, monster))
-            {
-                this.Current = null;
-            }
-
-            await gameMap.RemoveAsync(monster).ConfigureAwait(false);
-            monster.Dispose();
-            throw;
-        }
-    }
+    public ValueTask CreateAsync(MonsterDefinition definition)
+        => this._player.RunSerializedMapTransitionAsync(() => this.CreateCoreAsync(definition));
 
     /// <summary>
     /// Notifies this instance that the summoned monster died.
@@ -105,16 +52,8 @@ internal sealed class PlayerSummon
     /// <summary>
     /// Removes the summon from its map and disposes it.
     /// </summary>
-    public async ValueTask RemoveAsync()
-    {
-        if (this.Current is { } summon)
-        {
-            // remove summon, if exists
-            await summon.Monster.CurrentMap.RemoveAsync(summon.Monster).ConfigureAwait(false);
-            summon.Monster.Dispose();
-            this.OnDied();
-        }
-    }
+    public ValueTask RemoveAsync()
+        => this._player.RunSerializedMapTransitionAsync(() => this.RemoveCoreAsync());
 
     /// <summary>
     /// Removes the summon from the specified map, but keeps it, so that it can be added again
@@ -164,5 +103,89 @@ internal sealed class PlayerSummon
     public void RegisterHit(IAttacker attacker)
     {
         this.Current?.Intelligence.RegisterHit(attacker);
+    }
+
+    private async ValueTask CreateCoreAsync(MonsterDefinition definition)
+    {
+        if (this._player.CurrentMap is not { } gameMap
+            || this._player.SelectedCharacter is null
+            || this._player.PlayerState.CurrentState.IsDisconnectedOrFinished()
+            || this._player.IsDisposing
+            || this._player.IsDisposed)
+        {
+            return;
+        }
+
+        if (this.Current is not null)
+        {
+            await this.RemoveCoreAsync().ConfigureAwait(false);
+        }
+
+        var area = new MonsterSpawnArea
+        {
+            GameMap = gameMap.Definition,
+            MonsterDefinition = definition,
+            SpawnTrigger = SpawnTrigger.OnceAtEventStart,
+            Quantity = 1,
+            X1 = (byte)Math.Max(this._player.Position.X - 3, byte.MinValue),
+            X2 = (byte)Math.Min(this._player.Position.X + 3, byte.MaxValue),
+            Y1 = (byte)Math.Max(this._player.Position.Y - 3, byte.MinValue),
+            Y2 = (byte)Math.Min(this._player.Position.Y + 3, byte.MaxValue),
+        };
+        var intelligence = new SummonedMonsterIntelligence(this._player);
+        var monster = new Monster(
+            area,
+            definition,
+            gameMap,
+            NullDropGenerator.Instance,
+            intelligence,
+            this._player.GameContext.PlugInManager,
+            this._player.GameContext.PathFinderPool);
+        area.MaximumHealthOverride = (int)monster.Attributes[Stats.MaximumHealth];
+        area.MaximumHealthOverride += (int)(monster.Attributes[Stats.MaximumHealth]
+            * this._player.Attributes?[Stats.SummonedMonsterHealthIncrease] ?? 0);
+        if (SoloTides.IsEnabled(this._player.GameContext.Configuration))
+        {
+            var ownerLevel = Math.Clamp(this._player.Attributes?[Stats.Level] ?? 1, 1, 400);
+            var maximumHealth = (int)Math.Round(55 + (3.0 * ownerLevel));
+            area.MaximumHealthOverride = Math.Clamp(area.MaximumHealthOverride.GetValueOrDefault(), 1, maximumHealth);
+        }
+
+        try
+        {
+            this.Current = (monster, intelligence);
+            monster.Initialize();
+            await gameMap.AddAsync(monster).ConfigureAwait(false);
+            monster.OnSpawn();
+        }
+        catch
+        {
+            if (this.Current is { } current && ReferenceEquals(current.Monster, monster))
+            {
+                this.Current = null;
+            }
+
+            await gameMap.RemoveAsync(monster).ConfigureAwait(false);
+            monster.Dispose();
+            throw;
+        }
+    }
+
+    private async ValueTask RemoveCoreAsync()
+    {
+        if (this.Current is not { } summon)
+        {
+            return;
+        }
+
+        this.Current = null;
+        try
+        {
+            await summon.Monster.CurrentMap.RemoveAsync(summon.Monster).ConfigureAwait(false);
+        }
+        finally
+        {
+            summon.Monster.Dispose();
+        }
     }
 }
