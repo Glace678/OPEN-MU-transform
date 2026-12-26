@@ -123,10 +123,22 @@ internal sealed class PlayerSummon
     /// <param name="map">The map from which the summon is removed.</param>
     public async ValueTask RemoveFromMapAsync(GameMap map)
     {
-        if (this.AliveMonster is { } summon)
+        if (this.Current is { Monster: { IsAlive: true } summon, Intelligence: var intelligence })
         {
             await map.RemoveAsync(summon).ConfigureAwait(false);
+            await PauseIntelligenceAsync(intelligence).ConfigureAwait(false);
         }
+    }
+
+    private static Task PauseIntelligenceAsync(INpcIntelligence intelligence)
+    {
+        if (intelligence is BasicMonsterIntelligence basicIntelligence)
+        {
+            return basicIntelligence.PauseAsync();
+        }
+
+        intelligence.Pause();
+        return Task.CompletedTask;
     }
 
     /// <summary>
