@@ -733,6 +733,98 @@ public class MagicEffectLifecycleRegressionTests
         await owner.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
     }
 
+    /// <summary>Non-finite periodic tick damage (NaN or Infinity) never dispatches corrupted damage.</summary>
+    [Test]
+    public async Task PeriodicEffectSkipsNonFiniteDamageAsync()
+    {
+        var clock = new ManualVirtualTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: float.PositiveInfinity);
+        var owner = new RecordingAttackable(initialHealth: 100f);
+
+        var poison = new PoisonMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(117, Stats.IsPoisoned),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner);
+        var bleeding = new BleedingMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(118, Stats.IsBleeding),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner,
+            damage: float.PositiveInfinity);
+
+        await owner.MagicEffectList.AddEffectAsync(poison).ConfigureAwait(false);
+        await owner.MagicEffectList.AddEffectAsync(bleeding).ConfigureAwait(false);
+
+        for (var second = 0; second < 6; second++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.That(owner.DamageEvents, Is.Empty);
+        await owner.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// DisposeAsync disposes finish and periodic timers once without post-dispose Change or sync Dispose.
+    /// </summary>
+    [Test]
+    public async Task DisposeAsyncDisposesTimersOnceWithoutPostDisposeChangeAsync()
+    {
+        var clock = new StrictTimerTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.1f);
+        var owner = new RecordingAttackable(initialHealth: 100f);
+        var effect = new PoisonMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(119, Stats.IsPoisoned),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner);
+
+        await owner.MagicEffectList.AddEffectAsync(effect).ConfigureAwait(false);
+        await effect.DisposeAsync().ConfigureAwait(false);
+
+        Assert.That(clock.Timers, Has.Count.EqualTo(2));
+        foreach (var timer in clock.Timers)
+        {
+            Assert.That(timer.DisposeAsyncCount, Is.EqualTo(1));
+            Assert.That(timer.DisposeCount, Is.EqualTo(0));
+            Assert.That(timer.ChangeAfterDisposeCount, Is.EqualTo(0));
+        }
+    }
+
+    /// <summary>Synchronous Dispose disposes finish and periodic timers once without post-dispose Change.</summary>
+    [Test]
+    public void SyncDisposeDisposesTimersOnceWithoutPostDisposeChange()
+    {
+        var clock = new StrictTimerTimeProvider();
+        var attacker = CreateAttacker(poisonMultiplier: 0.1f);
+        var owner = new RecordingAttackable(initialHealth: 100f);
+        var effect = new PoisonMagicEffect(
+            clock,
+            new SimpleElement(1f, AggregateType.AddRaw),
+            CreatePeriodicDefinition(120, Stats.IsPoisoned),
+            TimeSpan.FromSeconds(10),
+            attacker,
+            owner);
+
+        effect.StartTimer();
+        effect.Dispose();
+
+        Assert.That(clock.Timers, Has.Count.EqualTo(2));
+        foreach (var timer in clock.Timers)
+        {
+            Assert.That(timer.DisposeCount, Is.EqualTo(1));
+            Assert.That(timer.DisposeAsyncCount, Is.EqualTo(0));
+            Assert.That(timer.ChangeAfterDisposeCount, Is.EqualTo(0));
+        }
+    }
+
     /// <summary>Fixed-seed poison and bleeding replay produces identical damage logs and final health.</summary>
     [Test]
     public async Task FixedSeedPeriodicCombatReplayIsDeterministicAsync()
@@ -950,6 +1042,46 @@ public class MagicEffectLifecycleRegressionTests
             this.Entered.SetResult();
             await this.Release.Task.ConfigureAwait(false);
             await base.DisposeAsyncCore().ConfigureAwait(false);
+        }
+    }
+
+    private sealed class StrictTimerTimeProvider : TimeProvider
+    {
+        public List<StrictTimer> Timers { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new StrictTimer();
+            this.Timers.Add(timer);
+            return timer;
+        }
+    }
+
+    private sealed class StrictTimer : ITimer
+    {
+        public int DisposeCount { get; private set; }
+
+        public int DisposeAsyncCount { get; private set; }
+
+        public int ChangeAfterDisposeCount { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            if (this.DisposeCount > 0 || this.DisposeAsyncCount > 0)
+            {
+                this.ChangeAfterDisposeCount++;
+                return false;
+            }
+
+            return true;
+        }
+
+        public void Dispose() => this.DisposeCount++;
+
+        public ValueTask DisposeAsync()
+        {
+            this.DisposeAsyncCount++;
+            return ValueTask.CompletedTask;
         }
     }
 }

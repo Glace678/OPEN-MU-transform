@@ -111,14 +111,7 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        // A master bot invests freshly earned master points (one per master level). Queued into the
-        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
-        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
-        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
-        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
-        {
-            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
-        }
+        this.QueueMasterPointsIfDue();
 
         if (await this.TryRunPriorityErrandsAsync(map, inSafezone, cancellationToken).ConfigureAwait(false))
         {
@@ -158,6 +151,18 @@ internal sealed partial class BotNavigator
             // they are earned at the classic level milestones instead (see BotWingHandler). Queued
             // for the same reason: equipping mount item power-ups.
             this._player.PendingBotActions.Enqueue(() => BotWingHandler.TryAdvanceWingsAsync(this._player));
+        }
+    }
+
+    private void QueueMasterPointsIfDue()
+    {
+        // A master bot invests freshly earned master points (one per master level). Queued into the
+        // MuHelper tick like the level-up progression - learning a skill mutates the skill list, which
+        // must never happen while the combat handler enumerates it (see PendingBotActions). The master
+        // evolution itself is handled by the feature plugin's maintenance pass because it restarts the bot.
+        if (BotMasterHandler.HasMasterPointsToSpend(this._player))
+        {
+            this._player.PendingBotActions.Enqueue(() => BotMasterHandler.TrySpendMasterPointsAsync(this._player));
         }
     }
 

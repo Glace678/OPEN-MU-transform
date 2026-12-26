@@ -23,27 +23,28 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
-    /// <summary>Manhattan distance between the center of the spawn area and the given point.</summary>
     /// <summary>
     /// Returns the time of the next supply check, spread around <see cref="ShoppingCooldown"/> so that bots
     /// which just shopped together don't queue up at the merchant together again.
     /// </summary>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
     /// <returns>The time of the next supply check.</returns>
-    private static DateTime NextShoppingCheckUtc()
+    private static DateTime NextShoppingCheckUtc(DateTime nowUtc)
     {
         var spread = 1 + (((Rand.NextDouble() * 2) - 1) * ShoppingSpread);
-        return DateTime.UtcNow + (ShoppingCooldown * spread);
+        return nowUtc + (ShoppingCooldown * spread);
     }
 
     /// <summary>
     /// Returns the time of the next buff consideration, spread around <see cref="BuffCooldown"/> so that bots
     /// which just went to the buff NPC together don't line up there again.
     /// </summary>
+    /// <param name="nowUtc">The current UTC timestamp.</param>
     /// <returns>The time of the next buff consideration.</returns>
-    private static DateTime NextBuffCheckUtc()
+    private static DateTime NextBuffCheckUtc(DateTime nowUtc)
     {
         var spread = 1 + (((Rand.NextDouble() * 2) - 1) * BuffSpread);
-        return DateTime.UtcNow + (BuffCooldown * spread);
+        return nowUtc + (BuffCooldown * spread);
     }
 
     /// <summary>
@@ -95,7 +96,7 @@ internal sealed partial class BotNavigator
                 return true;
             }
 
-            this._nextShoppingCheckUtc = NextShoppingCheckUtc();
+            this._nextShoppingCheckUtc = NextShoppingCheckUtc(this.UtcNow());
             return false;
         }
 
@@ -140,7 +141,7 @@ internal sealed partial class BotNavigator
                     this._player.Name, target);
                 this._shoppingTarget = null;
                 this._player.IsOnShoppingTrip = false;
-                this._nextShoppingCheckUtc = NextShoppingCheckUtc();
+                this._nextShoppingCheckUtc = NextShoppingCheckUtc(this.UtcNow());
             }
 
             return true;
@@ -153,10 +154,11 @@ internal sealed partial class BotNavigator
         // see PendingBotActions. The jewels are spent right after the trade, in the same tick.
         this._player.PendingBotActions.Enqueue(() => this.TradeAndUpgradeAsync(map, target));
 
+        var nowUtc = this.UtcNow();
         this._shoppingTarget = null;
         this._player.IsOnShoppingTrip = false;
-        this._nextShoppingCheckUtc = NextShoppingCheckUtc();
-        this._lastMoveUtc = DateTime.UtcNow; // standing at the shop is not "stuck"
+        this._nextShoppingCheckUtc = NextShoppingCheckUtc(nowUtc);
+        this._lastMoveUtc = nowUtc; // standing at the shop is not "stuck"
         return true;
     }
 
@@ -237,7 +239,7 @@ internal sealed partial class BotNavigator
                 return true;
             }
 
-            this._nextBuffCheckUtc = NextBuffCheckUtc();
+            this._nextBuffCheckUtc = NextBuffCheckUtc(this.UtcNow());
             return false;
         }
 
@@ -282,7 +284,7 @@ internal sealed partial class BotNavigator
                     target);
                 this._buffTarget = null;
                 this._player.IsOnBuffTrip = false;
-                this._nextBuffCheckUtc = NextBuffCheckUtc();
+                this._nextBuffCheckUtc = NextBuffCheckUtc(this.UtcNow());
             }
 
             return true;
@@ -293,10 +295,11 @@ internal sealed partial class BotNavigator
         // where all other bot mutations run (see PendingBotActions).
         this._player.PendingBotActions.Enqueue(() => this.ClaimBuffAsync(map, target));
 
+        var nowUtc = this.UtcNow();
         this._buffTarget = null;
         this._player.IsOnBuffTrip = false;
-        this._nextBuffCheckUtc = NextBuffCheckUtc();
-        this._lastMoveUtc = DateTime.UtcNow; // standing at the buff NPC is not "stuck"
+        this._nextBuffCheckUtc = NextBuffCheckUtc(nowUtc);
+        this._lastMoveUtc = nowUtc; // standing at the buff NPC is not "stuck"
         return true;
     }
 

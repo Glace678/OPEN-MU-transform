@@ -25,6 +25,7 @@ public class MagicEffect : AsyncDisposable
     private int _isPeriodicTickRunning;
     private bool _started;
     private bool _expiring;
+    private bool _timersDisposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MagicEffect"/> class.
@@ -219,20 +220,19 @@ public class MagicEffect : AsyncDisposable
     /// <inheritdoc/>
     protected override async ValueTask DisposeAsyncCore()
     {
-        ITimer? periodicTimer;
-        lock (this._timerGate)
+        if (this.TryClaimTimersForDisposal(out var periodicTimer, out var finishTimer))
         {
-            this._expiring = true;
-            periodicTimer = this._periodicTimer;
-            periodicTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            if (periodicTimer is not null)
+            {
+                await periodicTimer.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (finishTimer is not null)
+            {
+                await finishTimer.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
-        if (periodicTimer is not null)
-        {
-            await periodicTimer.DisposeAsync().ConfigureAwait(false);
-        }
-
-        await this._finishTimer.DisposeAsync().ConfigureAwait(false);
         await this.OnEffectTimeOutAsync().ConfigureAwait(false);
         this.EffectTimeOut = null;
 
@@ -242,16 +242,10 @@ public class MagicEffect : AsyncDisposable
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && this.TryClaimTimersForDisposal(out var periodicTimer, out var finishTimer))
         {
-            lock (this._timerGate)
-            {
-                this._expiring = true;
-                this._periodicTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            }
-
-            this._periodicTimer?.Dispose();
-            this._finishTimer.Dispose();
+            periodicTimer?.Dispose();
+            finishTimer?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -287,6 +281,26 @@ public class MagicEffect : AsyncDisposable
                 }
             }
 
+            return true;
+        }
+    }
+
+    private bool TryClaimTimersForDisposal(out ITimer? periodicTimer, out ITimer? finishTimer)
+    {
+        lock (this._timerGate)
+        {
+            this._expiring = true;
+            if (this._timersDisposed)
+            {
+                periodicTimer = null;
+                finishTimer = null;
+                return false;
+            }
+
+            this._timersDisposed = true;
+            periodicTimer = this._periodicTimer;
+            finishTimer = this._finishTimer;
+            periodicTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return true;
         }
     }

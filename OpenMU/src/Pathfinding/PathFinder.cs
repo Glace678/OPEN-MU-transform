@@ -236,7 +236,7 @@ public class PathFinder : IPathFinder
 
         var grid = this._network as BaseGridNetwork;
         if (grid is not null && (!grid.Contains(start) || !grid.Contains(end)
-            || (start != end && (grid.CostAt(end) == 0 || !grid.HasWalkableNeighbor(end)))))
+            || (start != end && (grid.CostAt(end) == 0 || !grid.HasWalkableNeighbor(end, start)))))
         {
             return null;
         }

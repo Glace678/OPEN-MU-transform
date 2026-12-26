@@ -72,8 +72,9 @@ public sealed class PoisonMagicEffect : MagicEffect
             return;
         }
 
-        var damage = this.Owner.Attributes[Stats.CurrentHealth] * this.Attacker.Attributes[Stats.PoisonDamageMultiplier];
-        if (damage < 1.0f || float.IsNaN(damage))
+        var damage = this.Owner.Attributes[Stats.CurrentHealth]
+            * this.Attacker.Attributes[Stats.PoisonDamageMultiplier];
+        if (!float.IsFinite(damage) || damage < 1.0f)
         {
             return;
         }

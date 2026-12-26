@@ -72,7 +72,7 @@ public sealed class BleedingMagicEffect : MagicEffect
     /// <inheritdoc />
     protected override async ValueTask OnPeriodicTickAsync()
     {
-        if (!this.Owner.IsAlive || this.IsExpiring || this._damage < 1.0f || float.IsNaN(this._damage))
+        if (!this.Owner.IsAlive || this.IsExpiring || !float.IsFinite(this._damage) || this._damage < 1.0f)
         {
             return;
         }

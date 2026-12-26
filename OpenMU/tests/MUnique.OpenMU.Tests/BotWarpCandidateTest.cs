@@ -338,6 +338,23 @@ public class BotWarpCandidateTest
         Assert.That(navigator.NextWarpScanUtc, Is.EqualTo(DateTime.MinValue));
     }
 
+    /// <summary>
+    /// A successful warp records the supplied <c>utcNow</c> timestamp for both warp cooldown and the
+    /// barren-map timer rather than overwriting them with wall-clock time.
+    /// </summary>
+    [Test]
+    public async ValueTask SuccessfulWarpRecordsProvidedUtcTimestampForCooldownAndBarrenTimerAsync()
+    {
+        var (player, navigator, _, midMap) = await CreateWarpTestFixtureAsync(plainLevel: 60).ConfigureAwait(false);
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        player.LastAttackUtc = t0 - TimeSpan.FromMinutes(1);
+
+        Assert.That(await navigator.TryWarpToBetterMapAsync(t0).ConfigureAwait(false), Is.True);
+        Assert.That(player.CurrentMap?.Definition.Number, Is.EqualTo(midMap.Number));
+        Assert.That(navigator.LastWarpUtc, Is.EqualTo(t0));
+        Assert.That(player.LastAttackUtc, Is.EqualTo(t0));
+    }
+
     private static async ValueTask<(OfflinePlayer Player, BotNavigator Navigator, GameMapDefinition HomeMap, GameMapDefinition MidMap)>
         CreateWarpTestFixtureAsync(int plainLevel, int midWarpLevel = 40, float midMonsterDamage = 20f)
     {

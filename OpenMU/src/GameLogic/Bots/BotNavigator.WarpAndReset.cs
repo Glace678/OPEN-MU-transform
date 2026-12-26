@@ -171,11 +171,12 @@ internal sealed partial class BotNavigator
             return false;
         }
 
+        var nowUtc = this.UtcNow();
         if (this._resetDueAtUtc is not { } dueAt)
         {
             var delay = MinResetDelay + TimeSpan.FromSeconds(Rand.NextInt(0,
                 (int)(MaxResetDelay - MinResetDelay).TotalSeconds + 1));
-            this._resetDueAtUtc = DateTime.UtcNow + delay;
+            this._resetDueAtUtc = nowUtc + delay;
             this._player.Logger.LogDebug(
                 "Bot {Character} reached the reset level; resetting in {Delay}.",
                 this._player.Name,
@@ -183,7 +184,7 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        if (DateTime.UtcNow < dueAt)
+        if (nowUtc < dueAt)
         {
             return false;
         }
@@ -226,11 +227,19 @@ internal sealed partial class BotNavigator
     /// Evaluates whether the bot should warp to a better, easier, or home map at <paramref name="utcNow"/>.
     /// </summary>
     /// <param name="utcNow">The current UTC timestamp.</param>
+    /// <returns>True, if a warp was performed.</returns>
+    internal ValueTask<bool> TryWarpToBetterMapAsync(DateTime utcNow)
+        => this.TryWarpToBetterMapAsync(utcNow, CancellationToken.None);
+
+    /// <summary>
+    /// Evaluates whether the bot should warp to a better, easier, or home map at <paramref name="utcNow"/>.
+    /// </summary>
+    /// <param name="utcNow">The current UTC timestamp.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True, if a warp was performed.</returns>
     internal async ValueTask<bool> TryWarpToBetterMapAsync(
         DateTime utcNow,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
         if (utcNow - this._lastWarpUtc < WarpCooldown)
         {
@@ -294,8 +303,8 @@ internal sealed partial class BotNavigator
         }
 
         var botLevel = this.GetBotLevel();
-        await this.TravelToChosenMapAsync(fare, targetGate, targetMap!, targetLevel, botLevel, cancellationToken)
-            .ConfigureAwait(false);
+        await this.TravelToChosenMapAsync(
+            fare, targetGate, targetMap!, targetLevel, botLevel, utcNow, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -755,12 +764,13 @@ internal sealed partial class BotNavigator
         GameMapDefinition targetMap,
         int targetLevel,
         int botLevel,
+        DateTime utcNow,
         CancellationToken cancellationToken)
     {
         // The barren timer restarts with the move: the new map deserves the same chance to prove itself
         // before it is judged, and without this every following tick would warp again.
-        this._player.LastAttackUtc = this.UtcNow();
-        this._lastWarpUtc = this.UtcNow();
+        this._player.LastAttackUtc = utcNow;
+        this._lastWarpUtc = utcNow;
         this.ResetWarpScanBackoff();
         this.ResetNavigationState(null);
         this._player.Logger.LogDebug(

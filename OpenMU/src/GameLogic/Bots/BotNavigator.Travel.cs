@@ -23,6 +23,8 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
+    private const byte AiGridCostMask = 0b0111_1111;
+
     /// <summary>Gets the number of available travel pathfinder semaphore permits.</summary>
     internal static int AvailableTravelPathFinderPermits => TravelPathFinderPool.CurrentCount;
 
@@ -166,7 +168,8 @@ internal sealed partial class BotNavigator
         for (var i = startIndex; i < endIndex; i++)
         {
             var point = path[i].Point;
-            if (!terrain.WalkMap[point.X, point.Y] || terrain.AIgrid[point.X, point.Y] == 0)
+            if (!terrain.WalkMap[point.X, point.Y]
+                || (terrain.AIgrid[point.X, point.Y] & AiGridCostMask) == 0)
             {
                 return false;
             }

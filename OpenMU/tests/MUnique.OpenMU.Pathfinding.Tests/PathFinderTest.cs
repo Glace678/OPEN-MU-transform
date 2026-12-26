@@ -219,6 +219,41 @@ public class PathFinderTest
     }
 
     /// <summary>
+    /// Tests that a 1-step exit from an unwalkable or excluded-safezone start tile into an adjacent
+    /// walkable target surrounded on all other sides is still found, while non-adjacent or diagonal-only
+    /// starts in 4-directional mode remain rejected in O(1).
+    /// </summary>
+    [Test]
+    public void AdjacentExitFromUnwalkableOrSafezoneStart_FindsOneStepPath()
+    {
+        var grid = CreateUniformGrid(32, 32, cost: 1);
+        var start = new Point(15, 16);
+        var end = new Point(16, 16);
+        SurroundWithCost(grid, end, cost: 0);
+        grid[start.X, start.Y] = 0b1000_0001; // safezone start, excluded when includeSafezone is false
+
+        var fullFinder = new PathFinder(new FullGridNetwork(allowDiagonals: true));
+        var pathFromSafezone = fullFinder.FindPath(start, end, grid, includeSafezone: false);
+        Assert.That(pathFromSafezone, Is.Not.Null);
+        Assert.That(pathFromSafezone, Has.Count.EqualTo(1));
+        Assert.That(pathFromSafezone![0].Point, Is.EqualTo(end));
+        Assert.That(pathFromSafezone[0].PreviousPoint, Is.EqualTo(start));
+
+        var scopedFinder = new PathFinder(new ScopedGridNetwork(allowDiagonals: true));
+        grid[start.X, start.Y] = 0; // blocked start tile
+        var pathFromBlocked = scopedFinder.FindPath(start, end, grid, includeSafezone: false);
+        Assert.That(pathFromBlocked, Is.Not.Null);
+        Assert.That(pathFromBlocked, Has.Count.EqualTo(1));
+        Assert.That(pathFromBlocked![0].Point, Is.EqualTo(end));
+
+        // In 4-directional mode, a diagonal start cannot step directly to end, so O(1) rejection holds.
+        var diagonalStart = new Point(15, 15);
+        var fourDirFinder = new PathFinder(new FullGridNetwork(allowDiagonals: false));
+        Assert.That(fourDirFinder.FindPath(diagonalStart, end, grid, includeSafezone: false), Is.Null);
+        Assert.That(GetFrontierCount(fourDirFinder), Is.Zero);
+    }
+
+    /// <summary>
     /// Tests distance-bounded <see cref="PathFinder.MaximumDistance"/> parity and large-value overflow safety.
     /// </summary>
     [Test]

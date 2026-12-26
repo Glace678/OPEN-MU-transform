@@ -467,6 +467,36 @@ public class BotNavigatorTest
     }
 
     /// <summary>
+    /// Verifies that a safezone-flagged AIgrid tile with zero movement cost (<c>0b1000_0000</c>)
+    /// invalidates the cached travel route rather than passing a raw non-zero check.
+    /// </summary>
+    [Test]
+    public async ValueTask CachedRouteInvalidatesWhenSafezoneAiGridTileHasZeroCostAsync()
+    {
+        var player = await this.CreateBotOnWalkableMapAsync(new Point(20, 20)).ConfigureAwait(false);
+        var map = player.CurrentMap!;
+        var destination = new Point(32, 20);
+        await using var navigator = new BotNavigator(player);
+
+        Assert.That(
+            await navigator.TravelTowardAsync(map, destination, CancellationToken.None).ConfigureAwait(false),
+            Is.True);
+        var initialPath = navigator.TravelPath!;
+        await player.StopWalkingAsync().ConfigureAwait(false);
+        player.Position = initialPath[2].Point;
+
+        var blockedTile = initialPath[3].Point;
+        map.Terrain.AIgrid[blockedTile.X, blockedTile.Y] = 0b1000_0000;
+
+        Assert.That(
+            await navigator.TravelTowardAsync(map, destination, CancellationToken.None).ConfigureAwait(false),
+            Is.True);
+        var replannedPath = navigator.TravelPath!;
+        Assert.That(replannedPath, Is.Not.SameAs(initialPath));
+        Assert.That(replannedPath.Any(node => node.Point == blockedTile), Is.False);
+    }
+
+    /// <summary>
     /// Verifies that frozen, stunned, asleep, or teleporting states reject walks with 0 accepted
     /// steps, keeping the cached route and <see cref="BotNavigator.TravelPathIndex"/> intact.
     /// </summary>
