@@ -1,4 +1,4 @@
-﻿// <copyright file="FeaturePlugInContainer.cs" company="MUnique">
+// <copyright file="FeaturePlugInContainer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -10,9 +10,11 @@ using MUnique.OpenMU.PlugIns;
 /// <summary>
 /// A plugin container for <see cref="IFeaturePlugIn"/>s.
 /// </summary>
-public class FeaturePlugInContainer : PlugInContainerBase<IFeaturePlugIn>, ICustomPlugInContainer<IFeaturePlugIn>
+public class FeaturePlugInContainer : PlugInContainerBase<IFeaturePlugIn>, ICustomPlugInContainer<IFeaturePlugIn>, IDisposable
 {
     private readonly ConcurrentDictionary<Type, IFeaturePlugIn> _currentlyEffectivePlugIns = new();
+
+    private bool _disposedValue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FeaturePlugInContainer"/> class.
@@ -40,6 +42,30 @@ public class FeaturePlugInContainer : PlugInContainerBase<IFeaturePlugIn>, ICust
         }
 
         return default;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        this.Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Releases unmanaged and - optionally - managed resources.
+    /// </summary>
+    /// <param name="disposing"><c>true</c> to release both managed and unmanaged resources; <c>false</c> to release only unmanaged resources.</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (!this._disposedValue)
+        {
+            this._disposedValue = true;
+            if (disposing)
+            {
+                this.DetachFromManager();
+                this._currentlyEffectivePlugIns.Clear();
+            }
+        }
     }
 
     /// <inheritdoc />
