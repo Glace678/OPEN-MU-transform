@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 using Nito.AsyncEx;
 
 /// <summary>
-/// Provider which provides the latest <see cref="Owner" /> and it's containing
+/// Provider which provides the latest <typeparamref name="TOwner" /> and its containing
 /// child objects.
 /// </summary>
 /// <typeparam name="TOwner">The type of the owner.</typeparam>
@@ -26,18 +26,24 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
 
     private readonly AsyncLock _loadLock = new();
 
+    private readonly object _disposeSync = new();
+
     private IContext? _context;
 
-    private TOwner? _owner;
+    private volatile OwnerSnapshot? _snapshot;
 
-    private IDictionary<Guid, IIdentifiable>? _subObjects;
+    private bool _isDisposed;
+
+    private int _activeOperations;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DataSourceBase{TOwner}"/> class.
     /// </summary>
     /// <param name="logger">The logger.</param>
     /// <param name="persistenceContextProvider">The persistence context provider.</param>
-    protected DataSourceBase(ILogger<DataSourceBase<TOwner>> logger, IPersistenceContextProvider persistenceContextProvider)
+    protected DataSourceBase(
+        ILogger<DataSourceBase<TOwner>> logger,
+        IPersistenceContextProvider persistenceContextProvider)
     {
         this._logger = logger;
         this.ContextProvider = persistenceContextProvider;
@@ -52,10 +58,6 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
     /// Gets the <see cref="IPersistenceContextProvider"/> which can be used to create new contexts.
     /// </summary>
     protected IPersistenceContextProvider ContextProvider { get; }
-
-    private TOwner Owner => this._owner ?? throw new InvalidOperationException("owner is not loaded.");
-
-    private IDictionary<Guid, IIdentifiable> SubObjects => this._subObjects ??= this.BuildDictionary();
 
     /// <inheritdoc />
     public bool IsSupporting(Type type)
@@ -72,58 +74,86 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
     /// <inheritdoc />
     public async ValueTask<IContext> GetContextAsync(CancellationToken cancellationToken)
     {
+        this.ThrowIfDisposed();
         using var l = await this._loadLock.LockAsync(cancellationToken).ConfigureAwait(false);
-        return await this.GetOrCreateContextCoreAsync().ConfigureAwait(false);
+        this.EnterOperation();
+        try
+        {
+            return await this.GetOrCreateContextCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.ExitOperation();
+        }
     }
 
     /// <inheritdoc />
     public async ValueTask<object> GetOwnerAsync(Guid ownerId = default, CancellationToken cancellationToken = default)
     {
+        this.ThrowIfDisposed();
         using var l = await this._loadLock.LockAsync(cancellationToken).ConfigureAwait(false);
-
-        if (this._owner is { } owner
-            && (ownerId == Guid.Empty || owner.GetId() == ownerId))
+        this.EnterOperation();
+        try
         {
-            return owner;
+            return await this.GetOwnerCoreAsync(ownerId, cancellationToken).ConfigureAwait(false);
         }
-
-        var context = await this.GetOrCreateContextCoreAsync().ConfigureAwait(false);
-        this._logger.LogDebug("Loading owner ...");
-        var stopwatch = new Stopwatch();
-        stopwatch.Start();
-        if (ownerId == Guid.Empty)
+        finally
         {
-            owner = (await context.GetAsync<TOwner>().ConfigureAwait(false)).FirstOrDefault();
+            this.ExitOperation();
         }
-        else
-        {
-            owner = await context.GetByIdAsync<TOwner>(ownerId, cancellationToken).ConfigureAwait(false);
-        }
-
-        this._owner = owner;
-        this._subObjects = null;
-        stopwatch.Stop();
-        this._logger.LogDebug("Loaded owner in {duration}", stopwatch.Elapsed);
-        return owner ?? throw new InvalidOperationException("Owner not found");
     }
 
     /// <inheritdoc />
     public async ValueTask DiscardChangesAsync()
     {
-        using var l = await this._loadLock.LockAsync().ConfigureAwait(false);
-        if (this._context?.HasChanges is true)
+        if (this.IsDisposed())
         {
-            // next time, we have to load again.
-            // if we would be able to clone objects, that wouldn't be necessary.
-            this.Reset();
+            return;
+        }
+
+        using var l = await this._loadLock.LockAsync().ConfigureAwait(false);
+        if (!this.TryEnterOperation())
+        {
+            return;
+        }
+
+        try
+        {
+            if (this._context?.HasChanges is true)
+            {
+                // next time, we have to load again.
+                // if we would be able to clone objects, that wouldn't be necessary.
+                this.ResetLocked();
+            }
+        }
+        finally
+        {
+            this.ExitOperation();
         }
     }
 
     /// <inheritdoc />
     public async ValueTask ForceDiscardChangesAsync()
     {
+        if (this.IsDisposed())
+        {
+            return;
+        }
+
         using var l = await this._loadLock.LockAsync().ConfigureAwait(false);
-        this.Reset();
+        if (!this.TryEnterOperation())
+        {
+            return;
+        }
+
+        try
+        {
+            this.ResetLocked();
+        }
+        finally
+        {
+            this.ExitOperation();
+        }
     }
 
     /// <inheritdoc />
@@ -135,21 +165,23 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
     /// <inheritdoc />
     public IEnumerable GetAll(Type type)
     {
-        var gameConfiguration = this._owner ?? throw new InvalidOperationException("config is not loaded.");
+        var snapshot = this._snapshot ?? throw new InvalidOperationException("config is not loaded.");
 
         if (this.TypeToEnumerables.TryGetValue(type, out var getter))
         {
-            return getter(gameConfiguration);
+            return getter(snapshot.Owner);
         }
 
-        throw new ArgumentOutOfRangeException($"The type {type} is not registered as child of the {nameof(this.Owner)}", nameof(type));
+        throw new ArgumentOutOfRangeException(
+            $"The type {type} is not registered as child of the {nameof(OwnerSnapshot.Owner)}",
+            nameof(type));
     }
 
     /// <inheritdoc />
     public IIdentifiable? Get(Guid id)
     {
-        using var l = this._loadLock.Lock();
-        if (this.SubObjects.TryGetValue(id, out var obj))
+        var snapshot = this._snapshot ?? throw new InvalidOperationException("owner is not loaded.");
+        if (snapshot.SubObjects.TryGetValue(id, out var obj))
         {
             return obj;
         }
@@ -160,7 +192,19 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
     /// <inheritdoc />
     public void Dispose()
     {
-        this.Reset();
+        IContext? contextToDispose = null;
+        lock (this._disposeSync)
+        {
+            this._isDisposed = true;
+            this._snapshot = null;
+            if (this._activeOperations == 0)
+            {
+                contextToDispose = this._context;
+                this._context = null;
+            }
+        }
+
+        contextToDispose?.Dispose();
     }
 
     /// <summary>
@@ -172,15 +216,82 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
         return ValueTask.FromResult(this.ContextProvider.CreateNewContext());
     }
 
-    private async ValueTask<IContext> GetOrCreateContextCoreAsync()
+    /// <summary>
+    /// Creates a new <see cref="IContext"/>.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The created <see cref="IContext"/>.</returns>
+    protected virtual ValueTask<IContext> CreateNewContextAsync(CancellationToken cancellationToken = default)
     {
-        return this._context ??= await this.CreateNewContextAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return this.CreateNewContextAsync();
     }
 
-    private IDictionary<Guid, IIdentifiable> BuildDictionary()
+    private async ValueTask<object> GetOwnerCoreAsync(Guid ownerId, CancellationToken cancellationToken)
     {
-        var owner = this.Owner;
+        var currentSnapshot = this._snapshot;
+        if (currentSnapshot is not null
+            && (ownerId == Guid.Empty || currentSnapshot.Owner.GetId() == ownerId))
+        {
+            return currentSnapshot.Owner;
+        }
 
+        var switchedOwner = currentSnapshot is not null;
+        if (switchedOwner)
+        {
+            this.DisposeContextLocked();
+        }
+
+        TOwner? owner;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var context = await this.GetOrCreateContextCoreAsync(cancellationToken).ConfigureAwait(false);
+            this._logger.LogDebug("Loading owner ...");
+            owner = ownerId == Guid.Empty
+                ? (await context.GetAsync<TOwner>(cancellationToken).ConfigureAwait(false)).FirstOrDefault()
+                : await context.GetByIdAsync<TOwner>(ownerId, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (switchedOwner)
+            {
+                this._snapshot = null;
+            }
+
+            throw;
+        }
+
+        stopwatch.Stop();
+        this._logger.LogDebug("Loaded owner in {duration}", stopwatch.Elapsed);
+        if (owner is null)
+        {
+            this._snapshot = null;
+            throw new InvalidOperationException("Owner not found");
+        }
+
+        this.PublishSnapshot(new OwnerSnapshot(owner, this.BuildDictionary(owner)));
+        return owner;
+    }
+
+    private async ValueTask<IContext> GetOrCreateContextCoreAsync(CancellationToken cancellationToken)
+    {
+        if (this._context is { } existingContext)
+        {
+            return existingContext;
+        }
+
+        var createdContext = await this.CreateNewContextAsync(cancellationToken).ConfigureAwait(false);
+        lock (this._disposeSync)
+        {
+            this._context = createdContext;
+        }
+
+        return createdContext;
+    }
+
+    private IReadOnlyDictionary<Guid, IIdentifiable> BuildDictionary(TOwner owner)
+    {
         var result = new Dictionary<Guid, IIdentifiable>();
 
         foreach (var (type, objects) in this.TypeToEnumerables)
@@ -197,11 +308,105 @@ public abstract class DataSourceBase<TOwner> : IDataSource<TOwner>
         return result;
     }
 
-    private void Reset()
+    private void PublishSnapshot(OwnerSnapshot snapshot)
     {
-        this._owner = null;
-        this._context?.Dispose();
-        this._context = null;
-        this._subObjects = null;
+        lock (this._disposeSync)
+        {
+            if (!this._isDisposed)
+            {
+                this._snapshot = snapshot;
+            }
+        }
+    }
+
+    private void DisposeContextLocked()
+    {
+        IContext? contextToDispose;
+        lock (this._disposeSync)
+        {
+            contextToDispose = this._context;
+            this._context = null;
+        }
+
+        contextToDispose?.Dispose();
+    }
+
+    private void ResetLocked()
+    {
+        IContext? contextToDispose;
+        lock (this._disposeSync)
+        {
+            this._snapshot = null;
+            contextToDispose = this._context;
+            this._context = null;
+        }
+
+        contextToDispose?.Dispose();
+    }
+
+    private bool IsDisposed()
+    {
+        lock (this._disposeSync)
+        {
+            return this._isDisposed;
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(this.IsDisposed(), this);
+    }
+
+    private void EnterOperation()
+    {
+        lock (this._disposeSync)
+        {
+            ObjectDisposedException.ThrowIf(this._isDisposed, this);
+            this._activeOperations++;
+        }
+    }
+
+    private bool TryEnterOperation()
+    {
+        lock (this._disposeSync)
+        {
+            if (this._isDisposed)
+            {
+                return false;
+            }
+
+            this._activeOperations++;
+            return true;
+        }
+    }
+
+    private void ExitOperation()
+    {
+        IContext? contextToDispose = null;
+        lock (this._disposeSync)
+        {
+            this._activeOperations--;
+            if (this._isDisposed && this._activeOperations == 0)
+            {
+                this._snapshot = null;
+                contextToDispose = this._context;
+                this._context = null;
+            }
+        }
+
+        contextToDispose?.Dispose();
+    }
+
+    private sealed class OwnerSnapshot
+    {
+        public OwnerSnapshot(TOwner owner, IReadOnlyDictionary<Guid, IIdentifiable> subObjects)
+        {
+            this.Owner = owner;
+            this.SubObjects = subObjects;
+        }
+
+        public TOwner Owner { get; }
+
+        public IReadOnlyDictionary<Guid, IIdentifiable> SubObjects { get; }
     }
 }
