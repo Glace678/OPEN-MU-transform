@@ -1744,6 +1744,93 @@ public sealed class SpatialEngineRaceTests
         }
     }
 
+    /// <summary>Verifies concurrent Stop() waits for an active CancelAsync callback and CTS disposal.</summary>
+    [Test]
+    public async Task ConcurrentRegistrationStopWaitsForSlowCancellationCallbackAndDisposesCtsAsync()
+    {
+        var sourceField = typeof(MapAiScheduler.Registration).GetField(
+            "_source",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var scheduler = new MapAiScheduler();
+        var reg = scheduler.Schedule(3, TimeSpan.FromHours(1), static _ => ValueTask.CompletedTask);
+        var source = (CancellationTokenSource)sourceField.GetValue(reg)!;
+        using var callbackEntered = new ManualResetEventSlim(false);
+        using var releaseCallback = new ManualResetEventSlim(false);
+        using var callback = reg.Token.Register(() =>
+        {
+            callbackEntered.Set();
+            releaseCallback.Wait(TimeSpan.FromSeconds(5));
+        });
+
+        try
+        {
+            var firstStop = Task.Run(() => reg.Stop());
+            Assert.That(callbackEntered.Wait(TimeSpan.FromSeconds(5)), Is.True);
+
+            var secondStop = reg.Stop();
+            Assert.That(secondStop.IsCompleted, Is.False);
+
+            releaseCallback.Set();
+            await Task.WhenAll(firstStop, secondStop).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.Throws<ObjectDisposedException>(() => _ = source.Token);
+        }
+        finally
+        {
+            releaseCallback.Set();
+            await scheduler.StopAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Verifies a detached Task.Run from an AiScheduleBinding tick still drains subsequent ticks on StopAsync.</summary>
+    [Test]
+    public async Task AiScheduleBindingDetachedTaskRunDrainsSubsequentTickOnStopAsync()
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var def = new MonsterDefinition { AttackDelay = TimeSpan.FromMilliseconds(2) };
+        var npc = new NonPlayerCharacter(new(), def, map) { Id = 2 };
+        var tick2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseTick2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var triggerStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopResult = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+
+        AiScheduleBinding? binding = null;
+        binding = new AiScheduleBinding(async _ =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (call == 1)
+            {
+                _ = Task.Run(async () =>
+                {
+                    await triggerStop.Task.ConfigureAwait(false);
+                    stopResult.TrySetResult(binding!.StopAsync());
+                });
+                return;
+            }
+
+            tick2Entered.TrySetResult();
+            await releaseTick2.Task.ConfigureAwait(false);
+        });
+
+        try
+        {
+            binding.Start(npc);
+            await tick2Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            triggerStop.TrySetResult();
+            var stopTask = await stopResult.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            Assert.That(stopTask.IsCompleted, Is.False);
+            releaseTick2.TrySetResult();
+            await stopTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        finally
+        {
+            releaseTick2.TrySetResult();
+            triggerStop.TrySetResult();
+            await map.AiScheduler.StopAsync().ConfigureAwait(false);
+        }
+    }
+
     private sealed class HeldAi : BasicMonsterIntelligence
     {
         internal bool HasTarget => this.CurrentTarget is not null;

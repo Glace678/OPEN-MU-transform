@@ -87,8 +87,15 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
             }
 
             this._delta.Materialize();
-            await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
-            this.PruneDisposedArrivals();
+            try
+            {
+                await this._delta.SyncEdgesAsync(this._adaptee).ConfigureAwait(false);
+            }
+            finally
+            {
+                this.PruneDisposedArrivals();
+            }
+
             if (!first.Silent && this.OnMap(first))
             {
                 using var fence = this.WriteFence(first, generation).Enter();
@@ -98,6 +105,11 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
         finally
         {
             batch.Clear();
+            if (batch.Capacity > MaxRetainedObservingCapacity)
+            {
+                batch.Capacity = DefaultRetainedObservingCapacity;
+            }
+
             this._delta.Reset();
         }
     }
@@ -189,10 +201,17 @@ public sealed class ObserverToWorldViewAdapter : AsyncDisposable, IBucketMapObse
     private void PruneDisposedArrivals()
     {
         var disposed = this._delta.DisposedArrivals;
+        if (disposed.Count == 0)
+        {
+            return;
+        }
+
         for (int i = 0; i < disposed.Count; i++)
         {
             this._observingObjects.Remove(disposed[i]);
         }
+
+        this.TrimObservingObjectsIfOversized();
     }
 
     private async ValueTask ClearEdgesAsync()

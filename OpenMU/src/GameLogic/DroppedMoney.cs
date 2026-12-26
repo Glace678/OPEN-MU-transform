@@ -84,14 +84,12 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
                 return false;
             }
 
-            this._availableToPick = false;
-
             if (!this.TryGiveMoneyTo(player))
             {
-                // Nobody got the money, so the drop is released again unless disposal already started.
-                this._availableToPick = !this.IsDisposing && !this.IsDisposed;
                 return false;
             }
+
+            this._availableToPick = false;
         }
 
         await this.DisposeAsync().ConfigureAwait(false);
@@ -119,13 +117,19 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
             }
 
             this._availableToPick = false;
-            await this.DisposeAsync().ConfigureAwait(false);
         }
+
+        await this.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+        {
+            this._availableToPick = false;
+        }
+
         var timer = Interlocked.Exchange(ref this._removeTimer, null);
         if (timer is not null)
         {

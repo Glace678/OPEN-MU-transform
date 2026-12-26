@@ -248,6 +248,11 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
             this._cacheTickObservers = false;
         }
 
+        await this.EngageTargetAsync(target, token).ConfigureAwait(false);
+    }
+
+    private async ValueTask EngageTargetAsync(IAttackable target, CancellationToken token)
+    {
         if (target.IsInRange(this.Monster.Position, this.Monster.Definition.AttackRange)
             && !this.Monster.IsAtSafezone())
         {

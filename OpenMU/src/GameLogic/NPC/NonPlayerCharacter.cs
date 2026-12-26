@@ -35,7 +35,8 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
         return snapshot;
     }
 
-    internal bool TryGetCachedObservers([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IWorldObserver[]? observers)
+    internal bool TryGetCachedObservers(
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IWorldObserver[]? observers)
     {
         observers = Volatile.Read(ref this._snapshot);
         return observers is not null;
@@ -170,9 +171,14 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
             this.OnFirstObserverAdded();
         }
 
-        if (observer is IAttacker or IAttackable && ++this._combatObservers == 1)
+        if (observer is IAttacker or IAttackable)
         {
-            this.OnFirstCombatObserverAdded();
+            var combatCount = this._combatObservers + 1;
+            Volatile.Write(ref this._combatObservers, combatCount);
+            if (combatCount == 1)
+            {
+                this.OnFirstCombatObserverAdded();
+            }
         }
 
         this.OnObserverAdded();
@@ -193,9 +199,14 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
             this.OnLastObserverRemoved();
         }
 
-        if (observer is IAttacker or IAttackable && --this._combatObservers == 0)
+        if (observer is IAttacker or IAttackable)
         {
-            this.OnLastCombatObserverRemoved();
+            var combatCount = this._combatObservers - 1;
+            Volatile.Write(ref this._combatObservers, combatCount);
+            if (combatCount == 0)
+            {
+                this.OnLastCombatObserverRemoved();
+            }
         }
 
         this.OnObserverRemoved();

@@ -18,6 +18,7 @@ internal sealed class ScopeViewDelta
     private readonly List<DroppedItem> _items = [];
     private readonly List<DroppedMoney> _money = [];
     private Dictionary<ILocateable, bool>? _changes;
+    private int _peakChangesCount;
     private bool _hasDirectChanges;
 
     internal bool HasChanges => this._hasDirectChanges || this._changes is { Count: > 0 };
@@ -39,6 +40,7 @@ internal sealed class ScopeViewDelta
         }
 
         changes[item] = true;
+        this._peakChangesCount = Math.Max(this._peakChangesCount, changes.Count);
     }
 
     internal void Remove(ILocateable item, bool coalesce = false)
@@ -58,6 +60,7 @@ internal sealed class ScopeViewDelta
         }
 
         changes[item] = false;
+        this._peakChangesCount = Math.Max(this._peakChangesCount, changes.Count);
     }
 
     internal void Materialize()
@@ -155,7 +158,16 @@ internal sealed class ScopeViewDelta
 
     internal void Reset()
     {
-        this._changes?.Clear();
+        if (this._changes is { } changes)
+        {
+            changes.Clear();
+            if (this._peakChangesCount > MaxRetainedScratchCapacity)
+            {
+                changes.TrimExcess(DefaultRetainedScratchCapacity);
+                this._peakChangesCount = 0;
+            }
+        }
+
         this._hasDirectChanges = false;
         ResetList(this._subscribe);
         ResetList(this._unsubscribe);

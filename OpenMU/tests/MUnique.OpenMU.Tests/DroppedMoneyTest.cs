@@ -352,6 +352,52 @@ public class DroppedMoneyTest
         }
     }
 
+    /// <summary>
+    /// Verifies that direct <see cref="AsyncDisposable.DisposeAsync"/> racing with <see cref="DroppedMoney.TryPickUpByAsync"/>
+    /// never pays Zen after disposal and cleanly removes the drop without leaking IDs.
+    /// </summary>
+    [Test]
+    public async Task DirectDisposeAsyncSynchronizesWithConcurrentPickUpAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        var map = player.CurrentMap!;
+        var dropPosition = new Point(120, 120);
+        ushort? firstDropId = null;
+
+        for (var iteration = 0; iteration < 80; iteration++)
+        {
+            player.Money = 0;
+            var money = new DroppedMoney(DroppedAmount, dropPosition, map);
+            await map.AddAsync(money).ConfigureAwait(false);
+            firstDropId ??= money.Id;
+
+            Assert.That(money.Id, Is.EqualTo(firstDropId.Value));
+
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pickUpTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                return await money.TryPickUpByAsync(player).ConfigureAwait(false);
+            });
+            var disposeTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.DisposeAsync().ConfigureAwait(false);
+            });
+
+            startGate.SetResult();
+            var pickedUp = await pickUpTask.ConfigureAwait(false);
+            await disposeTask.ConfigureAwait(false);
+
+            Assert.That(player.Money, Is.EqualTo(pickedUp ? (int)DroppedAmount : 0));
+            Assert.That(money.IsDisposed, Is.True);
+            Assert.That(map.GetDrop(money.Id), Is.Null);
+            Assert.That(map.GetDropsInRange(dropPosition, 10), Is.Empty);
+            Assert.That(await money.TryPickUpByAsync(player).ConfigureAwait(false), Is.False);
+        }
+    }
+
     private static async ValueTask<long> ExecuteOracleActionAsync(
         int action,
         DroppedMoney target,

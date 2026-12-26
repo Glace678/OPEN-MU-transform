@@ -88,7 +88,11 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     public void Pause() => this._schedule.Stop();
 
     /// <inheritdoc/>
-    public void Dispose() => this._schedule.Stop(permanently: true);
+    public void Dispose()
+    {
+        this._schedule.Stop(permanently: true);
+        Volatile.Write(ref this._targetCache, null);
+    }
 
     /// <summary>
     /// Gets all possible targets asynchronously using the cached observer snapshot when available.
@@ -125,6 +129,11 @@ public abstract class TrapIntelligenceBase : INpcIntelligence, IDisposable
     {
         if (snapshot.Length == 0)
         {
+            if (Volatile.Read(ref this._targetCache) is not null)
+            {
+                Volatile.Write(ref this._targetCache, null);
+            }
+
             return [];
         }
 

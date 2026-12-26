@@ -72,7 +72,9 @@ internal sealed class MapAiScheduler
         private int _cancelStarted;
         private int _sourceDisposed;
         private Task? _stopTask;
+        private TaskCompletionSource? _stopWaiter;
         private int _offloadRemaining;
+        private volatile bool _stopped;
 
         internal Registration(Shard shard, long period, Func<CancellationToken, ValueTask> tick)
         {
@@ -107,7 +109,11 @@ internal sealed class MapAiScheduler
 
         internal bool Running { get; set; }
 
-        internal bool Stopped { get; set; }
+        internal bool Stopped
+        {
+            get => this._stopped;
+            set => this._stopped = value;
+        }
 
         internal TaskCompletionSource? Drained { get; set; }
 
@@ -143,19 +149,84 @@ internal sealed class MapAiScheduler
             var drained = this.Shard.Remove(this);
             if (Interlocked.Exchange(ref this._cancelStarted, 1) != 0)
             {
-                return Volatile.Read(ref this._stopTask) ?? drained;
+                return this.WaitForStopCompletion();
             }
 
             var cancelled = this._source.CancelAsync();
             if (cancelled.IsCompletedSuccessfully && drained.IsCompletedSuccessfully)
             {
                 this.DisposeSource();
+                this.PublishStopTask(Task.CompletedTask);
                 return Task.CompletedTask;
             }
 
             var stopTask = this.CompleteStopAndDisposeAsync(drained, cancelled);
-            Volatile.Write(ref this._stopTask, stopTask);
+            this.PublishStopTask(stopTask);
             return stopTask;
+        }
+
+        private void PublishStopTask(Task stopTask)
+        {
+            Interlocked.Exchange(ref this._stopTask, stopTask);
+            if (Volatile.Read(ref this._stopWaiter) is { } waiter)
+            {
+                LinkWaiter(stopTask, waiter);
+            }
+        }
+
+        private Task WaitForStopCompletion()
+        {
+            if (Volatile.Read(ref this._stopTask) is { } existing)
+            {
+                return existing;
+            }
+
+            var waiter = Volatile.Read(ref this._stopWaiter);
+            if (waiter is null)
+            {
+                var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiter = Interlocked.CompareExchange(ref this._stopWaiter, created, null) ?? created;
+            }
+
+            if (Volatile.Read(ref this._stopTask) is { } published)
+            {
+                LinkWaiter(published, waiter);
+                return published;
+            }
+
+            return waiter.Task;
+        }
+
+        private static void LinkWaiter(Task source, TaskCompletionSource waiter)
+        {
+            if (source.IsCompleted)
+            {
+                CompleteWaiter(source, waiter);
+                return;
+            }
+
+            _ = source.ContinueWith(
+                static (task, state) => CompleteWaiter(task, (TaskCompletionSource)state!),
+                waiter,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        private static void CompleteWaiter(Task source, TaskCompletionSource waiter)
+        {
+            if (source.IsFaulted)
+            {
+                waiter.TrySetException(source.Exception!.InnerExceptions);
+            }
+            else if (source.IsCanceled)
+            {
+                waiter.TrySetCanceled();
+            }
+            else
+            {
+                waiter.TrySetResult();
+            }
         }
 
         private async Task CompleteStopAndDisposeAsync(Task drained, Task cancelled)
@@ -289,6 +360,13 @@ internal sealed class MapAiScheduler
             {
                 this._timer?.Dispose();
                 this._timer = null;
+                if (this._heap.Count == 0
+                    && this._active.Count == 0
+                    && this._heap.Capacity > IdleHeapCapacityThreshold)
+                {
+                    this._heap.TrimExcess();
+                }
+
                 this._armedFor = long.MaxValue;
                 return;
             }
@@ -362,7 +440,7 @@ internal sealed class MapAiScheduler
             int batchCount;
             lock (this._heap)
             {
-                if (this._draining)
+                if (this._draining || this._closed)
                 {
                     return;
                 }
@@ -378,13 +456,12 @@ internal sealed class MapAiScheduler
                 }
             }
 
-            long now = Environment.TickCount64;
             try
             {
                 // Do not monopolize the thread pool or await slow I/O ahead of another NPC.
                 for (int i = 0; i < batchCount; i++)
                 {
-                    now = this.Dispatch(this._drainBatch[i]!, now);
+                    this.Dispatch(this._drainBatch[i]!);
                 }
             }
             finally
@@ -398,49 +475,53 @@ internal sealed class MapAiScheduler
             }
         }
 
-        internal void ExecuteOffloaded(Registration r)
+        internal void ExecuteOffloaded(Registration r) => _ = this.RunAsync(r, offloaded: true);
+
+        private void Dispatch(Registration r)
+        {
+            if (!r.Stopped && !r.Token.IsCancellationRequested && r.ShouldOffload)
+            {
+                // Avoid head-of-line blocking on the shard timer thread without capturing ExecutionContext.
+                ThreadPool.UnsafeQueueUserWorkItem(r, preferLocal: false);
+                return;
+            }
+
+            _ = this.RunAsync(r, offloaded: false);
+        }
+
+        private static ValueTask InvokeAndMeasureTickAsync(Registration r, bool offloaded)
         {
             long startMs = Environment.TickCount64;
             try
             {
-                _ = this.RunAsync(r);
+                return r.Tick(r.Token);
             }
             finally
             {
                 long elapsedMs = Environment.TickCount64 - startMs;
-                r.RecordOffloadedDuration(elapsedMs, SlowTickThresholdMs, SlowOffloadBudget);
+                if (offloaded)
+                {
+                    r.RecordOffloadedDuration(elapsedMs, SlowTickThresholdMs, SlowOffloadBudget);
+                }
+                else if (elapsedMs >= SlowTickThresholdMs)
+                {
+                    r.MarkSlow(SlowOffloadBudget);
+                }
             }
         }
 
-        private long Dispatch(Registration r, long startMs)
+        private async ValueTask RunAsync(Registration r, bool offloaded)
         {
-            if (r.ShouldOffload)
-            {
-                // Avoid head-of-line blocking on the shard timer thread without capturing ExecutionContext.
-                ThreadPool.UnsafeQueueUserWorkItem(r, preferLocal: false);
-                return Environment.TickCount64;
-            }
-
-            _ = this.RunAsync(r);
-            long afterMs = Environment.TickCount64;
-            if (afterMs - startMs >= SlowTickThresholdMs)
-            {
-                r.MarkSlow(SlowOffloadBudget);
-            }
-
-            return afterMs;
-        }
-
-        private async ValueTask RunAsync(Registration r)
-        {
-            var scope = new ExecutionScope(r);
-            var previous = ExecutingTick.Value;
-            ExecutingTick.Value = scope;
+            ExecutionScope? scope = null;
+            ExecutionScope? previous = null;
             try
             {
-                if (!r.Token.IsCancellationRequested)
+                if (!r.Stopped && !r.Token.IsCancellationRequested)
                 {
-                    await r.Tick(r.Token).ConfigureAwait(false);
+                    scope = new ExecutionScope(r);
+                    previous = ExecutingTick.Value;
+                    ExecutingTick.Value = scope;
+                    await InvokeAndMeasureTickAsync(r, offloaded).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (r.Token.IsCancellationRequested)
@@ -452,26 +533,35 @@ internal sealed class MapAiScheduler
             }
             finally
             {
-                scope.Complete();
-                ExecutingTick.Value = previous;
-                lock (this._heap)
+                if (scope is not null)
                 {
-                    r.Running = false;
-                    if (r.Stopped || r.Period == 0)
-                    {
-                        this._active.Remove(r);
-                        r.Drained?.TrySetResult();
-                    }
-                    else
-                    {
-                        // Fixed rate without replaying missed ticks after a stall.
-                        var now = Environment.TickCount64;
-                        r.Due += (1 + (Math.Max(now - r.Due, 0) / r.Period)) * r.Period;
-                        this.Push(r);
-                    }
-
-                    this.Arm();
+                    scope.Complete();
+                    ExecutingTick.Value = previous;
                 }
+
+                this.FinishRun(r);
+            }
+        }
+
+        private void FinishRun(Registration r)
+        {
+            lock (this._heap)
+            {
+                r.Running = false;
+                if (r.Stopped || r.Period == 0)
+                {
+                    this._active.Remove(r);
+                    r.Drained?.TrySetResult();
+                }
+                else
+                {
+                    // Fixed rate without replaying missed ticks after a stall.
+                    var now = Environment.TickCount64;
+                    r.Due += (1 + (Math.Max(now - r.Due, 0) / r.Period)) * r.Period;
+                    this.Push(r);
+                }
+
+                this.Arm();
             }
         }
 

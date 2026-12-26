@@ -164,6 +164,84 @@ public sealed class AoiDeliveryPoolingTests
         Assert.That(third.ObservingBuckets.Contains(first.NewBucket!), Is.True);
     }
 
+    /// <summary>Verifies a detached task spawned during delivery 1 cannot hijack delivery 2's active scope.</summary>
+    /// <returns>The asynchronous verification task.</returns>
+    [Test]
+    public async Task DetachedTaskFromEarlierDeliveryCannotHijackSubsequentDeliveryScopeAsync()
+    {
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromMinutes(1), 8);
+        var viewer = new SpatialLoadBenchmark.Fighter(map, new(8, 8), 8);
+        var other = new SpatialLoadBenchmark.Fighter(map, new(120, 120), 8);
+        var detachedNpc = new NonPlayerCharacter(new(), new(), map) { Position = new(180, 180) };
+        var probe1 = new NonPlayerCharacter(new(), new(), map) { Position = new(8, 8) };
+        var probe2 = new NonPlayerCharacter(new(), new(), map) { Position = new(8, 8) };
+        var detachedLock = new AsyncLock();
+        await map.AddAsync(viewer).ConfigureAwait(false);
+        await map.AddAsync(other).ConfigureAwait(false);
+        await map.AddAsync(detachedNpc).ConfigureAwait(false);
+
+        var triggerDetached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delivery2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDelivery2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detachedCallbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDetachedCallback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? detachedMove = null;
+
+        viewer.BeforeAdd = async item =>
+        {
+            if (ReferenceEquals(item, probe1))
+            {
+                detachedMove = Task.Run(async () =>
+                {
+                    await triggerDetached.Task.ConfigureAwait(false);
+                    await map.MoveAsync(detachedNpc, new(120, 120), detachedLock, MoveType.Teleport)
+                        .ConfigureAwait(false);
+                });
+                return;
+            }
+
+            if (ReferenceEquals(item, probe2))
+            {
+                delivery2Entered.TrySetResult();
+                await releaseDelivery2.Task.ConfigureAwait(false);
+            }
+        };
+
+        other.BeforeAdd = async item =>
+        {
+            if (ReferenceEquals(item, detachedNpc))
+            {
+                detachedCallbackEntered.TrySetResult();
+                await releaseDetachedCallback.Task.ConfigureAwait(false);
+            }
+        };
+
+        try
+        {
+            await map.AddAsync(probe1).AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            var delivery2 = map.AddAsync(probe2).AsTask();
+            await delivery2Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            triggerDetached.TrySetResult();
+            await detachedCallbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(detachedMove!.IsCompleted, Is.False);
+
+            releaseDelivery2.TrySetResult();
+            await delivery2.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(detachedMove.IsCompleted, Is.False);
+
+            releaseDetachedCallback.TrySetResult();
+            await detachedMove.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Assert.That(detachedNpc.Observers.Contains(other), Is.True);
+        }
+        finally
+        {
+            triggerDetached.TrySetResult();
+            releaseDelivery2.TrySetResult();
+            releaseDetachedCallback.TrySetResult();
+        }
+    }
+
     /// <summary>Opt-in synthetic player AOI movement benchmark for same-machine A/B evaluation.</summary>
     /// <returns>The asynchronous benchmark run.</returns>
     [Test]

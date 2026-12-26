@@ -285,15 +285,17 @@ internal class BucketMap<T>
     internal TTarget? FindNearest<TTarget>(Point p, int range, Predicate<TTarget> eligible)
         where TTarget : class, ILocateable
     {
+        var bounds = this.GetBucketBounds(p, range);
+        if (bounds.IsEmpty)
+        {
+            return null;
+        }
+
         TTarget? best = null;
         int bestDistance = int.MaxValue;
-        var minX = Math.Max(0, p.X - range) / this.BucketSideLength;
-        var minY = Math.Max(0, p.Y - range) / this.BucketSideLength;
-        var maxX = Math.Min(this.SideLength - 1, (p.X + range) / this.BucketSideLength);
-        var maxY = Math.Min(this.SideLength - 1, (p.Y + range) / this.BucketSideLength);
-        for (int y = minY; y <= maxY; y++)
+        for (int y = bounds.MinY; y <= bounds.MaxY; y++)
         {
-            for (int x = minX; x <= maxX; x++)
+            for (int x = bounds.MinX; x <= bounds.MaxX; x++)
             {
                 var bucket = Volatile.Read(ref this._list[x + (y * this.SideLength)]);
                 if (bucket is not null)

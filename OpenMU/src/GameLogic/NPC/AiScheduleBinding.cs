@@ -9,7 +9,7 @@ using System.Threading;
 /// <summary>A cancelable observation/life epoch. Old continuations never take over a newer epoch.</summary>
 internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
 {
-    private static readonly AsyncLocal<AiScheduleBinding?> ExecutingBinding = new();
+    private static readonly AsyncLocal<ExecutionScope?> ExecutingBinding = new();
 
     private readonly object _gate = new();
     private MapAiScheduler.Registration? _current;
@@ -87,7 +87,9 @@ internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
         }
 
         // A tick callback can trigger a map transfer or pause on its own binding; cancel without self-deadlock.
-        return ReferenceEquals(ExecutingBinding.Value, this) ? Task.CompletedTask : drain;
+        return ExecutingBinding.Value is { IsActive: true } scope && ReferenceEquals(scope.Binding, this)
+            ? Task.CompletedTask
+            : drain;
     }
 
     private TaskCompletionSource TrackPendingStopLocked()
@@ -138,8 +140,9 @@ internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
             return;
         }
 
+        var scope = new ExecutionScope(this);
         var previous = ExecutingBinding.Value;
-        ExecutingBinding.Value = this;
+        ExecutingBinding.Value = scope;
         try
         {
             if (!token.IsCancellationRequested)
@@ -149,8 +152,20 @@ internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
         }
         finally
         {
+            scope.Complete();
             ExecutingBinding.Value = previous;
             Volatile.Write(ref this._executing, 0);
         }
+    }
+
+    private sealed class ExecutionScope(AiScheduleBinding binding)
+    {
+        private volatile bool _active = true;
+
+        internal AiScheduleBinding Binding { get; } = binding;
+
+        internal bool IsActive => this._active;
+
+        internal void Complete() => this._active = false;
     }
 }

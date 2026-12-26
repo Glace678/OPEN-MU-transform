@@ -274,15 +274,19 @@ internal sealed class AoiDelivery
 
         void IValueTaskSource.GetResult(short token)
         {
+            bool validToken = token == this._core.Version;
             try
             {
                 this._core.GetResult(token);
             }
             finally
             {
-                this._firstError = null;
-                this._core.Reset();
-                CompletionPool.Return(this);
+                if (validToken)
+                {
+                    this._firstError = null;
+                    this._core.Reset();
+                    CompletionPool.Return(this);
+                }
             }
         }
 
@@ -296,18 +300,10 @@ internal sealed class AoiDelivery
             => this._core.OnCompleted(continuation, state, token, flags);
     }
 
-    private sealed class Scope
+    private sealed class Scope(Completion group, int leaseId)
     {
-        private Completion? _group;
-        private int _leaseId;
-        private int _active;
-
-        internal void Open(Completion group, int leaseId)
-        {
-            Volatile.Write(ref this._group, group);
-            Volatile.Write(ref this._leaseId, leaseId);
-            Volatile.Write(ref this._active, 1);
-        }
+        private Completion? _group = group;
+        private int _active = 1;
 
         internal void Close()
         {
@@ -315,26 +311,25 @@ internal sealed class AoiDelivery
             Volatile.Write(ref this._group, null);
         }
 
-        internal bool TryReserveGroup(out Completion? group, out int leaseId)
+        internal bool TryReserveGroup(out Completion? group, out int reservedLeaseId)
         {
             if (Volatile.Read(ref this._active) == 0)
             {
                 group = null;
-                leaseId = 0;
+                reservedLeaseId = 0;
                 return false;
             }
 
             var candidate = Volatile.Read(ref this._group);
-            int candidateLease = Volatile.Read(ref this._leaseId);
-            if (candidate is not null && candidate.TryReserve(candidateLease))
+            if (candidate is not null && candidate.TryReserve(leaseId))
             {
                 group = candidate;
-                leaseId = candidateLease;
+                reservedLeaseId = leaseId;
                 return true;
             }
 
             group = null;
-            leaseId = 0;
+            reservedLeaseId = 0;
             return false;
         }
     }
@@ -342,8 +337,6 @@ internal sealed class AoiDelivery
     /// <summary>Per-recipient FIFO queue draining committed AOI notices without holding map locks.</summary>
     internal sealed class Mailbox(IBucketMapObserver observer)
     {
-        private readonly Scope _scope = new();
-
         internal Queue<Notice> Queue { get; } = new();
 
         internal bool Running { get; set; }
@@ -363,8 +356,8 @@ internal sealed class AoiDelivery
                 }
 
                 var parent = CurrentCallback.Value;
-                this._scope.Open(notice.Receipt, notice.LeaseId);
-                CurrentCallback.Value = this._scope;
+                var scope = new Scope(notice.Receipt, notice.LeaseId);
+                CurrentCallback.Value = scope;
                 Exception? error = null;
                 try
                 {
@@ -383,7 +376,7 @@ internal sealed class AoiDelivery
                 }
                 finally
                 {
-                    this._scope.Close();
+                    scope.Close();
                     CurrentCallback.Value = parent;
                     notice.Receipt.Finish(error);
                 }
