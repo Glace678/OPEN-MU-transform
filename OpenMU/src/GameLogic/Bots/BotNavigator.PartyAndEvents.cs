@@ -241,7 +241,7 @@ internal sealed partial class BotNavigator
                     leader.Name,
                     leaderMap.Definition.Name);
                 await this._player.WarpToAsync(leaderGate).ConfigureAwait(false);
-                await this.TryPersistCurrentMapAsync(leaderMap.Definition).ConfigureAwait(false);
+                await this.TryPersistCurrentMapAsync(leaderMap.Definition, cancellationToken).ConfigureAwait(false);
             }
 
             return true;

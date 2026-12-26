@@ -289,7 +289,7 @@ internal sealed partial class BotNavigator
 
         this._emptyGroundSince = null;
 
-        if (leaderToFollow is null && await this.TryWarpToBetterMapAsync().ConfigureAwait(false))
+        if (leaderToFollow is null && await this.TryWarpToBetterMapAsync(cancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -316,6 +316,6 @@ internal sealed partial class BotNavigator
         // high-level bots farm level-5 mobs on Lorencia forever (with the experience penalty) instead
         // of moving on to their level's maps. TryWarpToBetterMapAsync itself only fires when another
         // map is meaningfully better (margin + cooldown), so a bot on an adequate map stays put.
-        return await this.TryWarpToBetterMapAsync().ConfigureAwait(false);
+        return await this.TryWarpToBetterMapAsync(cancellationToken).ConfigureAwait(false);
     }
 }

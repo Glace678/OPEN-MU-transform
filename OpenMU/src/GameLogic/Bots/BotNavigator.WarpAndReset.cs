@@ -77,6 +77,50 @@ internal sealed partial class BotNavigator
     }
 
     /// <summary>
+    /// Re-resolves the warp destination map through the bot's own persistence context and assigns that
+    /// instance to the character. The warp itself assigns the GLOBAL configuration instance, which the
+    /// bot's context does not track - the CurrentMapId foreign key silently never got saved, so a
+    /// restarted bot always woke up on its home map and warped all over again (warp burst on restart).
+    /// </summary>
+    /// <param name="mapDefinition">The destination map definition to persist.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the asynchronous persistence operation.</returns>
+    internal async ValueTask TryPersistCurrentMapAsync(
+        GameMapDefinition mapDefinition,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await this._player.RunPersistenceExclusiveAsync(
+                async () =>
+                {
+                    if (this._player.SelectedCharacter is not { } character)
+                    {
+                        return;
+                    }
+
+                    var ownInstance = await this._player.PersistenceContext
+                        .GetByIdAsync<GameMapDefinition>(mapDefinition.GetId(), cancellationToken)
+                        .ConfigureAwait(false);
+                    if (ownInstance is not null)
+                    {
+                        character.CurrentMap = ownInstance;
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected during bot shutdown; exit quietly without logging a persistence failure.
+        }
+        catch (Exception ex)
+        {
+            // Not worth failing the warp over - worst case the map is (as before) not persisted.
+            this._player.Logger.LogDebug(ex, "Could not persist current map for bot {Character}.", this._player.Name);
+        }
+    }
+
+    /// <summary>
     /// Performs the bot's character reset once it is due (reset feature enabled, required level
     /// reached, reset limit not exhausted). The reset is not executed the moment the bot becomes
     /// eligible: a random grace delay (<see cref="MinResetDelay"/>..<see cref="MaxResetDelay"/>) is
@@ -149,8 +193,9 @@ internal sealed partial class BotNavigator
     /// earns the best experience without being slaughtered. It arrives at the destination safezone
     /// and walks out to a hunting ground like a real player.
     /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True, if a warp was performed.</returns>
-    private async ValueTask<bool> TryWarpToBetterMapAsync()
+    private async ValueTask<bool> TryWarpToBetterMapAsync(CancellationToken cancellationToken)
     {
         var botLevel = this.GetBotLevel();
         var plainLevel = (int)(this._player.Attributes?[Stats.Level] ?? 1);
@@ -204,37 +249,9 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        await this.TravelToChosenMapAsync(fare, targetGate, targetMap!, targetLevel, botLevel).ConfigureAwait(false);
+        await this.TravelToChosenMapAsync(fare, targetGate, targetMap!, targetLevel, botLevel, cancellationToken)
+            .ConfigureAwait(false);
         return true;
-    }
-
-    /// <summary>
-    /// Re-resolves the warp destination map through the bot's own persistence context and assigns that
-    /// instance to the character. The warp itself assigns the GLOBAL configuration instance, which the
-    /// bot's context does not track - the CurrentMapId foreign key silently never got saved, so a
-    /// restarted bot always woke up on its home map and warped all over again (warp burst on restart).
-    /// </summary>
-    private async ValueTask TryPersistCurrentMapAsync(GameMapDefinition mapDefinition)
-    {
-        try
-        {
-            if (this._player.SelectedCharacter is not { } character)
-            {
-                return;
-            }
-
-            var ownInstance = await this._player.PersistenceContext
-                .GetByIdAsync<GameMapDefinition>(mapDefinition.GetId()).ConfigureAwait(false);
-            if (ownInstance is not null)
-            {
-                character.CurrentMap = ownInstance;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Not worth failing the warp over - worst case the map is (as before) not persisted.
-            this._player.Logger.LogDebug(ex, "Could not persist current map for bot {Character}.", this._player.Name);
-        }
     }
 
     /// <summary>
@@ -504,8 +521,13 @@ internal sealed partial class BotNavigator
         return true;
     }
 
-    private async ValueTask TravelToChosenMapAsync(WarpInfo? fare, ExitGate targetGate,
-        GameMapDefinition targetMap, int targetLevel, int botLevel)
+    private async ValueTask TravelToChosenMapAsync(
+        WarpInfo? fare,
+        ExitGate targetGate,
+        GameMapDefinition targetMap,
+        int targetLevel,
+        int botLevel,
+        CancellationToken cancellationToken)
     {
         // The barren timer restarts with the move: the new map deserves the same chance to prove itself
         // before it is judged, and without this every following tick would warp again.
@@ -535,6 +557,8 @@ internal sealed partial class BotNavigator
         // Where the character ACTUALLY ended up, not where it was sent: the warp action re-checks what
         // the candidate filter checked and may refuse, and remembering a refused trip as a move would
         // reload the bot onto a map it never reached.
-        await this.TryPersistCurrentMapAsync(this._player.CurrentMap?.Definition ?? targetMap).ConfigureAwait(false);
+        await this.TryPersistCurrentMapAsync(
+            this._player.CurrentMap?.Definition ?? targetMap,
+            cancellationToken).ConfigureAwait(false);
     }
 }
