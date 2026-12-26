@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.Offline;
 
 using System.Collections.Concurrent;
+using System.Threading;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic.Views;
 using MUnique.OpenMU.Pathfinding;
@@ -356,36 +357,14 @@ public class OfflinePlayer : Player
     /// <inheritdoc />
     protected override async ValueTask InternalDisconnectAsync()
     {
-        if (this._intelligence is { } intelligence)
-        {
-            this._intelligence = null;
-            this._intelligenceDisposeTask = Task.Run(async () =>
-            {
-                try
-                {
-                    await intelligence.DisposeAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    this.Logger.LogError(
-                        ex,
-                        "Error disposing intelligence for offline player {AccountLoginName}.",
-                        this.AccountLoginName);
-                }
-            });
-        }
-
+        await this.DisposeIntelligenceAsync().ConfigureAwait(false);
         await base.InternalDisconnectAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
-        if (this._intelligenceDisposeTask is { } disposeTask)
-        {
-            await disposeTask.ConfigureAwait(false);
-        }
-
+        await this.DisposeIntelligenceAsync().ConfigureAwait(false);
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
@@ -400,6 +379,40 @@ public class OfflinePlayer : Player
     {
         this._intelligence = new OfflinePlayerMuHelper(this, this.TimeProvider);
         this._intelligence.Start();
+    }
+
+    private ValueTask DisposeIntelligenceAsync()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var existingTask = Interlocked.CompareExchange(ref this._intelligenceDisposeTask, completion.Task, null);
+        if (existingTask is not null)
+        {
+            return new ValueTask(existingTask);
+        }
+
+        return this.DisposeIntelligenceCoreAsync(completion);
+    }
+
+    private async ValueTask DisposeIntelligenceCoreAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            if (Interlocked.Exchange(ref this._intelligence, null) is { } intelligence)
+            {
+                await intelligence.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(
+                ex,
+                "Error disposing intelligence for offline player {AccountLoginName}.",
+                this.AccountLoginName);
+        }
+        finally
+        {
+            completion.TrySetResult();
+        }
     }
 
     private async ValueTask AdvanceToCharacterSelectionStateAsync()

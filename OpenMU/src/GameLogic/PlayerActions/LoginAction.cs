@@ -100,7 +100,7 @@ public class LoginAction
         return false;
     }
 
-    private static async ValueTask<Account?> ReloadAfterStoppingOfflineAsync(
+    private static async ValueTask<bool> StopActiveOfflineForHandoverAsync(
         Player player,
         string username,
         IAccountTransitionScope scope)
@@ -112,6 +112,20 @@ public class LoginAction
         try
         {
             await scope.StopActiveAsync().ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            player.Logger.LogError(ex, "Failed to stop offline session for account {Username}.", username);
+            await ShowLoginResultAsync(player, LoginResult.ConnectionError).ConfigureAwait(false);
+            return false;
+        }
+    }
+
+    private static async ValueTask<Account?> ReloadAccountAfterHandoverAsync(Player player, string username)
+    {
+        try
+        {
             var account = await player.PersistenceContext.GetAccountByLoginNameAsync(username).ConfigureAwait(false);
             if (account is null)
             {
@@ -164,6 +178,11 @@ public class LoginAction
     {
         var isTemplateOffline = activeOffline.IsTemplatePlayer;
         var loginKey = string.IsNullOrEmpty(activeOffline.AccountLoginName) ? username : activeOffline.AccountLoginName;
+        if (!await StopActiveOfflineForHandoverAsync(player, username, scope).ConfigureAwait(false))
+        {
+            return (false, null);
+        }
+
         if (!isTemplateOffline
             && !await gameServerContext.LoginServer.TryLoginAsync(loginKey, gameServerContext.Id).ConfigureAwait(false))
         {
@@ -171,7 +190,7 @@ public class LoginAction
             return (false, null);
         }
 
-        var reloadedAccount = await ReloadAfterStoppingOfflineAsync(player, username, scope).ConfigureAwait(false);
+        var reloadedAccount = await ReloadAccountAfterHandoverAsync(player, username).ConfigureAwait(false);
         if (reloadedAccount is null)
         {
             if (!isTemplateOffline)

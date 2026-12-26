@@ -6,6 +6,7 @@ namespace MUnique.OpenMU.GameLogic.Offline;
 
 using System.Threading;
 using MUnique.OpenMU.GameLogic.MuHelper;
+using MUnique.OpenMU.GameLogic.Pet;
 using MUnique.OpenMU.GameLogic.PlayerActions;
 
 /// <summary>
@@ -30,6 +31,7 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
     private readonly PeriodicTimer _timer;
 
     private Task? _loopTask;
+    private Task? _petInitTask;
     private bool _isDead;
 
     /// <summary>
@@ -47,6 +49,14 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
     /// <param name="player">The offline player.</param>
     /// <param name="timeProvider">The optional time provider for phase jitter and periodic ticks.</param>
     public OfflinePlayerMuHelper(OfflinePlayer player, TimeProvider? timeProvider)
+        : this(player, timeProvider, null)
+    {
+    }
+
+    internal OfflinePlayerMuHelper(
+        OfflinePlayer player,
+        TimeProvider? timeProvider,
+        IPetCommandManager? petCommandManager)
     {
         this._player = player;
         this._timeProvider = timeProvider ?? player.TimeProvider;
@@ -60,7 +70,7 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
         this._combatHandler = new CombatHandler(player, config, this._movementHandler);
         this._repairHandler = new RepairHandler(player, config);
         this._zenHandler = new ZenConsumptionHandler(player, this._timeProvider);
-        this._petHandler = new PetHandler(player, config);
+        this._petHandler = new PetHandler(player, config, petCommandManager);
 
         this.LogInitialConfiguration(config);
         this._deathHandler = (_, e) => this.OnPlayerDied(e);
@@ -70,7 +80,12 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
     /// <summary>Starts the AI loop and a separate pet AI.</summary>
     public void Start()
     {
-        _ = this._petHandler.InitializeAsync();
+        if (this.IsDisposed || this.IsDisposing || this._cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        this._petInitTask = this.InitializePetAsync(this._cts.Token);
         this._loopTask = this.RunLoopAsync(this._cts.Token);
     }
 
@@ -88,6 +103,7 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
         }
 
         await this.AwaitLoopShutdownAsync().ConfigureAwait(false);
+        await this.AwaitPetInitShutdownAsync().ConfigureAwait(false);
 
         await this._petHandler.StopAsync().ConfigureAwait(false);
         await base.DisposeAsyncCore().ConfigureAwait(false);
@@ -151,6 +167,40 @@ public sealed class OfflinePlayerMuHelper : AsyncDisposable
             this._player.Logger.LogError(
                 ex,
                 "Error in offline player helper loop task for {AccountLoginName}.",
+                this._player.AccountLoginName);
+        }
+    }
+
+    private async Task InitializePetAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await this._petHandler.InitializeAsync().ConfigureAwait(false);
+    }
+
+    private async ValueTask AwaitPetInitShutdownAsync()
+    {
+        if (this._petInitTask is not { } petInitTask)
+        {
+            return;
+        }
+
+        try
+        {
+            await petInitTask.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // Expected during shutdown.
+        }
+        catch (Exception ex)
+        {
+            this._player.Logger.LogError(
+                ex,
+                "Error awaiting pet initialization for {AccountLoginName}.",
                 this._player.AccountLoginName);
         }
     }
