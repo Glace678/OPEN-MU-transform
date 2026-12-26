@@ -206,6 +206,7 @@ void Buff::RegisterBuff(eBuffState buffstate)
     if (iter == m_Buff.end())
     {
         m_Buff.insert(std::make_pair(buffstate, 1));
+        ++m_version;
     }
 }
 
@@ -232,10 +233,8 @@ void Buff::UnRegisterBuff(eBuffState buffstate)
 
     if (iter != m_Buff.end())
     {
-        DWORD& tempcount = (*iter).second;
-        {
-            m_Buff.erase(iter);
-        }
+        m_Buff.erase(iter);
+        ++m_version;
     }
     else
     {
@@ -257,5 +256,9 @@ void Buff::UnRegisterBuff(std::list<eBuffState> buffstate)
 
 void Buff::ClearBuff()
 {
-    m_Buff.clear();
+    if (!m_Buff.empty())
+    {
+        m_Buff.clear();
+        ++m_version;
+    }
 }

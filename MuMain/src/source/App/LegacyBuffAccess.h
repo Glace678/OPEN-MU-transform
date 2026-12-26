@@ -39,7 +39,7 @@ BuffStateValueControl& TheBuffStateValueControl();
 
 #define g_CharacterUnRegisterBuffList(o, bufftypelist) ((o)->m_BuffMap.UnRegisterBuff(bufftypelist))
 
-#define g_CharacterCopyBuff(outObj, inObj) ((outObj)->m_BuffMap.m_Buff = (inObj)->m_BuffMap.m_Buff)
+#define g_CharacterCopyBuff(outObj, inObj) ((outObj)->m_BuffMap = (inObj)->m_BuffMap)
 
 #define g_CharacterClearBuff(o) ((o)->m_BuffMap.ClearBuff())
 

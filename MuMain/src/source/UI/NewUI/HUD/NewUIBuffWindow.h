@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "UI/NewUI/HUD/BuffWindowCache.h"
 #include "UI/NewUI/NewUIManager.h"
 
 namespace SEASON3B
@@ -47,13 +48,15 @@ private:
     void LoadImages();
     void UnloadImages();
 
-    void BuffSort(std::list<eBuffState>& buffstate);
+    void EnsureSortedBuffs();
     void RenderBuffStatus(BUFF_RENDER renderstate);
     void RenderBuffIcon(eBuffState& eBuffType, float x, float y, float width, float height);
     void RenderBuffTooltip(eBuffClass& eBuffClassType, eBuffState& eBuffType, float x, float y);
     bool SetDisableRenderBuff(const eBuffState& _BuffState);
 
-    CNewUIManager* m_pNewUIMng;
-    POINT          m_Pos;
+    CNewUIManager*            m_pNewUIMng;
+    POINT                     m_Pos;
+    UI::HUD::BuffOrderCache   m_buffOrderCache;
+    UI::HUD::BuffTooltipCache m_tooltipCache;
 };
 }

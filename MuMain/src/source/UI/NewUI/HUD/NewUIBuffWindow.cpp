@@ -2,8 +2,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
-#include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
+
+#include <cstring>
 
 #include "UI/NewUI/HUD/NewUIBuffWindow.h"
 #include "Render/Models/ZzzBMD.h"
@@ -53,6 +54,9 @@ bool SEASON3B::CNewUIBuffWindow::Create(CNewUIManager* pNewUIMng, int x, int y)
 
 void SEASON3B::CNewUIBuffWindow::Release()
 {
+    m_buffOrderCache.Clear();
+    m_tooltipCache.Invalidate();
+
     if (m_pNewUIMng)
     {
         UnloadImages();
@@ -91,139 +95,28 @@ void SEASON3B::CNewUIBuffWindow::SetPos(int iScreenWidth)
     }
 }
 
-static eBuffState NormalizeBuffState(eBuffState raw)
+void SEASON3B::CNewUIBuffWindow::EnsureSortedBuffs()
 {
-    switch (raw)
+    if (Hero == nullptr)
     {
-        case EFFECT_GREATER_LIFE_ENHANCED:
-        case EFFECT_GREATER_LIFE_MASTERED:
-            return eBuff_Life;
-        case EFFECT_MAGIC_CIRCLE_IMPROVED:
-        case EFFECT_MAGIC_CIRCLE_ENHANCED:
-            return eBuff_SwellOfMagicPower;
-        case EFFECT_GREATER_CRITICAL_DAMAGE_MASTERED:
-        case EFFECT_GREATER_CRITICAL_DAMAGE_EXTENDED:
-            return eBuff_AddCriticalDamage;
-        case EFFECT_INFINITY_ARROW_IMPROVED:
-            return eBuff_InfinityArrow;
-        case EFFECT_BLIND_IMPROVED:
-            return eDeBuff_Blind;
-        case EFFECT_POISON_ARROW_IMPROVED:
-            return EFFECT_POISON_ARROW;
-        case EFFECT_BLESS_IMPROVED:
-            return EFFECT_BLESS;
-        case EFFECT_IRON_DEFENSE_IMPROVED:
-            return EFFECT_IRON_DEFENSE;
-        case EFFECT_BLOOD_HOWLING_IMPROVED:
-            return EFFECT_BLOOD_HOWLING;
-        default:
-            return raw;
-    }
-}
-
-static int BuffTier(eBuffState buf)
-{
-    switch (buf)
-    {
-        case EFFECT_GREATER_LIFE_ENHANCED:
-        case EFFECT_MAGIC_CIRCLE_IMPROVED:
-        case EFFECT_GREATER_CRITICAL_DAMAGE_EXTENDED:
-        case EFFECT_INFINITY_ARROW_IMPROVED:
-        case EFFECT_BLIND_IMPROVED:
-        case EFFECT_POISON_ARROW_IMPROVED:
-        case EFFECT_BLESS_IMPROVED:
-        case EFFECT_IRON_DEFENSE_IMPROVED:
-        case EFFECT_BLOOD_HOWLING_IMPROVED:
-            return 1;
-        case EFFECT_GREATER_LIFE_MASTERED:
-        case EFFECT_MAGIC_CIRCLE_ENHANCED:
-        case EFFECT_GREATER_CRITICAL_DAMAGE_MASTERED:
-            return 2;
-        default:
-            return 0;
-    }
-}
-
-void SEASON3B::CNewUIBuffWindow::BuffSort(std::list<eBuffState>& buffstate)
-{
-    OBJECT* pHeroObject = &Hero->Object;
-    int     iBuffSize   = g_CharacterBuffSize(pHeroObject);
-
-    eBuffState top[eBuff_Count] = {};
-
-    for (int i = 0; i < iBuffSize; ++i)
-    {
-        eBuffState buf = g_CharacterBuff(pHeroObject, i);
-        if (buf == eBuffNone)
-        {
-            continue;
-        }
-        if (SetDisableRenderBuff(buf))
-        {
-            continue;
-        }
-
-        eBuffState base = NormalizeBuffState(buf);
-        if (base <= eBuffNone || base >= eBuff_Count)
-        {
-            continue;
-        }
-        if (top[base] == eBuffNone || BuffTier(buf) > BuffTier(top[base]))
-        {
-            top[base] = buf;
-        }
+        m_buffOrderCache.Clear();
+        m_tooltipCache.Invalidate();
+        return;
     }
 
-    for (int i = 0; i < iBuffSize; ++i)
+    if (m_buffOrderCache.CachedHero() != Hero)
     {
-        eBuffState buf = g_CharacterBuff(pHeroObject, i);
-        if (buf == eBuffNone)
-        {
-            continue;
-        }
-        if (SetDisableRenderBuff(buf))
-        {
-            continue;
-        }
-
-        eBuffState base = NormalizeBuffState(buf);
-        if (base <= eBuffNone || base >= eBuff_Count || buf != top[base])
-        {
-            continue;
-        }
-
-        eBuffClass eBuffClassType = g_IsBuffClass(buf);
-        if (eBuffClassType == eBuffClass_Buff)
-        {
-            buffstate.push_front(buf);
-        }
-        else if (eBuffClassType == eBuffClass_DeBuff)
-        {
-            buffstate.push_back(buf);
-        }
-        else
-        {
-            continue;
-        }
+        m_tooltipCache.Invalidate();
     }
+
+    const Buff& heroBuffs = Hero->Object.m_BuffMap;
+    m_buffOrderCache.Refresh(Hero, heroBuffs.GetVersion(), heroBuffs.GetBuffMap(),
+                             [](eBuffState state) { return g_IsBuffClass(state); });
 }
 
 bool SEASON3B::CNewUIBuffWindow::SetDisableRenderBuff(const eBuffState& _BuffState)
 {
-    switch (_BuffState)
-    {
-#ifdef PBG_ADD_PKSYSTEM_INGAMESHOP
-        case eDeBuff_MoveCommandWin:
-#endif  //PBG_ADD_PKSYSTEM_INGAMESHOP
-        case eDeBuff_FlameStrikeDamage:
-        case eDeBuff_GiganticStormDamage:
-        case eDeBuff_LightningShockDamage:
-        case eDeBuff_Discharge_Stamina:
-            return true;
-        default:
-            return false;
-    }
-    return false;
+    return UI::HUD::IsDisabledRenderBuff(_BuffState);
 }
 
 bool SEASON3B::CNewUIBuffWindow::UpdateMouseEvent()
@@ -231,16 +124,10 @@ bool SEASON3B::CNewUIBuffWindow::UpdateMouseEvent()
     float x = 0.0f, y = 0.0f;
     int   buffwidthcount = 0, buffheightcount = 0;
 
-    std::list<eBuffState> buffstate;
-    BuffSort(buffstate);
+    EnsureSortedBuffs();
 
-    std::list<eBuffState>::iterator iter;
-    for (iter = buffstate.begin(); iter != buffstate.end();)
+    for (eBuffState buff : m_buffOrderCache.SortedBuffs())
     {
-        auto tempiter = iter;
-        ++iter;
-        eBuffState buff = (*tempiter);
-
         x = m_Pos.x + (buffwidthcount * (BUFF_IMG_WIDTH + BUFF_IMG_SPACE));
         y = m_Pos.y + (buffheightcount * (BUFF_IMG_HEIGHT + BUFF_IMG_SPACE));
 
@@ -299,21 +186,21 @@ bool SEASON3B::CNewUIBuffWindow::Render()
 
 void SEASON3B::CNewUIBuffWindow::RenderBuffStatus(BUFF_RENDER renderstate)
 {
+    EnsureSortedBuffs();
+    if (Hero == nullptr)
+    {
+        return;
+    }
+
+#ifdef _DEBUG
     OBJECT* pHeroObject = &Hero->Object;
+#endif  // _DEBUG
 
     float x = 0.0f, y = 0.0f;
     int   buffwidthcount = 0, buffheightcount = 0;
 
-    std::list<eBuffState> buffstate;
-    BuffSort(buffstate);
-
-    std::list<eBuffState>::iterator iter;
-    for (iter = buffstate.begin(); iter != buffstate.end();)
+    for (eBuffState buff : m_buffOrderCache.SortedBuffs())
     {
-        auto tempiter = iter;
-        ++iter;
-        eBuffState buff = (*tempiter);
-
         x = m_Pos.x + (buffwidthcount * (BUFF_IMG_WIDTH + BUFF_IMG_SPACE));
         y = m_Pos.y + (buffheightcount * (BUFF_IMG_HEIGHT + BUFF_IMG_SPACE));
 
@@ -327,7 +214,6 @@ void SEASON3B::CNewUIBuffWindow::RenderBuffStatus(BUFF_RENDER renderstate)
         }
         else if (renderstate == BUFF_RENDER_TOOLTIP)
         {
-            // ���� ���� ������
             if (SEASON3B::CheckMouseIn(x, y, BUFF_IMG_WIDTH, BUFF_IMG_HEIGHT))
             {
                 float      fTooltip_x = x + (BUFF_IMG_WIDTH / 2);
@@ -375,50 +261,54 @@ void SEASON3B::CNewUIBuffWindow::RenderBuffIcon(eBuffState& eBuffType, float x, 
 
 void SEASON3B::CNewUIBuffWindow::RenderBuffTooltip(eBuffClass& eBuffClassType, eBuffState& eBuffType, float x, float y)
 {
-    int TextNum = 0;
-    ::memset(TextList[0], 0, sizeof(wchar_t) * 30 * 100);
-    ::memset(TextListColor, 0, sizeof(int) * 30);
-    ::memset(TextBold, 0, sizeof(int) * 30);
+    (void)eBuffClassType;
+    const int64_t     remainingSeconds = TheBuffTimeControl().GetBuffRemainingSeconds(eBuffType);
+    const char* const currentLocale    = I18N::GetCurrentLocale();
 
-    std::list<std::wstring> tooltipinfo;
-    g_BuffToolTipString(tooltipinfo, eBuffType);
+    m_tooltipCache.Ensure(eBuffType, remainingSeconds, currentLocale, [&](UI::HUD::BuffTooltipCache& cache) {
+        std::list<std::wstring> tooltipinfo;
+        g_BuffToolTipString(tooltipinfo, eBuffType);
 
-    std::wstring bufftime;
-    g_BuffStringTime(eBuffType, bufftime);
-    const int maxTooltipLines = bufftime.empty() ? 30 : 29;
-
-    for (std::list<std::wstring>::iterator iter = tooltipinfo.begin();
-         iter != tooltipinfo.end() && TextNum < maxTooltipLines; ++iter)
-    {
-        std::wstring& temp = *iter;
-
-        wcsncpy_s(TextList[TextNum], 100, temp.c_str(), _TRUNCATE);
-
-        if (TextNum == 0)
+        std::wstring bufftime;
+        if (remainingSeconds >= 0)
         {
-            TextListColor[TextNum] = TEXT_COLOR_BLUE;
-            TextBold[TextNum]      = true;
-        }
-        else
-        {
-            TextListColor[TextNum] = TEXT_COLOR_WHITE;
-            TextBold[TextNum]      = false;
+            g_StringTime(static_cast<DWORD>(remainingSeconds), bufftime, true);
         }
 
-        TextNum += 1;
-    }
+        const int maxDescriptionLines = bufftime.empty() ? UI::HUD::BuffTooltipCache::MaxLines
+                                                         : UI::HUD::BuffTooltipCache::MaxLines - 1;
+        int lineIndex = 0;
+        for (const std::wstring& lineText : tooltipinfo)
+        {
+            if (lineIndex >= maxDescriptionLines)
+            {
+                break;
+            }
+            const int color = (lineIndex == 0) ? TEXT_COLOR_BLUE : TEXT_COLOR_WHITE;
+            const int bold  = (lineIndex == 0) ? 1 : 0;
+            cache.AppendLine(lineText.c_str(), color, bold);
+            ++lineIndex;
+        }
 
-    if (!bufftime.empty() && TextNum < 30)
+        if (!bufftime.empty() && cache.LineCount() < UI::HUD::BuffTooltipCache::MaxLines)
+        {
+            wchar_t durationLine[UI::HUD::BuffTooltipCache::MaxLineChars] = {};
+            swprintf_s(durationLine, UI::HUD::BuffTooltipCache::MaxLineChars,
+                       I18N::Game::DurationPeriodS, bufftime.c_str());
+            cache.AppendLine(durationLine, TEXT_COLOR_PURPLE, 0);
+        }
+    });
+
+    const int   lineCount = m_tooltipCache.LineCount();
+    const auto& lines     = m_tooltipCache.Lines();
+    for (int i = 0; i < lineCount; ++i)
     {
-        swprintf_s(TextList[TextNum], 100, I18N::Game::DurationPeriodS, bufftime.c_str());
-        TextListColor[TextNum] = TEXT_COLOR_PURPLE;
-        TextBold[TextNum]      = false;
-        TextNum += 1;
+        std::memcpy(TextList[i], lines[i].text, sizeof(lines[i].text));
+        TextListColor[i] = lines[i].color;
+        TextBold[i]      = lines[i].bold;
     }
 
-    SIZE TextSize = {0, 0};
-    MuGameTextExtent(g_pRenderText->GetFontDC(), TextList[0], 1, &TextSize);
-    RenderTipTextList(x, y, TextNum, 0);
+    RenderTipTextList(x, y, lineCount, 0);
 }
 
 float SEASON3B::CNewUIBuffWindow::GetLayerDepth()  //. 5.3f

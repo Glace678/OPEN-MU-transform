@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 class BuffTimeControl;
 using BuffTimeControlPtr = std::shared_ptr<BuffTimeControl>;
 class BuffTimeControl
@@ -17,6 +19,7 @@ public:
     void        GetBuffStringTime(eBuffState bufftype, std::wstring& timeText);
     void        GetBuffStringTime(DWORD type, std::wstring& timeText, bool issecond = true);
     const DWORD GetBuffTime(DWORD type);
+    int64_t     GetBuffRemainingSeconds(eBuffState bufftype) const;
     void        GetStringTime(DWORD time, std::wstring& timeText, bool isSecond = true);
 
 private:
