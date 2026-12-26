@@ -10,6 +10,7 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using System.Collections.Frozen;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -41,6 +42,8 @@ public static class BalanceV1NormalMonsterBudget
         { 412, 350.0 },
         { 459, 450.0 },
     };
+
+    private static readonly FrozenDictionary<short, double> SharedRouteMaxRanks = BuildSharedRouteMaxRanks();
 
     /// <summary>Computes the health cap for boss monsters to prevent legacy hyper-inflation.</summary>
     public static double GetBossHealthCap(short monsterNumber, double rank)
@@ -171,8 +174,15 @@ public static class BalanceV1NormalMonsterBudget
     /// </summary>
     public static bool IsHighestRankSharedRoute(short monsterNumber, double rank)
     {
-        var routes = BalanceV1ContentRank.Mappings.Where(mapping => mapping.MonsterNumber == monsterNumber).ToList();
-        return routes.Count > 1 && rank >= routes.Max(mapping => mapping.Rank);
+        return SharedRouteMaxRanks.TryGetValue(monsterNumber, out var maxRank) && rank >= maxRank;
+    }
+
+    private static FrozenDictionary<short, double> BuildSharedRouteMaxRanks()
+    {
+        return BalanceV1ContentRank.Mappings
+            .GroupBy(mapping => mapping.MonsterNumber)
+            .Where(group => group.Count() > 1)
+            .ToFrozenDictionary(group => group.Key, group => group.Max(mapping => mapping.Rank));
     }
 
     /// <summary>
@@ -207,12 +217,12 @@ public static class BalanceV1NormalMonsterBudget
         }
 
         var targetDefense = 10.0 + (0.65 * rank);
-        var originalDefense = monster.Attributes[Stats.DefensePvm];
+        var originalDefense = monster.Attributes[Stats.DefenseBase];
         if (originalDefense > 0 && float.IsFinite(originalDefense) && targetDefense > originalDefense)
         {
             monster.Attributes.AddElement(
                 new SimpleElement((float)(targetDefense / originalDefense), AggregateType.Multiplicate),
-                    Stats.DefensePvm);
+                    Stats.DefenseBase);
         }
     }
 

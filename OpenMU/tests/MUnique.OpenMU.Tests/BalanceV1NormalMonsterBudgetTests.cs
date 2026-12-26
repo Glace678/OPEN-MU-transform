@@ -1,4 +1,4 @@
-﻿// <copyright file="BalanceV1NormalMonsterBudgetTests.cs" company="MUnique">
+// <copyright file="BalanceV1NormalMonsterBudgetTests.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -8,11 +8,13 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.NPC;
+using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.Persistence.Initialization;
 using MUnique.OpenMU.Persistence.Initialization.VersionSeasonSix;
@@ -368,6 +370,291 @@ public class BalanceV1NormalMonsterBudgetTests
         Assert.That(rows, Has.Count.EqualTo(7));
         Assert.That(gearSensitivity.Any(sensitivity => Math.Abs(sensitivity) > 0.02), Is.True,
             "Legal enhanced gear must expose an actual damage sensitivity, which need not be monotonic across different loadouts.");
+    }
+
+    /// <summary>Checks shared-route defense scaling targets DefenseBase and composes with summons and runtime scalers.</summary>
+    [Test]
+    public async Task SharedRouteDefenseScaleUpTargetsDefenseBaseAndComposesAsync()
+    {
+        var (provider, configuration) = await CreateSeasonSixAsync().ConfigureAwait(false);
+        using (var write = provider.CreateNewContext(configuration))
+        {
+            new BalanceV1Initializer(write, configuration, BalanceV1.ExperienceProfile.Standard).Initialize();
+        }
+
+        var initializer = new MapInitializer(configuration, NullLogger<MapInitializer>.Instance, NullDropGenerator.Instance, null);
+        var mock = new Mock<IMapInitializer>();
+        mock.Setup(value => value.CreateGameMap(It.IsAny<ushort>())).Returns((ushort number) => initializer.CreateGameMap(number));
+        mock.Setup(value => value.InitializeStateAsync(It.IsAny<GameMap>())).Returns(ValueTask.CompletedTask);
+        await using var context = new GameContext(configuration, provider, mock.Object, NullLoggerFactory.Instance,
+            new PlugInManager([], NullLoggerFactory.Instance, null, null), NullDropGenerator.Instance, new ConfigurationChangeMediator());
+
+        var dungeonMap = await context.GetMapAsync(1).ConfigureAwait(false) ?? throw new InvalidOperationException("Missing Dungeon.");
+        var lorenciaMap = await context.GetMapAsync(0).ConfigureAwait(false) ?? throw new InvalidOperationException("Missing Lorencia.");
+        var dungeonSpawn = dungeonMap.Definition.MonsterSpawns.First(candidate => candidate.MonsterDefinition!.Number == 14);
+        var lorenciaSpawn = lorenciaMap.Definition.MonsterSpawns.First(candidate => candidate.MonsterDefinition!.Number == 14);
+        var source = dungeonSpawn.MonsterDefinition!;
+        var sourceDefense = source[Stats.DefenseBase];
+        var highRank = BalanceV1ContentRank.ResolveRank(source, dungeonMap.Definition);
+        var targetDefense = (float)(10.0 + (0.65 * highRank));
+        Assert.That(BalanceV1NormalMonsterBudget.IsHighestRankSharedRoute(source.Number, highRank), Is.True);
+        Assert.That(targetDefense, Is.GreaterThan(sourceDefense));
+
+        using var dungeonMonster = new Monster(dungeonSpawn, source, dungeonMap, NullDropGenerator.Instance,
+            new Mock<INpcIntelligence>().Object, context.PlugInManager, context.PathFinderPool,
+            balanceConfiguration: configuration);
+        using var lorenciaMonster = new Monster(lorenciaSpawn, source, lorenciaMap, NullDropGenerator.Instance,
+            new Mock<INpcIntelligence>().Object, context.PlugInManager, context.PathFinderPool,
+            balanceConfiguration: configuration);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dungeonMonster.Attributes[Stats.DefenseBase], Is.EqualTo(targetDefense).Within(0.01f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvm], Is.EqualTo(targetDefense).Within(0.01f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvp], Is.EqualTo(targetDefense).Within(0.01f));
+            Assert.That(source[Stats.DefenseBase], Is.EqualTo(sourceDefense));
+            Assert.That(lorenciaMonster.Attributes[Stats.DefenseBase], Is.EqualTo(sourceDefense).Within(0.01f));
+            Assert.That(lorenciaMonster.Attributes[Stats.DefensePvm], Is.EqualTo(sourceDefense).Within(0.01f));
+        });
+
+        var scaler = new MonsterAttributeScaler
+        {
+            Configuration = new MonsterAttributeScalerConfiguration { DefensePercentage = 50 },
+        };
+        await scaler.ObjectAddedToMapAsync(dungeonMap, dungeonMonster).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(dungeonMonster.Attributes[Stats.DefenseBase], Is.EqualTo(targetDefense * 1.5f).Within(0.02f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvm], Is.EqualTo(targetDefense * 1.5f).Within(0.02f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvp], Is.EqualTo(targetDefense * 1.5f).Within(0.02f));
+        });
+
+        await scaler.ObjectRemovedFromMapAsync(dungeonMap, dungeonMonster).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(dungeonMonster.Attributes[Stats.DefenseBase], Is.EqualTo(targetDefense).Within(0.01f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvm], Is.EqualTo(targetDefense).Within(0.01f));
+            Assert.That(dungeonMonster.Attributes[Stats.DefensePvp], Is.EqualTo(targetDefense).Within(0.01f));
+        });
+
+        var elfClass = configuration.CharacterClasses.Single(characterClass => characterClass.Number == 8);
+        var owner = await BalanceV1CombatProbeTests.CreatePlayerAsync(context, provider, configuration, elfClass, 100)
+            .ConfigureAwait(false);
+        try
+        {
+            owner.Attributes!.AddElement(new SimpleElement(0.25f, AggregateType.AddRaw), Stats.SummonedMonsterDefenseIncrease);
+            using var summoned = new Monster(dungeonSpawn, source, dungeonMap, NullDropGenerator.Instance,
+                new SummonedMonsterIntelligence(owner), context.PlugInManager, context.PathFinderPool,
+                balanceConfiguration: configuration);
+            Assert.Multiple(() =>
+            {
+                Assert.That(summoned.Attributes[Stats.DefenseBase], Is.EqualTo(targetDefense).Within(0.01f));
+                Assert.That(summoned.Attributes[Stats.DefensePvm], Is.EqualTo(targetDefense * 1.25f).Within(0.02f));
+                Assert.That(summoned.Attributes[Stats.DefensePvp], Is.EqualTo(targetDefense * 1.25f).Within(0.02f));
+            });
+        }
+        finally
+        {
+            await owner.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Checks non-positive and non-finite Stats.DefenseBase values are left untouched by shared-route scale-up.</summary>
+    [TestCase(0f)]
+    [TestCase(-10f)]
+    [TestCase(float.NaN)]
+    [TestCase(float.PositiveInfinity)]
+    public async Task SharedRouteDefenseScaleUpSkipsInvalidBaseDefenseAsync(float baseDefense)
+    {
+        var (provider, configuration) = await CreateSeasonSixAsync().ConfigureAwait(false);
+        using (var write = provider.CreateNewContext(configuration))
+        {
+            new BalanceV1Initializer(write, configuration, BalanceV1.ExperienceProfile.Standard).Initialize();
+        }
+
+        var initializer = new MapInitializer(configuration, NullLogger<MapInitializer>.Instance, NullDropGenerator.Instance, null);
+        var mock = new Mock<IMapInitializer>();
+        mock.Setup(value => value.CreateGameMap(It.IsAny<ushort>())).Returns((ushort number) => initializer.CreateGameMap(number));
+        mock.Setup(value => value.InitializeStateAsync(It.IsAny<GameMap>())).Returns(ValueTask.CompletedTask);
+        await using var context = new GameContext(configuration, provider, mock.Object, NullLoggerFactory.Instance,
+            new PlugInManager([], NullLoggerFactory.Instance, null, null), NullDropGenerator.Instance, new ConfigurationChangeMediator());
+
+        var dungeonMap = await context.GetMapAsync(1).ConfigureAwait(false) ?? throw new InvalidOperationException("Missing Dungeon.");
+        var dungeonSpawn = dungeonMap.Definition.MonsterSpawns.First(candidate => candidate.MonsterDefinition!.Number == 14);
+        var syntheticDef = new MUnique.OpenMU.Persistence.BasicModel.MonsterDefinition
+        {
+            Number = 14,
+            ObjectKind = NpcObjectKind.Monster,
+        };
+        syntheticDef.Attributes.Add(new MUnique.OpenMU.Persistence.BasicModel.MonsterAttribute
+        {
+            AttributeDefinition = Stats.DefenseBase,
+            Value = baseDefense,
+        });
+        syntheticDef.Attributes.Add(new MUnique.OpenMU.Persistence.BasicModel.MonsterAttribute
+        {
+            AttributeDefinition = Stats.MaximumHealth,
+            Value = 100f,
+        });
+
+        using var monster = new Monster(dungeonSpawn, syntheticDef, dungeonMap, NullDropGenerator.Instance,
+            new Mock<INpcIntelligence>().Object, context.PlugInManager, context.PathFinderPool,
+            balanceConfiguration: configuration);
+        if (float.IsNaN(baseDefense))
+        {
+            Assert.That(float.IsNaN(monster.Attributes[Stats.DefenseBase]), Is.True);
+        }
+        else
+        {
+            Assert.That(monster.Attributes[Stats.DefenseBase], Is.EqualTo(baseDefense));
+        }
+    }
+
+    /// <summary>Checks cached IsHighestRankSharedRoute matches linear scan across fixed-seed cases with zero allocations.</summary>
+    [Test]
+    public void IsHighestRankSharedRouteMatchesLinearScanAndAllocatesZeroBytes()
+    {
+        var queries = BuildFixedSeedRouteQueries();
+        Assert.Multiple(() =>
+        {
+            foreach (var (monsterNumber, rank) in queries)
+            {
+                var actual = BalanceV1NormalMonsterBudget.IsHighestRankSharedRoute(monsterNumber, rank);
+                var expected = ReferenceLinearScanIsHighestRankSharedRoute(monsterNumber, rank);
+                Assert.That(actual, Is.EqualTo(expected), $"Parity mismatch for monster {monsterNumber}, rank {rank}");
+            }
+        });
+
+        // Warm up JIT and static initializer before measuring heap allocations.
+        _ = MeasureCachedLookup(queries, repetitions: 1);
+        var (_, allocatedBytes, sink) = MeasureCachedLookup(queries, repetitions: 1);
+        Assert.That(allocatedBytes, Is.EqualTo(0), $"Expected zero allocations, sink={sink}");
+    }
+
+    /// <summary>Runs same-host A/B iterations comparing legacy linear scan vs cached IsHighestRankSharedRoute.</summary>
+    [Test]
+    public void IsHighestRankSharedRouteSameHostBenchmark()
+    {
+        const int iterations = 15;
+        const int repetitions = 20;
+        var queries = BuildFixedSeedRouteQueries();
+        var callsPerIteration = queries.Length * repetitions;
+
+        // Warm up both code paths before timing.
+        _ = MeasureLegacyLookup(queries, repetitions: 2);
+        _ = MeasureCachedLookup(queries, repetitions: 2);
+
+        var legacyNsPerCall = new double[iterations];
+        var cachedNsPerCall = new double[iterations];
+        long legacyAllocTotal = 0;
+        long cachedAllocTotal = 0;
+        var sink = false;
+
+        for (var i = 0; i < iterations; i++)
+        {
+            var legacy = MeasureLegacyLookup(queries, repetitions);
+            var cached = MeasureCachedLookup(queries, repetitions);
+            legacyNsPerCall[i] = (legacy.ElapsedTicks * 1_000_000_000.0 / System.Diagnostics.Stopwatch.Frequency) / callsPerIteration;
+            cachedNsPerCall[i] = (cached.ElapsedTicks * 1_000_000_000.0 / System.Diagnostics.Stopwatch.Frequency) / callsPerIteration;
+            legacyAllocTotal += legacy.AllocatedBytes;
+            cachedAllocTotal += cached.AllocatedBytes;
+            sink ^= legacy.Sink ^ cached.Sink;
+        }
+
+        Array.Sort(legacyNsPerCall);
+        Array.Sort(cachedNsPerCall);
+        var legacyAllocPerCall = (double)legacyAllocTotal / (iterations * callsPerIteration);
+        var cachedAllocPerCall = (double)cachedAllocTotal / (iterations * callsPerIteration);
+
+        TestContext.Progress.WriteLine(
+            $"OMU-04 A/B ({iterations}x{callsPerIteration} calls, sink={sink}): "
+            + $"Legacy p50={Percentile(legacyNsPerCall, 0.50):F2}ns p95={Percentile(legacyNsPerCall, 0.95):F2}ns "
+            + $"p99={Percentile(legacyNsPerCall, 0.99):F2}ns alloc={legacyAllocPerCall:F1}B/call | "
+            + $"Cached p50={Percentile(cachedNsPerCall, 0.50):F2}ns p95={Percentile(cachedNsPerCall, 0.95):F2}ns "
+            + $"p99={Percentile(cachedNsPerCall, 0.99):F2}ns alloc={cachedAllocPerCall:F1}B/call");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cachedAllocTotal, Is.EqualTo(0), "Cached lookup must allocate 0 bytes.");
+            Assert.That(legacyAllocTotal, Is.GreaterThan(0), "Legacy linear scan should allocate on the heap.");
+            Assert.That(Percentile(cachedNsPerCall, 0.50), Is.LessThan(Percentile(legacyNsPerCall, 0.50)));
+        });
+    }
+
+    private static (short MonsterNumber, double Rank)[] BuildFixedSeedRouteQueries()
+    {
+        var queries = new List<(short MonsterNumber, double Rank)>();
+        foreach (var mapping in BalanceV1ContentRank.Mappings)
+        {
+            queries.Add((mapping.MonsterNumber, mapping.Rank - 0.001));
+            queries.Add((mapping.MonsterNumber, mapping.Rank));
+            queries.Add((mapping.MonsterNumber, mapping.Rank + 0.001));
+            queries.Add((mapping.MonsterNumber, double.NaN));
+        }
+
+        var rng = new Random(20260404);
+        for (var i = 0; i < 500; i++)
+        {
+            queries.Add(((short)rng.Next(-5, 600), rng.NextDouble() * 450.0));
+        }
+
+        return queries.ToArray();
+    }
+
+    private static bool ReferenceLinearScanIsHighestRankSharedRoute(short monsterNumber, double rank)
+    {
+        var routes = BalanceV1ContentRank.Mappings
+            .Where(mapping => mapping.MonsterNumber == monsterNumber)
+            .ToList();
+        return routes.Count > 1 && rank >= routes.Max(mapping => mapping.Rank);
+    }
+
+    private static (long ElapsedTicks, long AllocatedBytes, bool Sink) MeasureCachedLookup(
+        (short MonsterNumber, double Rank)[] queries,
+        int repetitions)
+    {
+        var sink = false;
+        var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (var r = 0; r < repetitions; r++)
+        {
+            for (var i = 0; i < queries.Length; i++)
+            {
+                var query = queries[i];
+                sink ^= BalanceV1NormalMonsterBudget.IsHighestRankSharedRoute(query.MonsterNumber, query.Rank);
+            }
+        }
+
+        var elapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - startTicks;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+        return (elapsedTicks, allocatedBytes, sink);
+    }
+
+    private static (long ElapsedTicks, long AllocatedBytes, bool Sink) MeasureLegacyLookup(
+        (short MonsterNumber, double Rank)[] queries,
+        int repetitions)
+    {
+        var sink = false;
+        var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        var startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (var r = 0; r < repetitions; r++)
+        {
+            for (var i = 0; i < queries.Length; i++)
+            {
+                var query = queries[i];
+                sink ^= ReferenceLinearScanIsHighestRankSharedRoute(query.MonsterNumber, query.Rank);
+            }
+        }
+
+        var elapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - startTicks;
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+        return (elapsedTicks, allocatedBytes, sink);
+    }
+
+    private static double Percentile(double[] sortedValues, double quantile)
+    {
+        var index = (int)Math.Ceiling(quantile * sortedValues.Length) - 1;
+        return sortedValues[Math.Clamp(index, 0, sortedValues.Length - 1)];
     }
 
     private static async Task<double> MeanKillExperienceAsync(Player player, Monster monster, int samples = 200)
