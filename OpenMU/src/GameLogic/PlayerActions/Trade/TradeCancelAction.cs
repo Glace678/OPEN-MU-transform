@@ -1,4 +1,4 @@
-﻿// <copyright file="TradeCancelAction.cs" company="MUnique">
+// <copyright file="TradeCancelAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -39,6 +39,10 @@ public class TradeCancelAction : BaseTradeAction
                 .ConfigureAwait(false);
             await tradingPartner.InvokeViewPlugInAsync<ITradeFinishedPlugIn>(p => p.TradeFinishedAsync(
                 TradeResult.Cancelled)).ConfigureAwait(false);
+        }
+        else if (trader.BackupInventory is not null)
+        {
+            await base.CancelTradeAsync(trader).ConfigureAwait(false);
         }
         else
         {

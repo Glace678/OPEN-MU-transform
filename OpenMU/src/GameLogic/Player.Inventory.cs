@@ -345,8 +345,18 @@ public partial class Player
 
     private async ValueTask CloseTradeIfNeededAsync()
     {
-        if (this.PlayerState.CurrentState == GameLogic.PlayerState.TradeButtonPressed
-            || this.PlayerState.CurrentState == GameLogic.PlayerState.TradeOpened)
+        var currentState = this.PlayerState.CurrentState;
+        if (currentState == GameLogic.PlayerState.TradeRequested)
+        {
+            var acceptAction = new TradeAcceptAction();
+            await acceptAction.HandleTradeAcceptAsync(this, false).ConfigureAwait(false);
+            return;
+        }
+
+        if (currentState == GameLogic.PlayerState.TradeButtonPressed
+            || currentState == GameLogic.PlayerState.TradeOpened
+            || this.BackupInventory is not null
+            || this.TradingPartner is not null)
         {
             var cancelAction = new TradeCancelAction();
             await cancelAction.CancelTradeAsync(this).ConfigureAwait(false);
