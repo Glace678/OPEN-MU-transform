@@ -17,37 +17,66 @@ internal sealed class ScopeViewDelta
     private readonly List<NonPlayerCharacter> _npcs = [];
     private readonly List<DroppedItem> _items = [];
     private readonly List<DroppedMoney> _money = [];
+    private Dictionary<ILocateable, bool>? _changes;
+    private bool _hasDirectChanges;
 
-    internal void Add(ILocateable item)
+    internal bool HasChanges => this._hasDirectChanges || this._changes is { Count: > 0 };
+
+    internal void Add(ILocateable item, bool coalesce = false)
     {
-        if (item is IObservable observable)
+        if (!coalesce)
         {
-            this._subscribe.Add(observable);
+            this._hasDirectChanges = true;
+            this.MaterializeAdd(item);
+            return;
         }
 
-        switch (item)
+        var changes = this._changes ??= new(ReferenceEqualityComparer.Instance);
+        if (changes.TryGetValue(item, out bool added) && !added)
         {
-            case Player { IsInvisible: false } player: this._players.Add(player); break;
-            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
-            case DroppedItem drop: this._items.Add(drop); break;
-            case DroppedMoney money: this._money.Add(money); break;
+            changes.Remove(item);
+            return;
         }
+
+        changes[item] = true;
     }
 
-    internal void Remove(ILocateable item)
+    internal void Remove(ILocateable item, bool coalesce = false)
     {
-        if (item is IObservable observable)
+        if (!coalesce)
         {
-            this._unsubscribe.Add(observable);
+            this._hasDirectChanges = true;
+            this.MaterializeRemove(item);
+            return;
         }
 
-        if (item is DroppedItem or DroppedMoney)
+        var changes = this._changes ??= new(ReferenceEqualityComparer.Instance);
+        if (changes.TryGetValue(item, out bool added) && added)
         {
-            this._dropIds.Add(item.Id);
+            changes.Remove(item);
+            return;
         }
-        else if (item.IsActive())
+
+        changes[item] = false;
+    }
+
+    internal void Materialize()
+    {
+        if (this._changes is not { Count: > 0 } changes)
         {
-            this._left.Add(item);
+            return;
+        }
+
+        foreach (var (item, added) in changes)
+        {
+            if (added)
+            {
+                this.MaterializeAdd(item);
+            }
+            else
+            {
+                this.MaterializeRemove(item);
+            }
         }
     }
 
@@ -126,6 +155,8 @@ internal sealed class ScopeViewDelta
 
     internal void Reset()
     {
+        this._changes?.Clear();
+        this._hasDirectChanges = false;
         ResetList(this._subscribe);
         ResetList(this._unsubscribe);
         ResetList(this._disposedArrivals);
@@ -162,4 +193,37 @@ internal sealed class ScopeViewDelta
 
     private static IReadOnlyList<T> Values<T>(List<T> values) where T : class
         => values.Count == 1 ? ScopeSingleton<T>.Of(values[0]) : values;
+
+    private void MaterializeAdd(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._subscribe.Add(observable);
+        }
+
+        switch (item)
+        {
+            case Player { IsInvisible: false } player: this._players.Add(player); break;
+            case NonPlayerCharacter npc: this._npcs.Add(npc); break;
+            case DroppedItem drop: this._items.Add(drop); break;
+            case DroppedMoney money: this._money.Add(money); break;
+        }
+    }
+
+    private void MaterializeRemove(ILocateable item)
+    {
+        if (item is IObservable observable)
+        {
+            this._unsubscribe.Add(observable);
+        }
+
+        if (item is DroppedItem or DroppedMoney)
+        {
+            this._dropIds.Add(item.Id);
+        }
+        else if (item.IsActive())
+        {
+            this._left.Add(item);
+        }
+    }
 }
