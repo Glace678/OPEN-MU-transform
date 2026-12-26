@@ -39,14 +39,30 @@ internal sealed class MapAiScheduler
 
     internal sealed class Registration
     {
-        private readonly CancellationTokenSource _source = new();
+        internal static readonly Registration Closed = new();
+
+        private static readonly Func<CancellationToken, ValueTask> NoOpTick = static _ => ValueTask.CompletedTask;
+
+        private readonly CancellationTokenSource? _source;
+        private int _cancelStarted;
+        private int _sourceDisposed;
+        private Task? _stopTask;
 
         internal Registration(Shard shard, long period, Func<CancellationToken, ValueTask> tick)
         {
+            this._source = new CancellationTokenSource();
             this.Shard = shard;
             this.Period = period;
             this.Tick = tick;
             this.Token = this._source.Token;
+        }
+
+        private Registration()
+        {
+            this.Shard = null!;
+            this.Tick = NoOpTick;
+            this.Token = new CancellationToken(canceled: true);
+            this.Stopped = true;
         }
 
         internal CancellationToken Token { get; }
@@ -69,15 +85,63 @@ internal sealed class MapAiScheduler
 
         internal Task Stop()
         {
+            if (this._source is null)
+            {
+                return Task.CompletedTask;
+            }
+
             // Cancellation callbacks may call application code. Never run them inside the queue lock.
             var drained = this.Shard.Remove(this);
+            if (Interlocked.Exchange(ref this._cancelStarted, 1) != 0)
+            {
+                return Volatile.Read(ref this._stopTask) ?? drained;
+            }
+
             var cancelled = this._source.CancelAsync();
-            return cancelled.IsCompletedSuccessfully ? drained : Task.WhenAll(cancelled, drained);
+            if (cancelled.IsCompletedSuccessfully && drained.IsCompletedSuccessfully)
+            {
+                this.DisposeSource();
+                return Task.CompletedTask;
+            }
+
+            var stopTask = this.CompleteStopAndDisposeAsync(drained, cancelled);
+            Volatile.Write(ref this._stopTask, stopTask);
+            return stopTask;
+        }
+
+        private async Task CompleteStopAndDisposeAsync(Task drained, Task cancelled)
+        {
+            try
+            {
+                if (!drained.IsCompletedSuccessfully)
+                {
+                    await drained.ConfigureAwait(false);
+                }
+
+                if (!cancelled.IsCompletedSuccessfully)
+                {
+                    await cancelled.ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                this.DisposeSource();
+            }
+        }
+
+        private void DisposeSource()
+        {
+            if (Interlocked.Exchange(ref this._sourceDisposed, 1) == 0)
+            {
+                this._source?.Dispose();
+            }
         }
     }
 
     internal sealed class Shard
     {
+        private const int IdleHeapCapacityThreshold = 64;
+
         private readonly List<Registration> _heap = [];
         private readonly HashSet<Registration> _active = [];
         private Timer? _timer;
@@ -87,6 +151,11 @@ internal sealed class MapAiScheduler
 
         internal Registration Add(long period, long jitter, Func<CancellationToken, ValueTask> tick)
         {
+            if (Volatile.Read(ref this._closed))
+            {
+                return Registration.Closed;
+            }
+
             var registration = new Registration(this, period, tick) { Due = Environment.TickCount64 + period + jitter };
             lock (this._heap)
             {
@@ -108,7 +177,7 @@ internal sealed class MapAiScheduler
             Registration[] registrations;
             lock (this._heap)
             {
-                this._closed = true;
+                Volatile.Write(ref this._closed, true);
                 registrations = [.. this._active];
             }
 
@@ -155,6 +224,11 @@ internal sealed class MapAiScheduler
                 else if (this._armedFor != long.MaxValue)
                 {
                     this._timer?.Change(Timeout.Infinite, Timeout.Infinite);
+                }
+
+                if (this._active.Count == 0 && this._heap.Capacity > IdleHeapCapacityThreshold)
+                {
+                    this._heap.TrimExcess();
                 }
 
                 this._armedFor = long.MaxValue;
