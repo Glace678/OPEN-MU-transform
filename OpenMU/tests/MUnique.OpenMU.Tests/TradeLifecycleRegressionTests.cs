@@ -4,11 +4,13 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Threading;
 using Moq;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
+using MUnique.OpenMU.GameLogic.Pet;
 using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.GameLogic.PlayerActions.Items;
 using MUnique.OpenMU.GameLogic.PlayerActions.Trade;
@@ -203,6 +205,9 @@ public class TradeLifecycleRegressionTests
         Assert.That(victim.PlayerState.InstanceId, Is.LessThan(attacker.PlayerState.InstanceId));
         Assert.That(partner.PlayerState.InstanceId, Is.LessThan(attacker.PlayerState.InstanceId));
 
+        var victimDied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        victim.Died += (_, _) => victimDied.TrySetResult();
+
         victim.Attributes![Stats.CurrentHealth] = 100;
         victim.Money = 1_000;
         var victimItem = CreateItem();
@@ -223,12 +228,150 @@ public class TradeLifecycleRegressionTests
 
         await attacker.RunPersistenceExclusiveAsync(
             () => victim.ApplyPoisonDamageAsync(attacker, 10_000)).ConfigureAwait(false);
+        await victimDied.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         victim.ClearRespawnAfterDeathToken();
 
         Assert.That(victim.PlayerState.CurrentState, Is.EqualTo(PlayerState.Dead));
         Assert.That(partner.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
         Assert.That(victim.TradingPartner, Is.Null);
         Assert.That(partner.TradingPartner, Is.Null);
+        Assert.That(victim.BackupInventory, Is.Null);
+        Assert.That(victim.Money, Is.EqualTo(1_000));
+        Assert.That(victim.Inventory.ItemStorage.Items, Has.Some.SameAs(victimItem));
+    }
+
+    /// <summary>
+    /// A higher-<c>InstanceId</c> trading partner killing its lower-<c>InstanceId</c> partner while holding
+    /// only its own persistence lock cancels the trade and completes death without lock-order errors.
+    /// </summary>
+    /// <param name="tradeOpened">Whether the trade is already opened (<c>true</c>) or pending request (<c>false</c>).</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TradingPartnerKillUnderHigherInstanceIdPersistenceLockCancelsTradeAsync(bool tradeOpened)
+    {
+        var victim = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var partner = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        Assert.That(victim.PlayerState.InstanceId, Is.LessThan(partner.PlayerState.InstanceId));
+
+        var victimDied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        victim.Died += (_, _) => victimDied.TrySetResult();
+
+        victim.Attributes![Stats.CurrentHealth] = 100;
+        victim.Money = 1_000;
+        var victimItem = CreateItem();
+        await victim.Inventory!.AddItemAsync(20, victimItem).ConfigureAwait(false);
+
+        if (tradeOpened)
+        {
+            await OpenTradeAsync(victim, partner).ConfigureAwait(false);
+            await new MoveItemAction().MoveItemAsync(victim, 20, Storages.Inventory, 0, Storages.Trade)
+                .ConfigureAwait(false);
+            await new TradeMoneyAction().TradeMoneyAsync(victim, 400).ConfigureAwait(false);
+        }
+        else
+        {
+            var requested = await new TradeRequestAction().RequestTradeAsync(victim, partner).ConfigureAwait(false);
+            Assert.That(requested, Is.True);
+        }
+
+        await partner.RunPersistenceExclusiveAsync(
+            () => victim.ApplyPoisonDamageAsync(partner, 10_000)).ConfigureAwait(false);
+        await victimDied.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        victim.ClearRespawnAfterDeathToken();
+
+        Assert.That(victim.PlayerState.CurrentState, Is.EqualTo(PlayerState.Dead));
+        Assert.That(partner.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+        Assert.That(victim.TradingPartner, Is.Null);
+        Assert.That(partner.TradingPartner, Is.Null);
+        Assert.That(victim.BackupInventory, Is.Null);
+        Assert.That(victim.Money, Is.EqualTo(1_000));
+        Assert.That(victim.Inventory.ItemStorage.Items, Has.Some.SameAs(victimItem));
+    }
+
+    /// <summary>
+    /// A player-owned <see cref="AttackerSurrogate"/> kill under a higher-<c>InstanceId</c> owner's
+    /// persistence scope cancels the victim's trade and completes death cleanly.
+    /// </summary>
+    [Test]
+    public async Task SurrogateKillUnderHigherInstanceIdPersistenceLockCancelsLowerIdTradeAsync()
+    {
+        var victim = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var partner = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        var owner = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        Assert.That(victim.PlayerState.InstanceId, Is.LessThan(owner.PlayerState.InstanceId));
+
+        var victimDied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        victim.Died += (_, _) => victimDied.TrySetResult();
+
+        victim.Attributes![Stats.CurrentHealth] = 100;
+        await OpenTradeAsync(victim, partner).ConfigureAwait(false);
+        var surrogate = new AttackerSurrogate(owner, owner.Attributes!);
+
+        await owner.RunPersistenceExclusiveAsync(
+            () => victim.ApplyPoisonDamageAsync(surrogate, 10_000)).ConfigureAwait(false);
+        await victimDied.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        victim.ClearRespawnAfterDeathToken();
+
+        Assert.That(victim.PlayerState.CurrentState, Is.EqualTo(PlayerState.Dead));
+        Assert.That(partner.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+        Assert.That(victim.TradingPartner, Is.Null);
+        Assert.That(partner.TradingPartner, Is.Null);
+    }
+
+    /// <summary>
+    /// Killing a trading victim while the victim's persistence lock is concurrently held returns
+    /// without blocking the attacker's persistence lock (preventing AB-BA deadlock), then completes
+    /// trade cancellation and death once the victim lock releases.
+    /// </summary>
+    [Test]
+    public async Task MutualLockContentionDuringPvpTradeKillDoesNotDeadlockAsync()
+    {
+        var victim = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var partner = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        var attacker = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+
+        var victimDied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        victim.Died += (_, _) => victimDied.TrySetResult();
+        victim.Attributes![Stats.CurrentHealth] = 100;
+        victim.Money = 1_000;
+        var victimItem = CreateItem();
+        await victim.Inventory!.AddItemAsync(20, victimItem).ConfigureAwait(false);
+        await OpenTradeAsync(victim, partner).ConfigureAwait(false);
+        await new MoveItemAction().MoveItemAsync(victim, 20, Storages.Inventory, 0, Storages.Trade)
+            .ConfigureAwait(false);
+        await new TradeMoneyAction().TradeMoneyAsync(victim, 400).ConfigureAwait(false);
+
+        var victimLocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseVictim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task victimHoldTask;
+        using (ExecutionContext.SuppressFlow())
+        {
+            victimHoldTask = Task.Run(() => victim.RunPersistenceExclusiveAsync(async () =>
+            {
+                victimLocked.TrySetResult();
+                await releaseVictim.Task.ConfigureAwait(false);
+            }).AsTask());
+        }
+
+        await victimLocked.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        try
+        {
+            // Attacker holding its own persistence lock must return without waiting on victim's lock.
+            await attacker.RunPersistenceExclusiveAsync(
+                () => victim.ApplyPoisonDamageAsync(attacker, 10_000)).AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        finally
+        {
+            releaseVictim.TrySetResult();
+        }
+
+        await victimHoldTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await victimDied.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        victim.ClearRespawnAfterDeathToken();
+
+        Assert.That(victim.PlayerState.CurrentState, Is.EqualTo(PlayerState.Dead));
+        Assert.That(partner.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
         Assert.That(victim.BackupInventory, Is.Null);
         Assert.That(victim.Money, Is.EqualTo(1_000));
         Assert.That(victim.Inventory.ItemStorage.Items, Has.Some.SameAs(victimItem));

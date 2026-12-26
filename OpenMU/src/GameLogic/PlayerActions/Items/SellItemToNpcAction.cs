@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Items;
 
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.GameLogic.Views.Inventory;
 /// <summary>
@@ -48,7 +49,7 @@ public class SellItemToNpcAction
             return false;
         }
 
-        if (player.OpenedNpc?.Definition.MerchantStore is null)
+        if (player.OpenedNpc is not { Definition.MerchantStore: not null } openedNpc)
         {
             player.Logger.LogWarning(
                 "Player {0} requested to sell item at slot {1} to an npc, but no merchant store is opened.",
@@ -76,10 +77,10 @@ public class SellItemToNpcAction
             return false;
         }
 
-        return await this.CompleteSaleAsync(player, item).ConfigureAwait(false);
+        return await this.CompleteSaleAsync(player, item, openedNpc).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> CompleteSaleAsync(Player player, Item item)
+    private async ValueTask<bool> CompleteSaleAsync(Player player, Item item, NonPlayerCharacter openedNpc)
     {
         var configuration = player.GameContext.Configuration;
         var value = this._itemPriceCalculator.CalculateNpcSalePrice(item, configuration);
@@ -104,7 +105,7 @@ public class SellItemToNpcAction
         player.Logger.LogDebug("Sold Item {0} for price: {1}", item, sellingPrice);
         await NotifySellResultAsync(player, true).ConfigureAwait(false);
         player.GameContext.PlugInManager.GetPlugInPoint<IItemSoldToMerchantPlugIn>()
-            ?.ItemSold(player, item, player.OpenedNpc!);
+            ?.ItemSold(player, item, openedNpc);
         return true;
     }
 

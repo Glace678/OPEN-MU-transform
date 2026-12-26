@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.Tests;
 
 using System.Reflection;
+using System.Threading;
 using Moq;
 using MUnique.OpenMU.DataModel;
 using MUnique.OpenMU.DataModel.Configuration;
@@ -188,6 +189,84 @@ public class DroppedItemTest
         Assert.That(success, Is.False);
         Assert.That(stackTarget, Is.Null);
         Assert.That(player.Inventory!.Items, Is.Empty);
+    }
+
+    /// <summary>
+    /// Verifies that concurrent stack pickup and direct <see cref="AsyncDisposable.DisposeAsync"/>
+    /// on a persisted stackable drop never increment stack durability without deleting the persisted item.
+    /// </summary>
+    [Test]
+    public async Task ConcurrentStackAndDirectDisposeNeverDuplicatesPersistedItemAsync()
+    {
+        var stackDef = new ItemDefinition
+        {
+            Group = 14,
+            Number = 1,
+            Width = 1,
+            Height = 1,
+            Durability = 20,
+        };
+
+        for (var iteration = 0; iteration < 30; iteration++)
+        {
+            var deletedCount = 0;
+            var innerProvider = new InMemoryPersistenceContextProvider();
+            var tradeContextMock = new Mock<IContext>();
+            tradeContextMock.Setup(c => c.DeleteAsync(It.IsAny<Item>()))
+                .Callback(() => Interlocked.Increment(ref deletedCount))
+                .ReturnsAsync(true);
+            tradeContextMock.Setup(c => c.SaveChangesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            var providerMock = new Mock<IPersistenceContextProvider>();
+            providerMock.Setup(p => p.CreateNewPlayerContext(It.IsAny<GameConfiguration>()))
+                .Returns((GameConfiguration config) => innerProvider.CreateNewPlayerContext(config));
+            providerMock.Setup(p => p.CreateNewContext()).Returns(() => innerProvider.CreateNewContext());
+            providerMock.Setup(p => p.CreateNewContext(It.IsAny<GameConfiguration>()))
+                .Returns((GameConfiguration config) => innerProvider.CreateNewContext(config));
+            providerMock.Setup(p => p.CreateNewTradeContext()).Returns(() => tradeContextMock.Object);
+
+            var player = await PlayerTestHelper.CreatePlayerWithProviderAsync(providerMock.Object)
+                .ConfigureAwait(false);
+            var existingStack = new Item { Definition = stackDef, Durability = 2 };
+            Assert.That(await player.Inventory!.AddItemAsync(20, existingStack).ConfigureAwait(false), Is.True);
+
+            var droppedStack = new Item { Definition = stackDef, Durability = 3 };
+            var droppedItem = new DroppedItem(
+                droppedStack,
+                new Point(100, 100),
+                player.CurrentMap!,
+                player,
+                null,
+                wasItemPersisted: true);
+
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pickUpTask = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                return await droppedItem.TryPickUpByAsync(player).ConfigureAwait(false);
+            });
+            var disposeTask = Task.Run(async () =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                await droppedItem.DisposeAsync().ConfigureAwait(false);
+            });
+
+            gate.SetResult();
+            await Task.WhenAll(pickUpTask, disposeTask).ConfigureAwait(false);
+
+            var (pickedUp, _) = await pickUpTask.ConfigureAwait(false);
+            if (pickedUp)
+            {
+                Assert.That(existingStack.Durability, Is.EqualTo(5));
+                Assert.That(deletedCount, Is.EqualTo(1));
+            }
+            else
+            {
+                Assert.That(existingStack.Durability, Is.EqualTo(2));
+                Assert.That(deletedCount, Is.EqualTo(0));
+            }
+        }
     }
 
     private static ItemDefinition CreateNonStackableItemDefinition() => new()

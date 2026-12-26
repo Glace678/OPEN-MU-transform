@@ -35,7 +35,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
 
     private Timer? _removeTimer;
 
-    private bool _availableToPick = true;
+    private volatile bool _availableToPick = true;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DroppedItem" /> class.
@@ -161,7 +161,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             return false;
         }
 
-        return this._owners?.Contains(player) ?? true;
+        return Volatile.Read(ref this._owners)?.Contains(player) ?? true;
     }
 
     /// <inheritdoc/>
@@ -179,10 +179,14 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             await timer.DisposeAsync().ConfigureAwait(false);
         }
 
-        this._availableToPick = false;
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+        {
+            this._availableToPick = false;
+            this._dropper = null;
+            Volatile.Write(ref this._owners, Array.Empty<object>());
+        }
+
         await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
-        this._dropper = null;
-        this._owners = Array.Empty<object>();
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
@@ -191,7 +195,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
         Justification = "Catching all Exceptions.")]
     private async void DisposeAndDelete(object? state)
     {
-        var player = this._dropper;
+        Player? player = null;
         try
         {
             // Serialize expiry with pickup through the same lock: a pickup that is already in
@@ -199,14 +203,16 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             // deleted (otherwise the picked-up item would vanish from the database).
             using (await this._pickupLock.LockAsync().ConfigureAwait(false))
             {
-                if (!this._availableToPick)
+                if (!this._availableToPick || this.IsDisposing || this.IsDisposed)
                 {
                     return;
                 }
 
                 this._availableToPick = false;
-                await this.DisposeAsync().ConfigureAwait(false);
+                player = this._dropper;
             }
+
+            await this.DisposeAsync().ConfigureAwait(false);
 
             if (player != null)
             {
@@ -265,7 +271,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
                     }
 
                     // Release the claim so the item can still expire or be picked by another player.
-                    this._availableToPick = true;
+                    this._availableToPick = !this.IsDisposing && !this.IsDisposed;
                     return false;
                 }
             }
@@ -278,7 +284,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
 
                 // Release the claim only after detaching so a failing detach cannot leave a
                 // still-attached item pickable by another player.
-                this._availableToPick = true;
+                this._availableToPick = !this.IsDisposing && !this.IsDisposed;
                 throw;
             }
 
@@ -320,7 +326,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             dropper = this._dropper;
             if (dropper != null && !await this.DeleteItemAsync(dropper).ConfigureAwait(false))
             {
-                this._availableToPick = true;
+                this._availableToPick = !this.IsDisposing && !this.IsDisposed;
                 stackTarget.Durability = originalDurability;
                 return false;
             }

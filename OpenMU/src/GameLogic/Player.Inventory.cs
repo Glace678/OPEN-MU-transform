@@ -40,6 +40,8 @@ using Nito.AsyncEx;
 
 public partial class Player
 {
+    private int _detachedTradeDeathPending;
+
     /// <inheritdoc/>
     public int Money
     {
@@ -343,6 +345,14 @@ public partial class Player
         return true;
     }
 
+    private static Player? ResolveKillerPlayer(IAttacker? killer) => killer switch
+    {
+        Player player => player,
+        IPlayerSurrogate surrogate => surrogate.Owner,
+        Monster { SummonedBy: { } owner } => owner,
+        _ => null,
+    };
+
     private bool HasActiveTradeState()
     {
         var currentState = this.PlayerState.CurrentState;
@@ -353,31 +363,68 @@ public partial class Player
             || this.TradingPartner is not null;
     }
 
-    private ValueTask CloseTradeOnDeathAsync(IAttacker? killer)
+    private bool TryScheduleDetachedTradeDeath(IAttacker? killer)
     {
         if (!this.HasActiveTradeState())
         {
-            return ValueTask.CompletedTask;
+            return false;
         }
 
-        if (killer is Player killerPlayer
-            && !ReferenceEquals(killerPlayer, this)
-            && !ReferenceEquals(killerPlayer, this.TradingPartner))
+        var killerPlayer = ResolveKillerPlayer(killer);
+        if (killerPlayer is null || ReferenceEquals(killerPlayer, this))
         {
-            // A PvP killer's packet flow holds the killer's persistence scope; detach execution
-            // context so cancelling a lower-InstanceId victim/partner trade preserves lock order.
-            using (ExecutionContext.SuppressFlow())
-            {
-                return new ValueTask(Task.Run(() => this.CloseTradeIfNeededAsync().AsTask()));
-            }
+            return false;
         }
 
-        return this.CloseTradeIfNeededAsync();
+        if (Interlocked.Exchange(ref this._detachedTradeDeathPending, 1) != 0)
+        {
+            return true;
+        }
+
+        // Decouple trade cancellation + death completion from a foreign player's persistence scope
+        // so we never block a held persistence lock awaiting another player's lock.
+        using (ExecutionContext.SuppressFlow())
+        {
+            _ = Task.Run(() => this.RunDetachedTradeDeathAsync(killer));
+        }
+
+        return true;
+    }
+
+    private async Task RunDetachedTradeDeathAsync(IAttacker? killer)
+    {
+        try
+        {
+            if (!this.IsAlive
+                || this.IsDisposing
+                || this.IsDisposed
+                || this.PlayerState.CurrentState == GameLogic.PlayerState.Dead
+                || this.PlayerState.CurrentState.IsDisconnectedOrFinished())
+            {
+                return;
+            }
+
+            await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
+            await this.CompleteDeathAsync(killer).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(ex, "Error cancelling trade and completing death for player {Player}.", this);
+        }
+        finally
+        {
+            Volatile.Write(ref this._detachedTradeDeathPending, 0);
+        }
     }
 
     private async ValueTask CloseTradeIfNeededAsync()
     {
         var currentState = this.PlayerState.CurrentState;
+        if (currentState == GameLogic.PlayerState.Dead)
+        {
+            return;
+        }
+
         if (currentState == GameLogic.PlayerState.TradeRequested)
         {
             var acceptAction = new TradeAcceptAction();
