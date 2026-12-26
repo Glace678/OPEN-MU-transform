@@ -1,4 +1,4 @@
-﻿// <copyright file="PacketPipeReaderBase.cs" company="MUnique">
+// <copyright file="PacketPipeReaderBase.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -95,19 +95,13 @@ public abstract class PacketPipeReaderBase
     /// </summary>
     /// <param name="pipeWriter">The pipe writer.</param>
     /// <returns>
-    ///   <see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.
+    ///   <see langword="true" />, if the flush was successful; <see langword="false" />, if the flush was canceled or
+    ///   the pipe reader is completed and no longer reading data.
     /// </returns>
     protected async ValueTask<bool> TryFlushWriterAsync(PipeWriter pipeWriter)
     {
-        if (pipeWriter is { CanGetUnflushedBytes: true, UnflushedBytes: 0 })
-        {
-            // It was flushed already in the background.
-            return true;
-        }
-
-        // todo: what happens if it was flushed in the background in the meantime? race-condition?
         var flushResult = await pipeWriter.FlushAsync().ConfigureAwait(false);
-        return !flushResult.IsCompleted;
+        return !flushResult.IsCompleted && !flushResult.IsCanceled;
     }
 
     private async Task<bool> ReadBufferAsync()
@@ -163,15 +157,14 @@ public abstract class PacketPipeReaderBase
             }
         }
 
+        // Always release the active read before signaling completion. When stopping early inside
+        // the loop, keep examined at buffer.Start so unexamined buffered bytes remain readable.
+        var examined = readingCancelledOrCompleted ? buffer.Start : buffer.End;
+        this.Source.AdvanceTo(buffer.Start, examined);
+
         if (result.IsCanceled || result.IsCompleted)
         {
-            // Not possible to advance any further, e.g. because of a disconnected network connection.
             await this.TryOnCompleteAsync(null).ConfigureAwait(false);
-        }
-        else
-        {
-            // Tell the PipeReader how much of the buffer we have consumed and examined
-            this.Source.AdvanceTo(buffer.Start, buffer.End);
         }
 
         return result.IsCanceled || result.IsCompleted || readingCancelledOrCompleted;
