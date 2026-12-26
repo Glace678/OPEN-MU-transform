@@ -1,4 +1,4 @@
-﻿// <copyright file="BucketMap{T}.cs" company="MUnique">
+// <copyright file="BucketMap{T}.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -97,6 +97,30 @@ internal class BucketMap<T>
     }
 
     /// <summary>
+    /// Gets the bucket at the specified bucket grid coordinates.
+    /// </summary>
+    /// <param name="x">The bucket X coordinate.</param>
+    /// <param name="y">The bucket Y coordinate.</param>
+    /// <returns>The <see cref="Bucket{T}"/> at the specified bucket grid coordinates.</returns>
+    public Bucket<T> GetBucket(int x, int y) => this._list[x + (y * this.SideLength)];
+
+    /// <summary>
+    /// Gets the inclusive bucket coordinate bounds covering the specified range of the specified coordinates.
+    /// </summary>
+    /// <param name="point">The coordinates.</param>
+    /// <param name="range">The range.</param>
+    /// <returns>The inclusive bucket bounds in range.</returns>
+    public BucketBounds GetBucketBounds(Point point, int range)
+    {
+        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
+        int maxX = Math.Min(point.X + range, maxCoordinate) / this.BucketSideLength;
+        int maxY = Math.Min(point.Y + range, maxCoordinate) / this.BucketSideLength;
+        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
+        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
+        return new BucketBounds(minX, maxX, minY, maxY);
+    }
+
+    /// <summary>
     /// Gets the buckets in the specified range of the specified coordinates.
     /// </summary>
     /// <param name="point">The coordinates.</param>
@@ -104,13 +128,10 @@ internal class BucketMap<T>
     /// <returns>The buckets in the specified range of the specified coordinate.</returns>
     public IEnumerable<Bucket<T>> GetBucketsInRange(Point point, int range)
     {
-        int maxX = Math.Min(point.X + range, (this.SideLength - 1) * this.BucketSideLength) / this.BucketSideLength;
-        int maxY = Math.Min(point.Y + range, (this.SideLength - 1) * this.BucketSideLength) / this.BucketSideLength;
-        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
-        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
-        for (int i = minX; maxX >= i; ++i)
+        var bounds = this.GetBucketBounds(point, range);
+        for (int i = bounds.MinX; bounds.MaxX >= i; ++i)
         {
-            for (int j = minY; maxY >= j; ++j)
+            for (int j = bounds.MinY; bounds.MaxY >= j; ++j)
             {
                 yield return this._list[i + (j * this.SideLength)];
             }

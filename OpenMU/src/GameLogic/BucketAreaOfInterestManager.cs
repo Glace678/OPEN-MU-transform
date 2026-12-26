@@ -23,7 +23,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     private readonly Dictionary<ILocateable, Bucket<ILocateable>> _members = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Bucket<ILocateable>, HashSet<IBucketMapObserver>> _watchers = new();
 
-    private readonly Dictionary<IBucketMapObserver, Bucket<ILocateable>[]> _watched = new(
+    private readonly Dictionary<IBucketMapObserver, BucketBounds> _watched = new(
         ReferenceEqualityComparer.Instance);
 
     /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
@@ -125,6 +125,48 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
         }
     }
 
+    private static void ClearObservedBuckets(IList<Bucket<ILocateable>> watching, ObservedBucketList? observed)
+    {
+        if (observed is not null)
+        {
+            observed.ClearUnlocked();
+        }
+        else
+        {
+            watching.Clear();
+        }
+    }
+
+    private static void RemoveObservedBucket(
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        Bucket<ILocateable> bucket)
+    {
+        if (observed is not null)
+        {
+            observed.RemoveUnlocked(bucket);
+        }
+        else
+        {
+            watching.Remove(bucket);
+        }
+    }
+
+    private static void AddObservedBucket(
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        Bucket<ILocateable> bucket)
+    {
+        if (observed is not null)
+        {
+            observed.AddUnlocked(bucket);
+        }
+        else
+        {
+            watching.Add(bucket);
+        }
+    }
+
     private Change CommitCore(ILocateable obj, Point target, MoveType? move, bool remove, ref AoiDelivery? batch)
     {
         this._members.TryGetValue(obj, out var previous);
@@ -177,7 +219,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         if (obj is IBucketMapObserver viewer)
         {
-            var subscriptions = remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray();
+            var subscriptions = remove ? BucketBounds.Empty : this._map.GetBucketBounds(target, viewer.InfoRange);
             this.UpdateSubscriptions(viewer, subscriptions, previous is null, resetPrior, ref batch);
         }
 
@@ -230,13 +272,14 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void UpdateSubscriptions(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] next,
+        BucketBounds next,
         bool initial,
         bool resetPrior,
         ref AoiDelivery? batch)
     {
-        var prior = this._watched.GetValueOrDefault(viewer) ?? [];
+        var prior = this._watched.TryGetValue(viewer, out var existing) ? existing : BucketBounds.Empty;
         var watching = viewer.ObservingBuckets;
+        var observed = watching as ObservedBucketList;
         ScopeBucketItems departures = default;
         ScopeBucketItems arrivals = default;
         lock (watching)
@@ -244,14 +287,17 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             bool current = !ScopeMailbox.TryGet(viewer, out var binding) || binding!.Owns(this);
             if (initial && current)
             {
-                watching.Clear();
+                ClearObservedBuckets(watching, observed);
             }
 
-            this.LeaveBuckets(viewer, prior, next, ref departures);
-            this.EnterBuckets(viewer, prior, next, current, ref arrivals);
+            if (prior != next)
+            {
+                this.LeaveBuckets(viewer, watching, observed, prior, next, ref departures);
+                this.EnterBuckets(viewer, watching, observed, prior, next, current, ref arrivals);
+            }
         }
 
-        if (next.Length == 0)
+        if (next.IsEmpty)
         {
             this._watched.Remove(viewer);
         }
@@ -276,7 +322,7 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
                 left,
                 entered,
                 map,
-                Silent: next.Length == 0,
+                Silent: next.IsEmpty,
                 ResetPrior: resetPrior,
                 Origin: this);
             mailbox!.Post(batch, notice);
@@ -297,54 +343,136 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
     private void LeaveBuckets(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] prior,
-        Bucket<ILocateable>[] next,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds prior,
+        BucketBounds next,
         ref ScopeBucketItems departures)
     {
-        for (int i = prior.Length - 1; i >= 0; i--)
+        if (prior.IsEmpty)
         {
-            var bucket = prior[i];
-            if (Array.IndexOf(next, bucket) >= 0)
-            {
-                continue;
-            }
+            return;
+        }
 
-            viewer.ObservingBuckets.Remove(bucket);
-            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer) && watchers.Count == 0)
-            {
-                this._watchers.Remove(bucket);
-            }
+        if (!prior.Intersects(next))
+        {
+            this.LeaveStrip(viewer, watching, observed, prior, ref departures);
+            return;
+        }
 
-            departures.Add(bucket.Snapshot());
+        int overlapMinX = Math.Max(prior.MinX, next.MinX);
+        int overlapMaxX = Math.Min(prior.MaxX, next.MaxX);
+        int overlapMinY = Math.Max(prior.MinY, next.MinY);
+        int overlapMaxY = Math.Min(prior.MaxY, next.MaxY);
+
+        var left = new BucketBounds(prior.MinX, overlapMinX - 1, prior.MinY, prior.MaxY);
+        var right = new BucketBounds(overlapMaxX + 1, prior.MaxX, prior.MinY, prior.MaxY);
+        var bottom = new BucketBounds(overlapMinX, overlapMaxX, prior.MinY, overlapMinY - 1);
+        var top = new BucketBounds(overlapMinX, overlapMaxX, overlapMaxY + 1, prior.MaxY);
+
+        this.LeaveStrip(viewer, watching, observed, left, ref departures);
+        this.LeaveStrip(viewer, watching, observed, right, ref departures);
+        this.LeaveStrip(viewer, watching, observed, bottom, ref departures);
+        this.LeaveStrip(viewer, watching, observed, top, ref departures);
+    }
+
+    private void LeaveStrip(
+        IBucketMapObserver viewer,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds strip,
+        ref ScopeBucketItems departures)
+    {
+        if (strip.IsEmpty)
+        {
+            return;
+        }
+
+        for (int x = strip.MinX; x <= strip.MaxX; x++)
+        {
+            for (int y = strip.MinY; y <= strip.MaxY; y++)
+            {
+                var bucket = this._map.GetBucket(x, y);
+                RemoveObservedBucket(watching, observed, bucket);
+                if (this._watchers.TryGetValue(bucket, out var watchers)
+                    && watchers.Remove(viewer)
+                    && watchers.Count == 0)
+                {
+                    this._watchers.Remove(bucket);
+                }
+
+                departures.Add(bucket.Snapshot());
+            }
         }
     }
 
     private void EnterBuckets(
         IBucketMapObserver viewer,
-        Bucket<ILocateable>[] prior,
-        Bucket<ILocateable>[] next,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds prior,
+        BucketBounds next,
         bool current,
         ref ScopeBucketItems arrivals)
     {
-        foreach (var bucket in next)
+        if (next.IsEmpty)
         {
-            if (Array.IndexOf(prior, bucket) >= 0)
-            {
-                continue;
-            }
+            return;
+        }
 
-            if (current)
-            {
-                viewer.ObservingBuckets.Add(bucket);
-            }
+        if (!next.Intersects(prior))
+        {
+            this.EnterStrip(viewer, watching, observed, next, current, ref arrivals);
+            return;
+        }
 
-            if (!this._watchers.TryGetValue(bucket, out var watchers))
-            {
-                this._watchers.Add(bucket, watchers = new(ReferenceEqualityComparer.Instance));
-            }
+        int overlapMinX = Math.Max(next.MinX, prior.MinX);
+        int overlapMaxX = Math.Min(next.MaxX, prior.MaxX);
+        int overlapMinY = Math.Max(next.MinY, prior.MinY);
+        int overlapMaxY = Math.Min(next.MaxY, prior.MaxY);
 
-            watchers.Add(viewer);
-            arrivals.Add(bucket.Snapshot());
+        var left = new BucketBounds(next.MinX, overlapMinX - 1, next.MinY, next.MaxY);
+        var right = new BucketBounds(overlapMaxX + 1, next.MaxX, next.MinY, next.MaxY);
+        var bottom = new BucketBounds(overlapMinX, overlapMaxX, next.MinY, overlapMinY - 1);
+        var top = new BucketBounds(overlapMinX, overlapMaxX, overlapMaxY + 1, next.MaxY);
+
+        this.EnterStrip(viewer, watching, observed, left, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, right, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, bottom, current, ref arrivals);
+        this.EnterStrip(viewer, watching, observed, top, current, ref arrivals);
+    }
+
+    private void EnterStrip(
+        IBucketMapObserver viewer,
+        IList<Bucket<ILocateable>> watching,
+        ObservedBucketList? observed,
+        BucketBounds strip,
+        bool current,
+        ref ScopeBucketItems arrivals)
+    {
+        if (strip.IsEmpty)
+        {
+            return;
+        }
+
+        for (int x = strip.MinX; x <= strip.MaxX; x++)
+        {
+            for (int y = strip.MinY; y <= strip.MaxY; y++)
+            {
+                var bucket = this._map.GetBucket(x, y);
+                if (current)
+                {
+                    AddObservedBucket(watching, observed, bucket);
+                }
+
+                if (!this._watchers.TryGetValue(bucket, out var watchers))
+                {
+                    this._watchers.Add(bucket, watchers = new(ReferenceEqualityComparer.Instance));
+                }
+
+                watchers.Add(viewer);
+                arrivals.Add(bucket.Snapshot());
+            }
         }
     }
 
