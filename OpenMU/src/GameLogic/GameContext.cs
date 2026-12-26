@@ -42,13 +42,21 @@ public class GameContext : AsyncDisposable, IGameContext
 
     private readonly Dictionary<MiniGameMapKey, MiniGameContext> _miniGames = new();
 
-    private readonly Timer _recoverTimer;
+    private readonly CancellationTokenSource _periodicLoopsCts = new();
+
+    private readonly PeriodicTimer _recoverTimer;
+
+    private readonly object _recoverTimerLock = new();
 
     private readonly IMapInitializer _mapInitializer;
 
     private readonly AsyncLock _mapInitializerLock = new();
 
-    private readonly Timer _tasksTimer;
+    private readonly PeriodicTimer _tasksTimer;
+
+    private readonly Task _recoverLoopTask;
+
+    private readonly Task _tasksLoopTask;
 
     private readonly AsyncReaderWriterLock _playerListLock = new();
 
@@ -62,6 +70,8 @@ public class GameContext : AsyncDisposable, IGameContext
     private readonly SoloTidesPopulation? _soloTidesPopulation;
 
     private int _periodicTasksStopped;
+
+    private bool _recoverTimerDisposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GameContext" /> class.
@@ -105,15 +115,19 @@ public class GameContext : AsyncDisposable, IGameContext
                     ?? DefaultMasterExperienceFormula, this.Configuration.MaximumMasterLevel);
             this._configChangeHandlerRegistration = this.ConfigurationChangeMediator.RegisterObject(this.Configuration,
                 this, this.OnGameConfigurationChangeAsync);
-            this._recoverTimer = new Timer(this.RecoverTimerElapsed, null, this.Configuration.RecoveryInterval,
-                this.Configuration.RecoveryInterval);
-            this._tasksTimer = new Timer(this.ExecutePeriodicTasks, null, 1000, 1000);
+            this._recoverTimer = new PeriodicTimer(GetRecoveryPeriod(this.Configuration.RecoveryInterval));
+            this._tasksTimer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            this._recoverLoopTask = this.RunRecoverLoopAsync(this._periodicLoopsCts.Token);
+            this._tasksLoopTask = this.RunPeriodicTasksLoopAsync(this._periodicLoopsCts.Token);
         }
         catch (Exception ex)
         {
             this._configChangeHandlerRegistration?.Dispose();
+            this._periodicLoopsCts.Cancel();
             this._recoverTimer?.Dispose();
             this._tasksTimer?.Dispose();
+            this._periodicLoopsCts.Dispose();
+            this.FeaturePlugIns?.Dispose();
             loggerFactory.CreateLogger<GameContext>().LogError(ex, "Unexpected error in constructor of GameContext.");
             throw;
         }
@@ -221,7 +235,7 @@ public class GameContext : AsyncDisposable, IGameContext
 
     /// <summary>
     /// Gets a value indicating whether the periodic tasks of this context have been stopped,
-    /// e.g. because the hosting server is shutting down. Once stopped, <see cref="ExecutePeriodicTasks"/>
+    /// e.g. because the hosting server is shutting down. Once stopped, <see cref="ExecutePeriodicTasksAsync"/>
     /// no longer runs any periodic plug-ins.
     /// </summary>
     public bool ArePeriodicTasksStopped => Volatile.Read(ref this._periodicTasksStopped) != 0;
@@ -244,8 +258,7 @@ public class GameContext : AsyncDisposable, IGameContext
     {
         if (Interlocked.Exchange(ref this._periodicTasksStopped, 1) == 0)
         {
-            this._tasksTimer.Change(Timeout.Infinite, Timeout.Infinite);
-            this._recoverTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            this._periodicLoopsCts.Cancel();
         }
     }
 
@@ -589,19 +602,40 @@ public class GameContext : AsyncDisposable, IGameContext
     /// <inheritdoc/>
     protected override async ValueTask DisposeAsyncCore()
     {
-        // Stop both timers (and wait for any in-flight callback) before the base teardown, so a
+        // Stop both periodic loops (and wait for any in-flight pass) before the base teardown, so a
         // periodic or recovery pass can't race the shutdown's player disconnect loop or observe
         // a disposed context.
         this.StopPeriodicTasks();
 
         this._configChangeHandlerRegistration.Dispose();
-        await this._recoverTimer.DisposeAsync().ConfigureAwait(false);
-        await this._tasksTimer.DisposeAsync().ConfigureAwait(false);
+        await this._recoverLoopTask.ConfigureAwait(false);
+        await this._tasksLoopTask.ConfigureAwait(false);
+        lock (this._recoverTimerLock)
+        {
+            this._recoverTimerDisposed = true;
+            this._recoverTimer.Dispose();
+        }
+
+        this._tasksTimer.Dispose();
+        this._periodicLoopsCts.Dispose();
+
+        MiniGameContext[] miniGames;
+        using (await this._mapInitializerLock.LockAsync().ConfigureAwait(false))
+        {
+            miniGames = this._miniGames.Values.ToArray();
+        }
+
+        foreach (var miniGame in miniGames)
+        {
+            await miniGame.DisposeAsync().ConfigureAwait(false);
+        }
 
         foreach (var map in await this.GetMapsAsync().ConfigureAwait(false))
         {
             await map.AiScheduler.StopAsync().ConfigureAwait(false);
         }
+
+        this.FeaturePlugIns.Dispose();
 
         // Note: the periodic plug-in instances are owned by the shared PlugInManager singleton,
         // which passes the same instances to every game context. They must not be disposed here,
@@ -609,6 +643,11 @@ public class GameContext : AsyncDisposable, IGameContext
         // context running on the same process (PlugInManager owns their lifecycle).
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
+    }
+
+    private static TimeSpan GetRecoveryPeriod(int recoveryIntervalMs)
+    {
+        return TimeSpan.FromMilliseconds(recoveryIntervalMs > 0 ? recoveryIntervalMs : int.MaxValue);
     }
 
     private static long[] CreateExpTable(string experienceFormula, short maximumLevel)
@@ -641,12 +680,46 @@ public class GameContext : AsyncDisposable, IGameContext
                 ?? DefaultMasterExperienceFormula, gameConfiguration.MaximumMasterLevel);
         this.ExperienceTable = experienceTable;
         this.MasterExperienceTable = masterExperienceTable;
-        this._recoverTimer.Change(gameConfiguration.RecoveryInterval, gameConfiguration.RecoveryInterval);
+        lock (this._recoverTimerLock)
+        {
+            if (this.ShouldExecutePeriodicTasks && !this._recoverTimerDisposed)
+            {
+                this._recoverTimer.Period = GetRecoveryPeriod(gameConfiguration.RecoveryInterval);
+            }
+        }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
-        Justification = "Catching all Exceptions.")]
-    private async void ExecutePeriodicTasks(object? state)
+    private async Task RunPeriodicTasksLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await this._tasksTimer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await this.ExecutePeriodicTasksAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected when periodic tasks are stopped or the context is disposed.
+        }
+    }
+
+    private async Task RunRecoverLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await this._recoverTimer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                await this.RecoverPlayersAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected when periodic tasks are stopped or the context is disposed.
+        }
+    }
+
+    private async Task ExecutePeriodicTasksAsync()
     {
         if (!this.ShouldExecutePeriodicTasks)
         {
@@ -667,10 +740,13 @@ public class GameContext : AsyncDisposable, IGameContext
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD100:Avoid async void methods",
-        Justification = "Catching all Exceptions.")]
-    private async void RecoverTimerElapsed(object? state)
+    private async Task RecoverPlayersAsync()
     {
+        if (!this.ShouldExecutePeriodicTasks)
+        {
+            return;
+        }
+
         try
         {
             await this.ForEachPlayerAsync(player =>

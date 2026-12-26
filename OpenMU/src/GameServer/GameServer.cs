@@ -1,4 +1,4 @@
-﻿// <copyright file="GameServer.cs" company="MUnique">
+// <copyright file="GameServer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -28,7 +28,7 @@ using Nito.AsyncEx;
 /// <summary>
 /// The game server to which game clients can connect.
 /// </summary>
-public sealed class GameServer : IGameServer, IDisposable, IGameServerContextProvider, IConnectionSource
+public sealed class GameServer : IGameServer, IDisposable, IAsyncDisposable, IGameServerContextProvider, IConnectionSource
 {
     private readonly ILogger<GameServer> _logger;
 
@@ -549,9 +549,26 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         "CA2213:DisposableFieldsShouldBeDisposed",
         MessageId = "gameContext",
         Justification = "Null-conditional confuses the code analysis.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "VSTHRD002:Avoid problematic synchronous waits",
+        Justification = "IDisposable.Dispose bridges legacy synchronous callers to asynchronous GameContext teardown.")]
     public void Dispose()
     {
-        (this._gameContext as IDisposable)?.Dispose();
+        this.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (this._gameContext is IAsyncDisposable asyncDisposable)
+        {
+            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            (this._gameContext as IDisposable)?.Dispose();
+        }
     }
 
     private async ValueTask RemovePlayerFromGuildAsync(Player player, bool unregisterFromContext = true)
