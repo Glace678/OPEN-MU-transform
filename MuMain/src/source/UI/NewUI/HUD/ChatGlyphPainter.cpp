@@ -1,7 +1,7 @@
 // Purpose: Paint prepared chat masks with the same texture path as game labels.
-// Entry points: Build a fitted, tinted-at-draw-time run and paint a cached row.
+// Entry points: BuildChatGlyphRun, ChatGlyphLruCache::Acquire, and DrawCachedChatRow.
 // Collaborators: OutlineText, the shared BITMAP_FONT viewport, and the UI renderer.
-// Invariant: Rendering does no label measurement, font fitting, or glyph rasterization.
+// Invariant: Only visible chat rows are rasterized on demand through a bounded LRU invalidated on layout-key change.
 #include "stdafx.h"
 #include "UI/NewUI/HUD/ChatGlyphPainter.h"
 
@@ -15,23 +15,6 @@ namespace UI::Chat
 {
 namespace
 {
-constexpr int SliceWidth = 256;
-
-ChatGlyphSlice MakeSlice(const std::vector<std::uint8_t>& coverage, int stride, int left, int width, int height)
-{
-    ChatGlyphSlice slice{width, std::vector<std::uint8_t>(std::size_t(width) * height * 4u, 255)};
-    for (int y = 0; y < height; ++y)
-    {
-        for (int x = 0; x < width; ++x)
-        {
-            const auto src = std::size_t(y) * stride + (left + x) * 3u;
-            const auto dst = (std::size_t(y) * width + x) * 4u + 3u;
-            slice.rgba[dst] = coverage[src];
-        }
-    }
-    return slice;
-}
-
 void FillBackground(ChatRect bounds)
 {
     const auto color = g_pRenderText->GetBgColor();
@@ -76,6 +59,13 @@ void DrawGlyphRun(const BITMAP_t& atlas, const ChatGlyphRun& run, float x, float
 }
 }
 
+std::shared_ptr<const ChatGlyphRun> ChatGlyphLruCache::Acquire(ChatRowLayoutKey layoutKey, std::wstring_view text,
+                                                               Core::Text::LabelFont font, int inkWidth,
+                                                               int pixelBoxWidth, int pixelBoxHeight)
+{
+    return Acquire(layoutKey, text, font, inkWidth, pixelBoxWidth, pixelBoxHeight, BuildChatGlyphRun);
+}
+
 std::shared_ptr<const ChatGlyphRun> BuildChatGlyphRun(std::wstring_view text, Core::Text::LabelFont font,
                                                      int inkWidth, int pixelBoxWidth, int pixelBoxHeight)
 {
@@ -92,23 +82,16 @@ std::shared_ptr<const ChatGlyphRun> BuildChatGlyphRun(std::wstring_view text, Co
     const int stride = width * 3;
     std::vector<std::uint8_t> coverage(std::size_t(stride) * font.height);
     Core::Text::PaintLabel(text, font, {coverage.data(), width, font.height, stride}, 0, 0, {255, 255, 255}, {});
-    auto run = std::make_shared<ChatGlyphRun>();
-    run->height = font.height;
-    for (int left = 0; left < width; left += SliceWidth)
-    {
-        const int section = std::min(SliceWidth, width - left);
-        run->slices.push_back(MakeSlice(coverage, stride, left, section, font.height));
-    }
-    return run;
+    return PackChatGlyphRun(coverage, width, font.height);
 }
 
-void DrawCachedChatRow(const ChatRow& row, ChatRect bounds)
+void DrawCachedChatRow(ChatRect bounds, const std::shared_ptr<const ChatGlyphRun>& glyphs)
 {
     FillBackground(bounds);
-    if (!row.glyphs)
+    if (!glyphs)
         return;
     const auto* atlas = Bitmaps.FindTexture(BITMAP_FONT);
-    if (!atlas || !atlas->TextureNumber || atlas->Width < SliceWidth || atlas->Height < 1.f)
+    if (!atlas || !atlas->TextureNumber || atlas->Width < ChatGlyphSliceWidth || atlas->Height < 1.f)
         return;
 
     const auto color = g_pRenderText->GetTextColor();
@@ -116,8 +99,13 @@ void DrawCachedChatRow(const ChatRow& row, ChatRect bounds)
     glColor4ub(GetRed(color), GetGreen(color), GetBlue(color), GetAlpha(color));
     const float x = std::round(bounds.x * g_fScreenRate_x);
     const float y = std::round(bounds.y * g_fScreenRate_y +
-                               (bounds.height * g_fScreenRate_y - row.glyphs->height) * .5f);
-    DrawGlyphRun(*atlas, *row.glyphs, x, y);
+                               (bounds.height * g_fScreenRate_y - glyphs->height) * .5f);
+    DrawGlyphRun(*atlas, *glyphs, x, y);
     glColor4f(1.f, 1.f, 1.f, 1.f);
+}
+
+void DrawCachedChatRow(const ChatRow& row, ChatRect bounds)
+{
+    DrawCachedChatRow(bounds, row.glyphs);
 }
 }

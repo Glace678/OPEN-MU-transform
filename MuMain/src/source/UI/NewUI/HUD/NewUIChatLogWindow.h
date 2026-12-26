@@ -4,6 +4,7 @@
 #pragma once
 
 #include "UI/NewUI/NewUIBase.h"
+#include "UI/NewUI/HUD/ChatGlyphPainter.h"
 #include "UI/NewUI/HUD/ChatRowLayoutCache.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "UI/NewUI/Widgets/NewUIChatInputBox.h"
@@ -127,6 +128,7 @@ private:
     CNewUIManager* m_pNewUIMng;
 
     std::array<UI::Chat::ChatRowLayoutCache, NUMBER_OF_TYPES> m_rows;
+    UI::Chat::ChatGlyphLruCache m_glyphCache;
     type_vector_filters m_vecFilters;
 
     POINT m_WndPos, m_ScrollBtnPos;
