@@ -109,6 +109,7 @@ internal sealed partial class BotNavigator
             {
                 this._travelPath = null;
                 this._hasDestination = false;
+                this._homingTarget = null;
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._nextShoppingCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
                 this._player.Logger.LogDebug(
@@ -210,6 +211,7 @@ internal sealed partial class BotNavigator
             {
                 this._travelPath = null;
                 this._hasDestination = false;
+                this._homingTarget = null;
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._nextBuffCheckUtc = DateTime.UtcNow; // start the trip on the new map right away
                 this._player.Logger.LogDebug("Bot '{Name}' warps home to {Map} for its buff - no buff NPC on its map.",
@@ -367,6 +369,7 @@ internal sealed partial class BotNavigator
 
         this._travelPath = null;
         this._hasDestination = false;
+        this._homingTarget = null;
         await this._player.WarpToAsync(townGate).ConfigureAwait(false);
     }
 }

@@ -41,6 +41,73 @@ internal sealed partial class BotNavigator
         return Math.Max(1, (int)area.Quantity) * Math.Max(1, proximity);
     }
 
+    /// <summary>
+    /// Determines whether the monster is a live, outside-safezone, attackable monster that the bot can safely fight.
+    /// Shared by both the stuck watchdog and nearest-monster homing so non-monster NPCs (such as Guards, Traps,
+    /// and Destructibles) are never counted as nearby monsters or selected as homing targets.
+    /// </summary>
+    /// <param name="player">The bot player.</param>
+    /// <param name="monster">The candidate monster instance.</param>
+    /// <returns><c>true</c> if the monster is valid for open-world bot hunting; otherwise, <c>false</c>.</returns>
+    internal static bool IsHuntableMonster(Player player, Monster monster)
+    {
+        return monster.IsAlive
+               && !monster.IsAtSafezone()
+               && monster.Definition.ObjectKind == NpcObjectKind.Monster
+               && CombatHandler.IsSafeTarget(player, monster.Definition);
+    }
+
+    /// <summary>
+    /// Finds the position of a live, attackable monster within <see cref="MonsterSeekRadius"/> that the bot can
+    /// safely fight, keeping a sticky reference to the chosen monster across hops while it stays valid and in range.
+    /// Returns false when none are loaded nearby (or all are above the safe level cap), in which case the caller
+    /// falls back to coarse spawn-area travel / warping to relocate.
+    /// </summary>
+    /// <param name="map">The current map.</param>
+    /// <param name="ground">The target monster's position when found.</param>
+    /// <returns><c>true</c> if a valid homing target was retained or selected; otherwise, <c>false</c>.</returns>
+    internal bool TryFindNearestMonsterGround(GameMap map, out Point ground)
+    {
+        ground = default;
+        var position = this._player.Position;
+
+        if (this._homingTarget is { } tracked)
+        {
+            if (ReferenceEquals(tracked.CurrentMap, map)
+                && tracked.IsInRange(position, MonsterSeekRadius)
+                && IsHuntableMonster(this._player, tracked))
+            {
+                ground = tracked.Position;
+                return true;
+            }
+
+            this._homingTarget = null;
+        }
+
+        NearestTargets closest = default;
+        foreach (var attackable in map.GetAttackablesInRange(position, MonsterSeekRadius))
+        {
+            if (attackable is not Monster monster || !IsHuntableMonster(this._player, monster))
+            {
+                continue;
+            }
+
+            closest.Consider(monster, monster.GetDistanceTo(position));
+        }
+
+        if (closest.Pick(3) is not Monster chosen)
+        {
+            return false;
+        }
+
+        this._homingTarget = chosen;
+
+        // The monster stands on a walkable tile, so head straight for it; TravelTowardAsync walks a few steps
+        // per tick and re-homes as the monster roams, closing the gap until combat range is reached.
+        ground = chosen.Position;
+        return true;
+    }
+
     private static int GetMonsterLevel(MonsterDefinition definition)
         => (int)(definition.Attributes.FirstOrDefault(a => a.AttributeDefinition == Stats.Level)?.Value ?? 0f);
 
@@ -77,6 +144,7 @@ internal sealed partial class BotNavigator
     /// </summary>
     private async ValueTask PickGroundAndTravelAsync(GameMap map, CancellationToken cancellationToken)
     {
+        this._homingTarget = null;
         if (!this.TryPickHuntingGround(map, out var ground, out var groundLevel))
         {
             this._hasDestination = false;
@@ -100,47 +168,6 @@ internal sealed partial class BotNavigator
         {
             this._hasDestination = false;
         }
-    }
-
-    /// <summary>
-    /// Finds the position of the nearest live, attackable monster within <see cref="MonsterSeekRadius"/> that
-    /// the bot can safely fight, so the bot heads straight for a real monster instead of a random tile in a
-    /// huge spawn area. Returns false when none are loaded nearby (or all are above the safe level cap), in
-    /// which case the caller falls back to coarse spawn-area travel / warping to relocate.
-    /// </summary>
-    private bool TryFindNearestMonsterGround(GameMap map, out Point ground)
-    {
-        ground = default;
-        var position = this._player.Position;
-        NearestTargets closest = default;
-        foreach (var attackable in map.GetAttackablesInRange(position, MonsterSeekRadius))
-        {
-            if (attackable is not Monster monster
-                || !monster.IsAlive
-                || monster.IsAtSafezone())
-            {
-                continue;
-            }
-
-            if (!CombatHandler.IsSafeTarget(this._player, monster.Definition))
-            {
-                // Too dangerous (judged by its real damage, not its level) - leave it and let the warp /
-                // area logic relocate the bot to a map whose monsters it can handle.
-                continue;
-            }
-
-            closest.Consider(monster, monster.GetDistanceTo(position));
-        }
-
-        if (closest.Pick(3) is not { } chosen)
-        {
-            return false;
-        }
-
-        // The monster stands on a walkable tile, so head straight for it; TravelTowardAsync walks a few steps
-        // per tick and re-homes as the monster roams, closing the gap until combat range is reached.
-        ground = chosen.Position;
-        return true;
     }
 
     /// <summary>

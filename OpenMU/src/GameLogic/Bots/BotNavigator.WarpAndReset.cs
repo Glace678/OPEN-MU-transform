@@ -183,6 +183,7 @@ internal sealed partial class BotNavigator
         // optimistically - if the queued reset refuses, the bot merely re-picks its hunting ground.
         this._hasDestination = false;
         this._travelPath = null;
+        this._homingTarget = null;
         this._emptyGroundSince = null;
         this._lastWarpUtc = DateTime.MinValue;
         return true;
@@ -535,6 +536,7 @@ internal sealed partial class BotNavigator
         this._lastWarpUtc = DateTime.UtcNow;
         this._hasDestination = false;
         this._travelPath = null;
+        this._homingTarget = null;
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
             this._player.Name,

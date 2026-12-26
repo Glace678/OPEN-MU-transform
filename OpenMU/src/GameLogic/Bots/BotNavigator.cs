@@ -276,6 +276,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
 
     private bool _hasDestination;
 
+    private Monster? _homingTarget;
+
     private DateTime _lastWarpUtc = DateTime.MinValue;
 
     private Point _lastPosition;
@@ -351,6 +353,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
         this._timer = new PeriodicTimer(EvaluationInterval, this._timeProvider);
     }
 
+    /// <summary>Gets the active sticky homing target, if any.</summary>
+    internal Monster? HomingTarget => this._homingTarget;
+
+    /// <summary>Gets the currently cached travel path, if any.</summary>
+    internal IList<PathResultNode>? TravelPath => this._travelPath;
+
     /// <summary>
     /// Starts the periodic navigation evaluation. The start delay is jittered per bot, so hundreds of
     /// navigators do not all fire on the same second boundary (smoother load, less robotic synchrony).
@@ -379,6 +387,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
         }
 
         await this.AwaitLoopShutdownAsync().ConfigureAwait(false);
+        this._homingTarget = null;
+        this._travelPath = null;
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
@@ -397,6 +407,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
                 // Ignore if already disposed.
             }
 
+            this._homingTarget = null;
+            this._travelPath = null;
             this._cts.Dispose();
         }
 
