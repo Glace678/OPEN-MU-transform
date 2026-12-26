@@ -84,10 +84,11 @@ public partial class DefaultDropGenerator
     /// <summary>
     /// Gets a random ancient item.
     /// </summary>
+    /// <param name="possibleItems">The possible items, if restricted by a drop group.</param>
     /// <returns>A random ancient item.</returns>
-    protected Item? GenerateRandomAncient()
+    protected Item? GenerateRandomAncient(ICollection<ItemDefinition>? possibleItems = null)
     {
-        var item = this.GenerateRandomItem(this._catalog.Ancient);
+        var item = this.GenerateRandomItem(this.GetAncientCandidates(possibleItems));
         if (item is null)
         {
             return null;
@@ -110,11 +111,12 @@ public partial class DefaultDropGenerator
         return (byte)Math.Min((monsterLevel - itemDefinition.DropLevel) / 3, itemDefinition.MaximumItemLevel);
     }
 
-    private Item? GenerateItemDrop(DropItemGroup selectedGroup, ICollection<ItemDefinition> possibleItems)
+    private Item? GenerateItemDrop(DropItemGroup selectedGroup, ICollection<ItemDefinition>? possibleItems)
     {
         var item = selectedGroup.ItemType switch
         {
-            SpecialItemType.Ancient => this.GenerateRandomAncient(),
+            SpecialItemType.Ancient => this.GenerateRandomAncient(
+                possibleItems is { Count: > 0 } ? possibleItems : null),
             SpecialItemType.Excellent => this.GenerateRandomExcellentItem(possibleItems: possibleItems),
             _ => this.GenerateRandomItem(possibleItems),
         };
@@ -131,9 +133,9 @@ public partial class DefaultDropGenerator
     {
         if (selectedGroup is ItemDropItemGroup itemDropItemGroup)
         {
-            item.Level = (byte)this._randomizer.NextInt(
-                itemDropItemGroup.MinimumLevel,
-                itemDropItemGroup.MaximumLevel + 1);
+            int minLevel = Math.Min(itemDropItemGroup.MinimumLevel, itemDropItemGroup.MaximumLevel);
+            int maxLevel = Math.Max(itemDropItemGroup.MinimumLevel, itemDropItemGroup.MaximumLevel);
+            item.Level = (byte)this._randomizer.NextInt(minLevel, maxLevel + 1);
         }
         else if (selectedGroup.ItemLevel is { } itemLevel)
         {
@@ -173,6 +175,25 @@ public partial class DefaultDropGenerator
         var item = new TemporaryItem { Definition = definition };
         this.ApplyRandomOptions(item);
         return item;
+    }
+
+    private ICollection<ItemDefinition> GetAncientCandidates(ICollection<ItemDefinition>? possibleItems)
+    {
+        if (possibleItems is null)
+        {
+            return this._catalog.Ancient;
+        }
+
+        var candidates = new List<ItemDefinition>(possibleItems.Count);
+        foreach (var definition in possibleItems)
+        {
+            if (definition is not null && this._catalog.GetOptions(definition).Ancient.Length != 0)
+            {
+                candidates.Add(definition);
+            }
+        }
+
+        return candidates;
     }
 
     private ItemDefinition[]? GetPossibleList(int monsterLevel, bool isSocketItem = false)
