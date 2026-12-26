@@ -165,6 +165,242 @@ public sealed class NarrativeWorldTests
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
     }
 
+    [Test]
+    public async Task StageDeliveryIsolatesDisconnectedAndThrowingRecipientsAsync()
+    {
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var disconnectedConn = new Mock<IConnection>();
+        disconnectedConn.SetupGet(c => c.Connected).Returns(false);
+        disconnectedConn.SetupGet(c => c.Output).Throws(new AssertionException("Disconnected recipient should not be written to."));
+        var disconnected = await PlayerOnWithConnectionAsync(game, disconnectedConn.Object).ConfigureAwait(false);
+
+        var throwingConn = new Mock<IConnection>();
+        throwingConn.SetupGet(c => c.Connected).Returns(true);
+        throwingConn.SetupGet(c => c.OutputLock).Returns(new AsyncLock());
+        throwingConn.SetupGet(c => c.Output).Throws(new InvalidOperationException("broken pipe"));
+        var throwing = await PlayerOnWithConnectionAsync(game, throwingConn.Object).ConfigureAwait(false);
+
+        var canceledConn = new Mock<IConnection>();
+        canceledConn.SetupGet(c => c.Connected).Returns(true);
+        canceledConn.SetupGet(c => c.OutputLock).Returns(new AsyncLock());
+        canceledConn.SetupGet(c => c.Output).Throws(new OperationCanceledException("recipient disconnected"));
+        var recipientCanceled = await PlayerOnWithConnectionAsync(game, canceledConn.Object).ConfigureAwait(false);
+
+        var (healthy, healthyOutput) = await PlayerOnAsync(game).ConfigureAwait(false);
+        var bot = await BotOnAsync(game, "Mira").ConfigureAwait(false);
+        await using var party = new PartyManager(6, NullLogger<Party>.Instance).CreateParty();
+        try
+        {
+            foreach (var member in new Player[] { leader, disconnected, throwing, recipientCanceled, healthy, bot })
+            {
+                Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+                if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                    await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+            }
+
+            foreach (var participant in new[] { leader, disconnected, throwing, recipientCanceled, healthy })
+            {
+                var session = StorySession.For(participant);
+                session.Select(participant.SelectedCharacter!.Id, "party", 0);
+                session.SetAudience(true);
+            }
+
+            var world = StoryCapture.World(leader, "party", 0, out var founded)!;
+            var view = StoryCapture.Snapshot(leader, StorySession.For(leader), founded);
+            await StoryStage.DeliverAsync(leader, view, world, "party", "Hold the lanterns.", default).ConfigureAwait(false);
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var read = await healthyOutput.ReadAsync(stop.Token).ConfigureAwait(false);
+            var bytes = read.Buffer.ToArray();
+            healthyOutput.AdvanceTo(read.Buffer.End);
+            var received = Encoding.ASCII.GetString(bytes);
+            Assert.That(received, Does.Contain("~[Chronicle] Hold the lanterns."));
+            Assert.That(received, Does.Contain("Mira"));
+            disconnectedConn.VerifyGet(c => c.Output, Times.Never);
+
+            using var canceledLeader = new CancellationTokenSource();
+            canceledLeader.Cancel();
+            Assert.ThrowsAsync<OperationCanceledException>(async () =>
+                await StoryStage.DeliverAsync(leader, view, world, "party", "Canceled line.", canceledLeader.Token)
+                    .ConfigureAwait(false));
+        }
+        finally
+        {
+            await healthyOutput.CompleteAsync().ConfigureAwait(false);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task LeaderReplyCompletesWhenStageListenerFaultsAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-stage-fault-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var faultyConn = new Mock<IConnection>();
+        faultyConn.SetupGet(c => c.Connected).Returns(true);
+        faultyConn.SetupGet(c => c.OutputLock).Returns(new AsyncLock());
+        faultyConn.SetupGet(c => c.Output).Throws(new InvalidOperationException("listener socket closed"));
+        var faulty = await PlayerOnWithConnectionAsync(game, faultyConn.Object).ConfigureAwait(false);
+        var (healthy, healthyOutput) = await PlayerOnAsync(game).ConfigureAwait(false);
+        var bot = await BotOnAsync(game, "Mira").ConfigureAwait(false);
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            foreach (var member in new Player[] { leader, faulty, healthy, bot })
+            {
+                Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+                if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                    await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+            }
+
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(1, "start party 0"))).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 1).ConfigureAwait(false), Is.Not.Empty);
+
+            await handler.HandlePacketAsync(leader, Request(2, "audience on")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 2).ConfigureAwait(false), Is.Not.Empty);
+
+            foreach (var listener in new[] { faulty, healthy })
+            {
+                var session = StorySession.For(listener);
+                session.Select(listener.SelectedCharacter!.Id, "party", 0);
+                session.SetAudience(true);
+            }
+
+            await Task.Delay(250).ConfigureAwait(false);
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(3, "perform party"))).ConfigureAwait(false);
+
+            var leaderReply = await ReadAsync(leaderOutput, 3).ConfigureAwait(false);
+            Assert.That(leaderReply, Is.Not.Empty);
+            Assert.That(leaderReply, Does.Not.Contain(NarrativeLocale.For("en-US").Text("host.error")));
+
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var read = await healthyOutput.ReadAsync(stop.Token).ConfigureAwait(false);
+            var bytes = read.Buffer.ToArray();
+            healthyOutput.AdvanceTo(read.Buffer.End);
+            var received = Encoding.ASCII.GetString(bytes);
+            Assert.That(received, Does.Contain("~[Chronicle]"));
+            Assert.That(received, Does.Contain("Mira"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await healthyOutput.CompleteAsync().ConfigureAwait(false);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task CrossWorldPlayersDoNotStarveSameWorldStageListenersAsync()
+    {
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var bot = await BotOnAsync(game, "Mira").ConfigureAwait(false);
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        var crossWorld = new List<(RemotePlayer Player, PipeReader Output)>();
+        var sameWorld = new List<(RemotePlayer Player, PipeReader Output)>();
+        try
+        {
+            foreach (var member in new Player[] { leader, bot })
+            {
+                Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+                if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                    await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+            }
+
+            for (var i = 0; i < 25; i++)
+            {
+                var (other, output) = await PlayerOnAsync(game).ConfigureAwait(false);
+                if (!other.CurrentMap!.GetAttackablesInRange(other.Position, 1).Contains(other))
+                    await other.CurrentMap.AddAsync(other).ConfigureAwait(false);
+                var session = StorySession.For(other);
+                session.Select(other.SelectedCharacter!.Id, "realm", 1);
+                session.SetAudience(true);
+                crossWorld.Add((other, output));
+            }
+
+            for (var i = 0; i < 25; i++)
+            {
+                var (listener, output) = await PlayerOnAsync(game).ConfigureAwait(false);
+                if (!listener.CurrentMap!.GetAttackablesInRange(listener.Position, 1).Contains(listener))
+                    await listener.CurrentMap.AddAsync(listener).ConfigureAwait(false);
+                var session = StorySession.For(listener);
+                session.Select(listener.SelectedCharacter!.Id, "realm", 0);
+                session.SetAudience(true);
+                sameWorld.Add((listener, output));
+            }
+
+            var leaderSession = StorySession.For(leader);
+            leaderSession.Select(leader.SelectedCharacter!.Id, "realm", 0);
+            leaderSession.SetAudience(true);
+            var world = StoryCapture.World(leader, "realm", 0, out var founded)!;
+            var view = StoryCapture.Snapshot(leader, leaderSession, founded);
+
+            await StoryStage.DeliverAsync(leader, view, world, "nearby", "Lanterns across the square.", default)
+                .ConfigureAwait(false);
+
+            var crossWorldReceived = crossWorld.Count(item =>
+                TryReadText(item.Output).Contains("Lanterns across the square.", StringComparison.Ordinal));
+            Assert.That(crossWorldReceived, Is.EqualTo(0));
+
+            var sameWorldReceived = sameWorld.Count(item =>
+                TryReadText(item.Output).Contains("[Chronicle] Lanterns across the square.", StringComparison.Ordinal));
+            if (TryReadText(leaderOutput).Contains("[Chronicle] Lanterns across the square.", StringComparison.Ordinal))
+            {
+                sameWorldReceived++;
+            }
+
+            Assert.That(sameWorldReceived, Is.EqualTo(24));
+        }
+        finally
+        {
+            foreach (var (_, output) in crossWorld) await output.CompleteAsync().ConfigureAwait(false);
+            foreach (var (_, output) in sameWorld) await output.CompleteAsync().ConfigureAwait(false);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<MUnique.OpenMU.GameLogic.Bots.BotPlayer> BotOnAsync(IGameServerContext game, string name)
+    {
+        var seed = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed.SelectedCharacter!.Id = Guid.NewGuid();
+        seed.SelectedCharacter.Name = name;
+        var bot = new MUnique.OpenMU.GameLogic.Bots.BotPlayer(game) { Account = seed.Account };
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await bot.SetSelectedCharacterAsync(seed.SelectedCharacter).ConfigureAwait(false);
+        bot.IsAlive = true;
+        return bot;
+    }
+
+    private static async Task<RemotePlayer> PlayerOnWithConnectionAsync(IGameServerContext game, IConnection connection)
+    {
+        var seed2 = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed2.SelectedCharacter!.Id = Guid.NewGuid();
+        seed2.SelectedCharacter.Name = seed2.SelectedCharacter.Id.ToString("N")[..8];
+        seed2.Account!.LoginName = seed2.SelectedCharacter.Name;
+        var player = new RemotePlayer(game, connection, new ClientVersion(6, 3, ClientLanguage.English))
+        {
+            Account = seed2.Account,
+        };
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await player.SetSelectedCharacterAsync(seed2.SelectedCharacter!).ConfigureAwait(false);
+        player.IsAlive = true;
+        await player.PlayerState.TryAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false);
+        player.Culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        return player;
+    }
+
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()
     {
         var seed = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
