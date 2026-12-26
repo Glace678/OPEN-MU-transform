@@ -30,6 +30,12 @@ class Bridge:
             method.restype = None
         self.send.argtypes = [ct.c_int, ct.c_void_p, ct.c_int]
         self.send.restype = None
+        self.send_ping = lib.SendPing
+        self.send_ping.argtypes = [ct.c_int, ct.c_uint32, ct.c_uint16]
+        self.send_ping.restype = None
+        self.send_login = lib.ConnectionManager_SendLogin
+        self.send_login.argtypes = [ct.c_int, ct.c_wchar_p, ct.c_wchar_p, ct.c_uint32, ct.c_void_p, ct.c_void_p]
+        self.send_login.restype = None
 
 
 @contextmanager
@@ -234,6 +240,40 @@ def expired_connection(bridge):
     return elapsed
 
 
+def recv_exact(stream, count):
+    chunks = bytearray()
+    while len(chunks) < count:
+        block = stream.recv(count - len(chunks))
+        assert block, f"unexpected EOF after {len(chunks)} of {count} bytes"
+        chunks.extend(block)
+    return bytes(chunks)
+
+
+def zero_padded_typed_sends(bridge):
+    taint_frame = b"\xc2\x10\x00" + (b"\xa5" * 4093)
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        for _ in range(8):
+            bridge.send(handle, taint_frame, len(taint_frame))
+            assert recv_exact(stream, len(taint_frame)) == taint_frame
+
+    expected_ping = b"\xc3\x0c\x0e\x00" + struct.pack("<IH", 0x11223344, 0x5566) + b"\x00\x00"
+    version = b"10404"
+    serial = b"0123456789abcdef"
+
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        bridge.send_ping(handle, 0x11223344, 0x5566)
+        ping_wire = recv_exact(stream, len(expected_ping))
+        assert ping_wire == expected_ping, f"Ping leaked non-zero padding: {ping_wire.hex()}"
+
+        bridge.send_login(handle, "alice", "secret", 0x01020304, version, serial)
+        login_wire = recv_exact(stream, 60)
+        assert login_wire[:4] == b"\xc3\x3c\xf1\x01", login_wire[:4].hex()
+        assert login_wire[34:38] == struct.pack(">I", 0x01020304), login_wire[34:38].hex()
+        assert login_wire[38:43] == version, login_wire[38:43]
+        assert login_wire[43:59] == serial, login_wire[43:59]
+        assert login_wire[59:60] == b"\x00", f"Login leaked non-zero tail byte: {login_wire[59:60].hex()}"
+
+
 if __name__ == "__main__":
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
@@ -242,5 +282,6 @@ if __name__ == "__main__":
     transport_send_failure_notifies_once(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
+    zero_padded_typed_sends(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"{size} ordered bytes; deadline {elapsed:.2f}s")
+          f"{size} ordered bytes; deadline {elapsed:.2f}s; zero-padded typed sends")

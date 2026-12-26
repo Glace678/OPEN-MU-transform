@@ -24,6 +24,7 @@ public sealed class ConnectionWrapper : IDisposable
     private readonly Action<int, ConnectionWrapper>? _releaseHandle;
     private readonly int _handle;
     private readonly Connection _connection;
+    private readonly ZeroingPipeWriter _zeroingOutput;
 
     /// <summary>
     /// The unmanaged callback to a packet handler. Parameters:
@@ -85,6 +86,7 @@ public sealed class ConnectionWrapper : IDisposable
         this._releaseHandle = releaseHandle;
         this._handle = handle;
         this._connection = connection;
+        this._zeroingOutput = new ZeroingPipeWriter(connection);
         this._onPacketReceived = onPacketReceived;
         this._onDisconnected = onDisconnected;
 
@@ -163,7 +165,7 @@ public sealed class ConnectionWrapper : IDisposable
             return;
         }
 
-        var length = packetFactory(this._connection.Output);
+        var length = packetFactory(this._zeroingOutput);
         this._connection.Output.Advance(length);
         this.FlushOutput();
     }
@@ -344,5 +346,50 @@ public sealed class ConnectionWrapper : IDisposable
     {
         this.DisconnectAfterFailure();
         return ValueTask.CompletedTask;
+    }
+
+    private sealed class ZeroingPipeWriter : PipeWriter
+    {
+        private readonly Connection _connection;
+
+        public ZeroingPipeWriter(Connection connection)
+        {
+            this._connection = connection;
+        }
+
+        public override void Advance(int bytes) => this._connection.Output.Advance(bytes);
+
+        public override void CancelPendingFlush() => this._connection.Output.CancelPendingFlush();
+
+        public override void Complete(Exception? exception = null) => this._connection.Output.Complete(exception);
+
+        public override ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
+            => this._connection.Output.FlushAsync(cancellationToken);
+
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            var memory = this._connection.Output.GetMemory(sizeHint);
+            ClearSpan(memory.Span, sizeHint);
+            return memory;
+        }
+
+        public override Span<byte> GetSpan(int sizeHint = 0)
+        {
+            var span = this._connection.Output.GetSpan(sizeHint);
+            ClearSpan(span, sizeHint);
+            return span;
+        }
+
+        private static void ClearSpan(Span<byte> span, int sizeHint)
+        {
+            if (sizeHint > 0)
+            {
+                span[..sizeHint].Clear();
+            }
+            else
+            {
+                span.Clear();
+            }
+        }
     }
 }
