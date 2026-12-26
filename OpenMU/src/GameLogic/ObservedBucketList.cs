@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic;
 
 using System.Collections;
+using System.Runtime.InteropServices;
 
 /// <summary>A snapshot enumerator lets UI/GM queries run concurrently with topology updates.</summary>
 internal sealed class ObservedBucketList : IList<Bucket<ILocateable>>
@@ -43,4 +44,35 @@ internal sealed class ObservedBucketList : IList<Bucket<ILocateable>>
     }
 
     IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
+
+    /// <summary>Adds a bucket when the caller already holds the monitor lock on this list.</summary>
+    /// <param name="item">The bucket to add.</param>
+    internal void AddUnlocked(Bucket<ILocateable> item) => this._items.Add(item);
+
+    /// <summary>Clears all buckets when the caller already holds the monitor lock on this list.</summary>
+    internal void ClearUnlocked() => this._items.Clear();
+
+    /// <summary>Swap-removes a bucket when the caller already holds the monitor lock on this list.</summary>
+    /// <param name="item">The bucket to remove.</param>
+    /// <returns><c>true</c> if the bucket was removed; otherwise, <c>false</c>.</returns>
+    internal bool RemoveUnlocked(Bucket<ILocateable> item)
+    {
+        var span = CollectionsMarshal.AsSpan(this._items);
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (ReferenceEquals(span[i], item))
+            {
+                int lastIndex = span.Length - 1;
+                if (i != lastIndex)
+                {
+                    span[i] = span[lastIndex];
+                }
+
+                this._items.RemoveAt(lastIndex);
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

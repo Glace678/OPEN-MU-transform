@@ -91,6 +91,30 @@ internal class BucketMap<T>
     }
 
     /// <summary>
+    /// Gets the bucket at the specified bucket grid coordinates.
+    /// </summary>
+    /// <param name="x">The bucket X coordinate.</param>
+    /// <param name="y">The bucket Y coordinate.</param>
+    /// <returns>The <see cref="Bucket{T}"/> at the specified bucket grid coordinates.</returns>
+    public Bucket<T> GetBucket(int x, int y) => this._list[x + (y * this.SideLength)];
+
+    /// <summary>
+    /// Gets the inclusive bucket coordinate bounds covering the specified range of the specified coordinates.
+    /// </summary>
+    /// <param name="point">The coordinates.</param>
+    /// <param name="range">The range.</param>
+    /// <returns>The inclusive bucket bounds in range.</returns>
+    public BucketBounds GetBucketBounds(Point point, int range)
+    {
+        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
+        int maxX = Math.Min(point.X + range, maxCoordinate) / this.BucketSideLength;
+        int maxY = Math.Min(point.Y + range, maxCoordinate) / this.BucketSideLength;
+        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
+        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
+        return new BucketBounds(minX, maxX, minY, maxY);
+    }
+
+    /// <summary>
     /// Gets the buckets in the specified range of the specified coordinates.
     /// </summary>
     /// <param name="point">The coordinates.</param>
@@ -98,10 +122,10 @@ internal class BucketMap<T>
     /// <returns>The buckets in the specified range of the specified coordinate.</returns>
     public IEnumerable<Bucket<T>> GetBucketsInRange(Point point, int range)
     {
-        var (minX, maxX, minY, maxY) = this.GetBucketBounds(point, range);
-        for (int i = minX; maxX >= i; ++i)
+        var bounds = this.GetBucketBounds(point, range);
+        for (int i = bounds.MinX; bounds.MaxX >= i; ++i)
         {
-            for (int j = minY; maxY >= j; ++j)
+            for (int j = bounds.MinY; bounds.MaxY >= j; ++j)
             {
                 yield return this._list[i + (j * this.SideLength)];
             }
@@ -215,7 +239,6 @@ internal class BucketMap<T>
         return best;
     }
 
-<<<<<<< HEAD
     private static void AppendSingleBucketMatches<TTarget>(
         T[] snapshot,
         Point point,
@@ -308,16 +331,6 @@ internal class BucketMap<T>
         }
 
         return false;
-=======
-    private (int MinX, int MaxX, int MinY, int MaxY) GetBucketBounds(Point point, int range)
-    {
-        int maxCoordinate = (this.SideLength - 1) * this.BucketSideLength;
-        int maxX = Math.Min(point.X + range, maxCoordinate) / this.BucketSideLength;
-        int maxY = Math.Min(point.Y + range, maxCoordinate) / this.BucketSideLength;
-        int minX = Math.Max(point.X - range, 0) / this.BucketSideLength;
-        int minY = Math.Max(point.Y - range, 0) / this.BucketSideLength;
-        return (minX, maxX, minY, maxY);
->>>>>>> refs/pr/174
     }
 
     private int GetListIndex(Point point) => (point.X / this.BucketSideLength) + ((point.Y / this.BucketSideLength) * this.SideLength);
