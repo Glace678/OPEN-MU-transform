@@ -11,6 +11,7 @@ using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Bots;
 using MUnique.OpenMU.GameLogic.Narrative;
@@ -19,18 +20,39 @@ using MUnique.OpenMU.GameServer.RemoteView;
 /// <summary>Bounded mailbox: preparation commits before external inference; no live map objects enter narrative storage.</summary>
 internal static class StoryHost
 {
+    private const int ReflectionQueueCapacity = 32;
+    private const int ReflectionWorkerCount = 2;
     private static readonly Channel<Func<Task>> Queue = Channel.CreateBounded<Func<Task>>(64);
+    private static readonly Channel<ReflectionWork> ReflectionQueue =
+        Channel.CreateBounded<ReflectionWork>(ReflectionQueueCapacity);
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect=false });
     private static readonly ModelRegistry Registry = new(Client);
-    private static readonly SemaphoreSlim ReflectionSlots = new(2);
+    private static readonly SemaphoreSlim ReflectionSlots = new(ReflectionWorkerCount);
 
     static StoryHost()
     {
         using (ExecutionContext.SuppressFlow())
-            for (int i=0;i<8;i++) _=Task.Run(ConsumeAsync);
+        {
+            for (int i = 0; i < 8; i++) _ = Task.Run(ConsumeAsync);
+            for (int i = 0; i < ReflectionWorkerCount; i++) _ = Task.Run(ConsumeReflectionAsync);
+        }
     }
 
     internal static bool TryQueue(Func<Task> work) => Queue.Writer.TryWrite(work);
+
+    internal static bool TryQueueReflection(
+        Reflection job,
+        Func<ValueTask<bool>> authorized,
+        CancellationToken cancellationToken,
+        ILogger? logger = null)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        return ReflectionQueue.Writer.TryWrite(new(job, authorized, cancellationToken, logger));
+    }
 
     internal static string Routing(NarrativeLocale l,bool online,bool reload)
     {
@@ -159,7 +181,7 @@ internal static class StoryHost
 
     internal static async Task ReflectAsync(Reflection job,Func<ValueTask<bool>> authorized,CancellationToken ct)
     {
-        if (!await ReflectionSlots.WaitAsync(0,ct).ConfigureAwait(false)) return;
+        await ReflectionSlots.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (!await authorized().ConfigureAwait(false)) return;
@@ -211,6 +233,36 @@ internal static class StoryHost
         }
     }
 
+    private static async Task ConsumeReflectionAsync()
+    {
+        await foreach (var work in ReflectionQueue.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            if (work.CancellationToken.IsCancellationRequested) continue;
+            try { await ReflectAsync(work.Job, work.Authorized, work.CancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (work.CancellationToken.IsCancellationRequested) { }
+            catch (Exception ex) { LogReflectionFailure(work.Logger, ex); }
+        }
+    }
+
+    private static void LogReflectionFailure(ILogger? logger, Exception ex)
+    {
+        if (logger != null)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+                logger,
+                "Narrative reflection failed ({ErrorType}).",
+                ex.GetType().Name);
+            return;
+        }
+
+        System.Diagnostics.Trace.TraceWarning("Narrative reflection failed: {0}", ex.GetType().Name);
+    }
+
+    private sealed record ReflectionWork(
+        Reflection Job,
+        Func<ValueTask<bool>> Authorized,
+        CancellationToken CancellationToken,
+        ILogger? Logger);
     private sealed record Prepared(WorldChronicle? World,StoryTurn Turn,Guid Offer,int AwardedSeals);
     private sealed record Checked(ModelCluster.Performance Reply,WitnessNetwork.DigestTarget? Digest);
 }

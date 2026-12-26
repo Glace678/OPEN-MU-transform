@@ -27,6 +27,7 @@ internal sealed class StorySession
     internal bool NativePanel { get; set; }
     private Guid _epoch;
     private CancellationTokenSource? _active;
+    private CancellationTokenSource _lifecycle = new();
     private uint _lastId;
     private long _lastStart;
     private long _lastHit, _lastCue;
@@ -36,6 +37,7 @@ internal sealed class StorySession
     internal int Slot { get; set; }
     internal bool Online { get; set; }
     internal bool Enabled { get; private set; }
+    internal CancellationToken LifecycleToken { get { lock (this._sync) return this._lifecycle.Token; } }
 
     internal static StorySession For(Player p) => Slots.GetValue(p, _ => new());
     internal static bool Find(Player p, out StorySession? s) => Slots.TryGetValue(p, out s);
@@ -54,13 +56,26 @@ internal sealed class StorySession
 
     internal void Reset(bool leave)
     {
+        CancellationTokenSource previous;
         lock (this._sync)
         {
             this._active?.Cancel();
             this._active = null;
-            if (leave) { this._audience = false; this.Enabled = false; this.Online = false; this.ClearBattle(
-                ); this._hero = default; this.Language=null; this.NativePanel=false; }
+            previous = this._lifecycle;
+            this._lifecycle = new();
+            if (leave)
+            {
+                this._audience = false;
+                this.Enabled = false;
+                this.Online = false;
+                this.ClearBattle();
+                this._hero = default;
+                this.Language = null;
+                this.NativePanel = false;
+            }
         }
+
+        previous.Cancel();
     }
 
     internal bool Hears(Guid hero) { lock (this._sync) return this.Enabled && this._audience && hero == this._hero
