@@ -195,6 +195,15 @@ public partial class Player
     /// <param name="steps">The steps.</param>
     public ValueTask WalkToAsync(Point target, Memory<WalkingStep> steps) => this._movement.WalkToAsync(target, steps);
 
+    /// <summary>
+    /// Walks to the specified target coordinates using the specified steps and returns the accepted step count.
+    /// </summary>
+    /// <param name="target">The target.</param>
+    /// <param name="steps">The steps.</param>
+    /// <returns>The accepted walkable step count, or 0 if the walk was rejected.</returns>
+    internal ValueTask<int> WalkToWithStepCountAsync(Point target, Memory<WalkingStep> steps)
+        => this._movement.WalkToWithStepCountAsync(target, steps);
+
     /// <inheritdoc />
     public ValueTask<int> GetDirectionsAsync(Memory<Direction> directions) => this._movement.GetDirectionsAsync(
         directions);

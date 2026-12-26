@@ -249,7 +249,7 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// </summary>
     private static readonly int TravelPathFinderPoolSize = Math.Clamp(Environment.ProcessorCount / 3, 2, 6);
 
-    private static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize,
+    internal static readonly SemaphoreSlim TravelPathFinderPool = new(TravelPathFinderPoolSize,
         TravelPathFinderPoolSize);
 
     private static readonly ConcurrentBag<PathFinder> TravelPathFinders = CreateTravelPathFinderPool();
@@ -263,6 +263,8 @@ internal sealed partial class BotNavigator : AsyncDisposable
     private DateTime? _emptyGroundSince;
 
     private int _isEvaluating;
+
+    private GameMap? _navigationMap;
 
     private Point _destination;
 
@@ -316,6 +318,28 @@ internal sealed partial class BotNavigator : AsyncDisposable
         this._player = player;
     }
 
+    internal GameMap? NavigationMap => this._navigationMap;
+
+    internal bool HasDestination => this._hasDestination;
+
+    internal Point Destination => this._destination;
+
+    internal IList<PathResultNode>? TravelPath => this._travelPath;
+
+    internal int TravelPathIndex => this._travelPathIndex;
+
+    internal Point TravelPathTarget => this._travelPathTarget;
+
+    internal Point? ShoppingTarget => this._shoppingTarget;
+
+    internal Point? BuffTarget => this._buffTarget;
+
+    internal DateTime? ResetDueAtUtc
+    {
+        get => this._resetDueAtUtc;
+        set => this._resetDueAtUtc = value;
+    }
+
     /// <summary>
     /// Starts the periodic navigation evaluation. The start delay is jittered per bot, so hundreds of
     /// navigators do not all fire on the same second boundary (smoother load, less robotic synchrony).
@@ -332,6 +356,91 @@ internal sealed partial class BotNavigator : AsyncDisposable
             null,
             TimeSpan.FromMilliseconds(2000 + Rand.NextInt(0, 1500)),
             EvaluationInterval);
+    }
+
+    internal void SetMapScopedStateForTest(
+        GameMap map,
+        Point? destination = null,
+        Point? shoppingTarget = null,
+        Point? buffTarget = null)
+    {
+        this._navigationMap = map;
+        if (destination is { } dest)
+        {
+            this._destination = dest;
+            this._hasDestination = true;
+        }
+
+        if (shoppingTarget is { } shop)
+        {
+            this._shoppingTarget = shop;
+            this._player.IsOnShoppingTrip = true;
+        }
+
+        if (buffTarget is { } buff)
+        {
+            this._buffTarget = buff;
+            this._player.IsOnBuffTrip = true;
+        }
+    }
+
+    /// <summary>
+    /// Clears all map-scoped navigation state and associates subsequent state with <paramref name="map"/>.
+    /// </summary>
+    private void ResetNavigationState(GameMap? map)
+    {
+        this._navigationMap = map;
+        this._destination = default;
+        this._hasDestination = false;
+        this._travelPath = null;
+        this._travelPathIndex = 0;
+        this._travelPathTarget = default;
+        this._shoppingTarget = null;
+        this._buffTarget = null;
+        this._player.IsOnShoppingTrip = false;
+        this._player.IsOnBuffTrip = false;
+        this._emptyGroundSince = null;
+    }
+
+    /// <summary>
+    /// Detects map transitions and resets all map-scoped navigation state when the active map changed.
+    /// </summary>
+    /// <returns>True, if a map transition was detected and state was reset.</returns>
+    private bool EnsureCurrentMapState(GameMap currentMap)
+    {
+        if (ReferenceEquals(this._navigationMap, currentMap))
+        {
+            return false;
+        }
+
+        this.ResetNavigationState(currentMap);
+        this._lastPosition = this._player.Position;
+        this._lastMoveUtc = DateTime.UtcNow;
+        return true;
+    }
+
+    private bool TrySyncActiveMap(ref GameMap map)
+    {
+        if (this._player.CurrentMap is not { } liveMap)
+        {
+            this.ResetNavigationState(null);
+            return false;
+        }
+
+        if (!ReferenceEquals(liveMap, map))
+        {
+            map = liveMap;
+            this.EnsureCurrentMapState(map);
+        }
+
+        return true;
+    }
+
+    private void SetDestination(GameMap map, Point destination)
+    {
+        this._navigationMap = map;
+        this._destination = destination;
+        this._hasDestination = true;
     }
 
     /// <inheritdoc />

@@ -52,7 +52,7 @@ internal sealed partial class BotNavigator
         }
     }
 
-    private async ValueTask EvaluateAsync(CancellationToken cancellationToken)
+    internal async ValueTask EvaluateAsync(CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested
             || this._player.PlayerState.CurrentState != PlayerState.EnteredWorld
@@ -61,6 +61,8 @@ internal sealed partial class BotNavigator
         {
             return;
         }
+
+        this.EnsureCurrentMapState(map);
 
         // Inside a mini-game event the whole normal routine below is suspended - the event
         // dictates the pace, and every branch that could move the bot off the event map
@@ -76,6 +78,11 @@ internal sealed partial class BotNavigator
         await BotPartyHandler.ProcessAsync(this._player).ConfigureAwait(false);
 
         this.QueueInventoryMaintenance();
+
+        if (!this.TrySyncActiveMap(ref map))
+        {
+            return;
+        }
 
         var inSafezone = map.Terrain.SafezoneMap[this._player.Position.X, this._player.Position.Y];
 
@@ -244,8 +251,7 @@ internal sealed partial class BotNavigator
         // warp logic below to relocate.
         if (this.TryFindNearestMonsterGround(map, out var monsterGround))
         {
-            this._destination = monsterGround;
-            this._hasDestination = true;
+            this.SetDestination(map, monsterGround);
             if (await this.TravelTowardAsync(map, monsterGround, cancellationToken).ConfigureAwait(false))
             {
                 this._emptyGroundSince = null;
