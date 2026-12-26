@@ -1,10 +1,8 @@
-﻿// <copyright file="PreCalculator.cs" company="MUnique">
+// <copyright file="PreCalculator.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Pathfinding.PreCalculation;
-
-using System.Threading;
 
 /// <summary>
 /// With this class you can pre-calculate all paths of a given map and save it in a compact way.
@@ -14,6 +12,8 @@ using System.Threading;
 /// </remarks>
 public class PreCalculator
 {
+    private const int MaxGridDimension = byte.MaxValue + 1;
+
     /// <summary>
     /// Pres calcuates the paths from every possible point of the <paramref name="aiGrid" /> to any point of the <paramref name="aiGrid" /> in the <paramref name="maximumRange" />.
     /// </summary>
@@ -23,16 +23,36 @@ public class PreCalculator
     /// <returns>All calculated path informations.</returns>
     public IEnumerable<PathInfo> PreCalcuatePaths(byte[,] aiGrid, bool[,] walkMap, int maximumRange)
     {
-        var grid = aiGrid;
-        int finished = 0;
-        var resultList = new List<PathInfo>[256];
-        Parallel.For(0, 256, new ParallelOptions { MaxDegreeOfParallelism = 4 }, (x) =>
+        ArgumentNullException.ThrowIfNull(aiGrid);
+        ArgumentNullException.ThrowIfNull(walkMap);
+
+        var width = aiGrid.GetLength(0);
+        var height = aiGrid.GetLength(1);
+        if (walkMap.GetLength(0) != width || walkMap.GetLength(1) != height)
+        {
+            throw new ArgumentException("The walk map dimensions must match the AI grid dimensions.", nameof(walkMap));
+        }
+
+        if (width > MaxGridDimension || height > MaxGridDimension)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(aiGrid),
+                $"Grid dimensions ({width}x{height}) cannot exceed {MaxGridDimension}x{MaxGridDimension}.");
+        }
+
+        if (maximumRange <= 0 || width == 0 || height == 0)
+        {
+            return Enumerable.Empty<PathInfo>();
+        }
+
+        var resultList = new List<PathInfo>[width];
+        Parallel.For(0, width, new ParallelOptions { MaxDegreeOfParallelism = 4 }, x =>
         {
             var network = new FullGridNetwork(true);
             var pathFinder = new PathFinder(network);
             var result = new List<PathInfo>();
             resultList[x] = result;
-            for (int y = 0; y < 256; y++)
+            for (int y = 0; y < height; y++)
             {
                 if (!walkMap[x, y])
                 {
@@ -41,8 +61,6 @@ public class PreCalculator
 
                 result.AddRange(this.FindPaths(new Point((byte)x, (byte)y), walkMap, aiGrid, pathFinder, maximumRange));
             }
-
-            Interlocked.Increment(ref finished);
         });
 
         return resultList.SelectMany(pathInfo => pathInfo);
@@ -50,10 +68,17 @@ public class PreCalculator
 
     private IEnumerable<PathInfo> FindPaths(Point start, bool[,] map, byte[,] aiGrid, IPathFinder pathFinder, int maxDistance)
     {
-        byte toX = (byte)Math.Min(start.X + maxDistance - 1, 0xFF);
-        byte toY = (byte)Math.Min(start.Y + maxDistance - 1, 0xFF);
-        byte fromX = (byte)Math.Max(start.X - maxDistance, 0);
-        byte fromY = (byte)Math.Max(start.Y - maxDistance, 0);
+        var width = aiGrid.GetLength(0);
+        var height = aiGrid.GetLength(1);
+        if (maxDistance <= 0 || width == 0 || height == 0)
+        {
+            yield break;
+        }
+
+        int fromX = (int)Math.Max((long)start.X - maxDistance, 0);
+        int toX = (int)Math.Min((long)start.X + maxDistance, width - 1);
+        int fromY = (int)Math.Max((long)start.Y - maxDistance, 0);
+        int toY = (int)Math.Min((long)start.Y + maxDistance, height - 1);
         for (int x = fromX; x <= toX; x++)
         {
             for (int y = fromY; y <= toY; y++)
