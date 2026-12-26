@@ -134,8 +134,10 @@ internal sealed partial class BotNavigator : AsyncDisposable
     /// <summary>Search limit for the travel pathfinder, generous enough for a full cross-map route.</summary>
     private const int TravelSearchLimit = 20000;
 
-    /// <summary>Heuristic weight while traveling: high enough to make the A* search greedy and cheap over long routes.</summary>
-    private const int TravelHeuristicWeight = 12;
+    /// <summary>
+    /// Heuristic weight while traveling: keeps weighted A* fast on obstructed maps without severe distortion.
+    /// </summary>
+    private const int TravelHeuristicWeight = 2;
 
     private const int MaxPointPickAttempts = 25;
 
@@ -352,17 +354,5 @@ internal sealed partial class BotNavigator : AsyncDisposable
         }
 
         base.Dispose(disposing);
-    }
-
-    /// <summary>
-    /// A Manhattan distance heuristic (the pathfinder applies its own estimate multiplier), used to turn the
-    /// otherwise unguided search into A* for long-distance bot travel.
-    /// </summary>
-    private sealed class ManhattanTravelHeuristic : IHeuristic
-    {
-        public int HeuristicEstimateMultiplier { get; set; }
-
-        public int CalculateHeuristicDistance(Point location, Point target)
-            => this.HeuristicEstimateMultiplier * (Math.Abs(location.X - target.X) + Math.Abs(location.Y - target.Y));
     }
 }
