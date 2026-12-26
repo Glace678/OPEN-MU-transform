@@ -199,6 +199,12 @@ internal sealed partial class BotNavigator : AsyncDisposable
     private static readonly TimeSpan WarpCooldown = TimeSpan.FromMinutes(3);
 
     /// <summary>
+    /// Backoff after a warp scan finds no better map, avoiding full-world scans on every 1-second tick
+    /// while stationary on an optimal map. Bypassed immediately on level, map, defense, or barren changes.
+    /// </summary>
+    internal static readonly TimeSpan WarpNoCandidateBackoff = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// How long a bot may go without landing a single hit before it treats its map as barren and steps
     /// down (see <see cref="TryPickEasierMap"/>). Long enough that a walk across a map, a merchant trip
     /// or a quiet stretch between spawns does not count as one.
@@ -269,6 +275,20 @@ internal sealed partial class BotNavigator : AsyncDisposable
     private bool _hasDestination;
 
     private DateTime _lastWarpUtc = DateTime.MinValue;
+
+    private DateTime _nextWarpScanUtc = DateTime.MinValue;
+
+    private GameMapDefinition? _lastWarpScanMap;
+
+    private int _lastWarpScanPlainLevel = -1;
+
+    private bool _lastWarpScanWasBarren;
+
+    private float _lastWarpScanDefensePvm;
+
+    private float _lastWarpScanMaxHealth;
+
+    private readonly List<(WarpInfo Warp, GameMapDefinition Map, int Level)> _warpCandidates = new();
 
     private Point _lastPosition;
 

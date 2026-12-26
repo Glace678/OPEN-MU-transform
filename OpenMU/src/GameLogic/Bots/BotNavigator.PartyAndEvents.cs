@@ -233,6 +233,7 @@ internal sealed partial class BotNavigator
                     ?? warpListGate) is { } leaderGate)
             {
                 this._lastWarpUtc = DateTime.UtcNow;
+                this.ResetWarpScanBackoff();
                 this._hasDestination = false;
                 this._travelPath = null;
                 this._player.Logger.LogDebug(
