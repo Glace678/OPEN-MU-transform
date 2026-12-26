@@ -87,8 +87,6 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        this._destination = ground;
-        this._hasDestination = true;
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) heading to hunting ground {Ground} (monster level ~{MonsterLevel}).",
             this._player.Name,
@@ -99,7 +97,12 @@ internal sealed partial class BotNavigator
         if (!await this.TravelTowardAsync(map, ground, cancellationToken).ConfigureAwait(false))
         {
             this._hasDestination = false;
+            this.ClearTravelPath();
+            return;
         }
+
+        this._destination = ground;
+        this._hasDestination = true;
     }
 
     /// <summary>
@@ -108,16 +111,22 @@ internal sealed partial class BotNavigator
     /// huge spawn area. Returns false when none are loaded nearby (or all are above the safe level cap), in
     /// which case the caller falls back to coarse spawn-area travel / warping to relocate.
     /// </summary>
-    private bool TryFindNearestMonsterGround(GameMap map, out Point ground)
+    private bool TryFindNearestMonsterGround(
+        GameMap map,
+        out Point ground,
+        [MaybeNullWhen(false)] out IAttackable target)
     {
         ground = default;
+        target = null;
         var position = this._player.Position;
+        var nowUtc = this.UtcNow();
         NearestTargets closest = default;
         foreach (var attackable in map.GetAttackablesInRange(position, MonsterSeekRadius))
         {
             if (attackable is not Monster monster
                 || !monster.IsAlive
-                || monster.IsAtSafezone())
+                || monster.IsAtSafezone()
+                || this.IsTargetOnUnreachableCooldown(monster, nowUtc))
             {
                 continue;
             }
@@ -139,6 +148,7 @@ internal sealed partial class BotNavigator
 
         // The monster stands on a walkable tile, so head straight for it; TravelTowardAsync walks a few steps
         // per tick and re-homes as the monster roams, closing the gap until combat range is reached.
+        target = chosen;
         ground = chosen.Position;
         return true;
     }

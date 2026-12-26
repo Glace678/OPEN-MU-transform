@@ -60,8 +60,6 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        this._destination = deathSite;
-        this._hasDestination = true;
         if (!await this.TravelTowardAsync(map, deathSite, cancellationToken).ConfigureAwait(false))
         {
             // No walkable route back (e.g. the respawn gate is across a river) - drop the attempt
@@ -70,6 +68,8 @@ internal sealed partial class BotNavigator
             return false;
         }
 
+        this._destination = deathSite;
+        this._hasDestination = true;
         return true;
     }
 
@@ -97,18 +97,26 @@ internal sealed partial class BotNavigator
         // Stay with the leader on the way through the event's course (the Blood Castle bridge) ...
         if (this.GetPartyLeaderToFollow() is { } leader
             && ReferenceEquals(leader.CurrentMap, map)
-            && this._player.GetDistanceTo(leader.Position) > FollowDistance)
+            && this._player.GetDistanceTo(leader.Position) > FollowDistance
+            && !this.IsLeaderFollowOnCooldown(leader, map))
         {
-            await this.TravelTowardAsync(map, leader.Position, cancellationToken).ConfigureAwait(false);
-            return;
+            if (await this.TravelTowardAsync(map, leader.Position, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            this.RecordUnreachableLeader(leader, map);
         }
 
         // ... and otherwise close in on the nearest opposition instead of idling at the entrance
         // when the wave spawned (or the Chaos Castle crowd moved) beyond the combat range.
         if (!map.GetAttackablesInRange(this._player.Position, TravelStopRange).Any(this.IsEventTarget)
-            && this.TryFindNearestEventTargetGround(map, out var ground))
+            && this.TryFindNearestEventTargetGround(map, out var ground, out var target))
         {
-            await this.TravelTowardAsync(map, ground, cancellationToken).ConfigureAwait(false);
+            if (!await this.TravelTowardAsync(map, ground, cancellationToken).ConfigureAwait(false))
+            {
+                this.RecordUnreachableTarget(target);
+            }
         }
     }
 
@@ -140,25 +148,31 @@ internal sealed partial class BotNavigator
     /// <see cref="TryFindNearestMonsterGround"/> (random among the two nearest, so many bots
     /// don't dogpile the same target).
     /// </summary>
-    private bool TryFindNearestEventTargetGround(GameMap map, out Point ground)
+    private bool TryFindNearestEventTargetGround(
+        GameMap map,
+        out Point ground,
+        [MaybeNullWhen(false)] out IAttackable target)
     {
         ground = default;
+        target = null;
         var position = this._player.Position;
+        var nowUtc = this.UtcNow();
         NearestTargets closest = default;
         foreach (var candidate in map.GetAttackablesInRange(position, MonsterSeekRadius))
         {
-            if (this.IsEventTarget(candidate))
+            if (this.IsEventTarget(candidate) && !this.IsTargetOnUnreachableCooldown(candidate, nowUtc))
             {
                 closest.Consider(candidate, candidate.GetDistanceTo(position));
             }
         }
 
-        if (closest.Pick(2) is not { } target)
+        if (closest.Pick(2) is not { } chosen)
         {
             return false;
         }
 
-        ground = target.Position;
+        target = chosen;
+        ground = chosen.Position;
         return true;
     }
 
@@ -192,70 +206,88 @@ internal sealed partial class BotNavigator
     {
         if (!ReferenceEquals(leader.CurrentMap, map))
         {
-            ExitGate? warpListGate = null;
-            if (leader.CurrentMap is { } targetMap
-                && (this.TryGetLegalWarp(targetMap.Definition, out var leaderWarp)
-                    ? (warpListGate = leaderWarp.Gate) is null
-                    : targetMap.Definition.Number != this._player.SelectedCharacter?.CharacterClass?.HomeMap?.Number))
-            {
-                // The leader moved to a map the bot's plain character level cannot legally enter
-                // (level gates map access, the same rule as everywhere else). Rather than trail
-                // behind unreachable or sneak in through a back door, the bot leaves the group.
-                if (this._player.Party is { } party)
-                {
-                    this._player.Logger.LogDebug(
-                        "Bot {Character} leaves its party: it cannot legally follow '{Leader}' to map {Map}.",
-                        this._player.Name,
-                        leader.Name,
-                        targetMap.Definition.Name);
-                    await party.KickMySelfAsync(this._player).ConfigureAwait(false);
-                }
-
-                return true;
-            }
-
-            // Only follow a leader who SETTLED on the new map: a leader in transit (pulling a town
-            // scroll for shopping, passing through a gate, hopping back and forth) used to drag its
-            // whole party along on every hop - and since the followers land on the map's spawn gate
-            // rather than next to him, they were still walking over when he warped away again.
-            if (!this.HasLeaderSettled(leader))
-            {
-                return true;
-            }
-
-            // Prefer a spawn gate of the leader's map; maps without one (the Dungeon has no town)
-            // fall back to the warp list gate - the same spot the leader warped to. Without the
-            // fallback a follower could neither warp after its leader nor hunt (following consumed
-            // its ticks), and only the stuck watchdog kept it twitching between hunting grounds.
-            if (DateTime.UtcNow - this._lastWarpUtc >= FollowWarpCooldown
-                && leader.CurrentMap is { } leaderMap
-                && (leaderMap.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom()
-                    ?? warpListGate) is { } leaderGate)
-            {
-                this._lastWarpUtc = DateTime.UtcNow;
-                this._hasDestination = false;
-                this._travelPath = null;
-                this._player.Logger.LogDebug(
-                    "Bot {Character} following party leader {Leader} to map {Map}.",
-                    this._player.Name,
-                    leader.Name,
-                    leaderMap.Definition.Name);
-                await this._player.WarpToAsync(leaderGate).ConfigureAwait(false);
-                await this.TryPersistCurrentMapAsync(leaderMap.Definition).ConfigureAwait(false);
-            }
-
-            return true;
+            return await this.TryFollowLeaderAcrossMapsAsync(leader).ConfigureAwait(false);
         }
 
         if (this._player.GetDistanceTo(leader.Position) > FollowDistance)
         {
-            this._destination = leader.Position;
-            this._hasDestination = true;
-            await this.TravelTowardAsync(map, leader.Position, cancellationToken).ConfigureAwait(false);
+            if (this.IsLeaderFollowOnCooldown(leader, map))
+            {
+                return false;
+            }
+
+            if (await this.TravelTowardAsync(map, leader.Position, cancellationToken).ConfigureAwait(false))
+            {
+                this._destination = leader.Position;
+                this._hasDestination = true;
+                return true;
+            }
+
+            this.RecordUnreachableLeader(leader, map);
+            return false;
+        }
+
+        this.ClearLeaderFollowCooldown();
+        return false;
+    }
+
+    private async ValueTask<bool> TryFollowLeaderAcrossMapsAsync(Player leader)
+    {
+        this.ClearLeaderFollowCooldown();
+        ExitGate? warpListGate = null;
+        if (leader.CurrentMap is { } targetMap
+            && (this.TryGetLegalWarp(targetMap.Definition, out var leaderWarp)
+                ? (warpListGate = leaderWarp.Gate) is null
+                : targetMap.Definition.Number != this._player.SelectedCharacter?.CharacterClass?.HomeMap?.Number))
+        {
+            // The leader moved to a map the bot's plain character level cannot legally enter
+            // (level gates map access, the same rule as everywhere else). Rather than trail
+            // behind unreachable or sneak in through a back door, the bot leaves the group.
+            if (this._player.Party is { } party)
+            {
+                this._player.Logger.LogDebug(
+                    "Bot {Character} leaves its party: it cannot legally follow '{Leader}' to map {Map}.",
+                    this._player.Name,
+                    leader.Name,
+                    targetMap.Definition.Name);
+                await party.KickMySelfAsync(this._player).ConfigureAwait(false);
+            }
+
             return true;
         }
 
-        return false;
+        // Only follow a leader who SETTLED on the new map: a leader in transit (pulling a town
+        // scroll for shopping, passing through a gate, hopping back and forth) used to drag its
+        // whole party along on every hop - and since the followers land on the map's spawn gate
+        // rather than next to him, they were still walking over when he warped away again.
+        if (!this.HasLeaderSettled(leader))
+        {
+            return true;
+        }
+
+        // Prefer a spawn gate of the leader's map; maps without one (the Dungeon has no town)
+        // fall back to the warp list gate - the same spot the leader warped to. Without the
+        // fallback a follower could neither warp after its leader nor hunt (following consumed
+        // its ticks), and only the stuck watchdog kept it twitching between hunting grounds.
+        if (this.UtcNow() - this._lastWarpUtc >= FollowWarpCooldown
+            && leader.CurrentMap is { } leaderMap
+            && (leaderMap.Definition.ExitGates.Where(g => g.IsSpawnGate).SelectRandom()
+                ?? warpListGate) is { } leaderGate)
+        {
+            this._lastWarpUtc = this.UtcNow();
+            this._hasDestination = false;
+            this.ClearTravelPath();
+            this.ClearUnreachableCooldowns();
+            this._player.Logger.LogDebug(
+                "Bot {Character} following party leader {Leader} to map {Map}.",
+                this._player.Name,
+                leader.Name,
+                leaderMap.Definition.Name);
+            await this._player.WarpToAsync(leaderGate).ConfigureAwait(false);
+            await this.TryPersistCurrentMapAsync(leaderMap.Definition).ConfigureAwait(false);
+        }
+
+        return true;
     }
 
     /// <summary>

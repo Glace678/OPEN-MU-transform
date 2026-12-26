@@ -138,7 +138,8 @@ internal sealed partial class BotNavigator
         // the bot's AI tick) is invested before the next evaluation gets this far. Cleared
         // optimistically - if the queued reset refuses, the bot merely re-picks its hunting ground.
         this._hasDestination = false;
-        this._travelPath = null;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
         this._emptyGroundSince = null;
         this._lastWarpUtc = DateTime.MinValue;
         return true;
@@ -510,9 +511,10 @@ internal sealed partial class BotNavigator
         // The barren timer restarts with the move: the new map deserves the same chance to prove itself
         // before it is judged, and without this every following tick would warp again.
         this._player.LastAttackUtc = DateTime.UtcNow;
-        this._lastWarpUtc = DateTime.UtcNow;
+        this._lastWarpUtc = this.UtcNow();
         this._hasDestination = false;
-        this._travelPath = null;
+        this.ClearTravelPath();
+        this.ClearUnreachableCooldowns();
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
             this._player.Name,

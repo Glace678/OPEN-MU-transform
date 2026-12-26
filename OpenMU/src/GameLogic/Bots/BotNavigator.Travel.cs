@@ -50,7 +50,10 @@ internal sealed partial class BotNavigator
     /// issued; the remainder is recomputed from the new position on the next tick. The safe zone is allowed
     /// in the path so the bot can leave town.
     /// </summary>
-    private async ValueTask<bool> TravelTowardAsync(GameMap map, Point destination, CancellationToken cancellationToken)
+    internal async ValueTask<bool> TravelTowardAsync(
+        GameMap map,
+        Point destination,
+        CancellationToken cancellationToken)
     {
         var position = this._player.Position;
 
@@ -65,8 +68,6 @@ internal sealed partial class BotNavigator
             await this.WalkCachedStepsAsync(position).ConfigureAwait(false);
             return true;
         }
-
-        this._travelPath = null;
 
         IList<PathResultNode>? path;
 
@@ -97,8 +98,9 @@ internal sealed partial class BotNavigator
 
         if (path is null || path.Count == 0)
         {
-            // No route to this ground (e.g. across a river): report it so the navigator picks another one
-            // straight away instead of standing still re-issuing an impossible walk.
+            // No route to this ground (e.g. across a river): keep any existing cached route intact and
+            // report failure so the caller can back off or fall back safely.
+            this.FailedTravelPathSearchCount++;
             return false;
         }
 
