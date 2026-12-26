@@ -1,4 +1,4 @@
-﻿// <copyright file="GameServer.cs" company="MUnique">
+// <copyright file="GameServer.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -586,16 +586,18 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         var player = e.ConntectedPlayer;
         if (!this._admissions.TryEnter())
         {
+            e.CompleteAdmissionReservation();
             await player.DisposeAsync().ConfigureAwait(false);
             return;
         }
 
         try
         {
-            await this.RegisterPlayerAsync(player).ConfigureAwait(false);
+            await this.RegisterPlayerAsync(player, e.CompleteAdmissionReservation).ConfigureAwait(false);
         }
         catch
         {
+            e.CompleteAdmissionReservation();
             await player.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -605,14 +607,20 @@ public sealed class GameServer : IGameServer, IDisposable, IGameServerContextPro
         }
     }
 
-    private async ValueTask RegisterPlayerAsync(Player player)
+    private async ValueTask RegisterPlayerAsync(Player player, Action? onSlotReserved = null)
     {
         player.PlayerDisconnected += this.OnPlayerDisconnectedAsync;
         await this._gameContext.AddPlayerAsync(player).ConfigureAwait(false);
+        onSlotReserved?.Invoke();
+
         var loginWindowShown = false;
         try
         {
-            await player.InvokeViewPlugInAsync<IShowLoginWindowPlugIn>(p => p.ShowLoginWindowAsync()).ConfigureAwait(false);
+            if (player.ViewPlugIns.GetPlugIn<IShowLoginWindowPlugIn>() is { } loginWindowPlugIn)
+            {
+                await loginWindowPlugIn.ShowLoginWindowAsync().ConfigureAwait(false);
+            }
+
             loginWindowShown = true;
         }
         catch (Exception ex)
