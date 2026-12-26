@@ -109,6 +109,11 @@ public sealed partial class Party
     private static float CalculatePartyExperiencePerLevel(List<Player> recipients, IAttackable killed)
     {
         var memberCount = recipients.Count;
+        if (memberCount == 0)
+        {
+            return 0f;
+        }
+
         var game = recipients[0].GameContext;
         if (killed is NPC.Monster { StarterBudget: not null } or NPC.Monster { WorldBudget: not null })
         {
@@ -130,6 +135,11 @@ public sealed partial class Party
         {
             var totalRank = recipients.Sum(player => BalanceV1.GetCombatRank(
                 player.Attributes![Stats.Level], player.Attributes[Stats.MasterLevel]));
+            if (!double.IsFinite(totalRank) || totalRank <= 0)
+            {
+                return 0f;
+            }
+
             var baseReward = killed.CalculateBaseExperience(
                 totalRank / memberCount, recipients[0].GameContext.Configuration);
             var encounterMultiplier = 1 + (BalanceV1.PartyExperiencePerExtraMember * (memberCount - 1));
@@ -139,10 +149,22 @@ public sealed partial class Party
                 baseReward * encounterMultiplier * mapMultiplier,
                 firstAttributes[Stats.RandomExperienceMinMultiplier],
                 firstAttributes[Stats.RandomExperienceMaxMultiplier]);
-            return (float)(reward / totalRank);
+            var perRank = reward / totalRank;
+            if (!double.IsFinite(perRank))
+            {
+                return 0f;
+            }
+
+            var floatPerRank = (float)perRank;
+            return float.IsFinite(floatPerRank) ? floatPerRank : 0f;
         }
 
         var totalLevel = recipients.Sum(p => (int)p.Attributes![Stats.TotalLevel]);
+        if (totalLevel <= 0)
+        {
+            return 0f;
+        }
+
         var averageLevel = totalLevel / memberCount;
         var baseExperience = killed.CalculateBaseExperience(averageLevel);
 
@@ -155,7 +177,8 @@ public sealed partial class Party
         var randomMaxMultiplier = attributes[Stats.RandomExperienceMaxMultiplier];
         var totalExperience = CalculateTotalExperience(totalBaseExperience, randomMinMultiplier, randomMaxMultiplier);
 
-        return (float)totalExperience / totalLevel;
+        var perLevel = (float)totalExperience / totalLevel;
+        return double.IsFinite(perLevel) ? perLevel : 0f;
     }
 
     private static int CalculateTotalExperience(
@@ -206,20 +229,24 @@ public sealed partial class Party
             }
             else
             {
-                exp = (int)(perLevel
-                            * (balanceV1Enabled ? playerRank : attributes[Stats.TotalLevel])
-                            * player.GameContext.MasterExperienceRate
-                            * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]));
+                var raw = (double)perLevel
+                    * (balanceV1Enabled ? playerRank : attributes[Stats.TotalLevel])
+                    * player.GameContext.MasterExperienceRate
+                    * (attributes[Stats.MasterExperienceRate] + attributes[Stats.BonusExperienceRate]);
+                exp = double.IsFinite(raw) ? (int)Math.Clamp(raw, 0, int.MaxValue) : 0;
             }
 
             await player.AddMasterExperienceAsync(exp, killed).ConfigureAwait(false);
             return exp;
         }
 
-        var normalExperience = (int)(perLevel
-                                     * (balanceV1Enabled ? playerRank : attributes[Stats.Level])
-                                     * player.GameContext.ExperienceRate
-                                     * (attributes[Stats.ExperienceRate] + attributes[Stats.BonusExperienceRate]));
+        var rawNormalExperience = (double)perLevel
+            * (balanceV1Enabled ? playerRank : attributes[Stats.Level])
+            * player.GameContext.ExperienceRate
+            * (attributes[Stats.ExperienceRate] + attributes[Stats.BonusExperienceRate]);
+        var normalExperience = double.IsFinite(rawNormalExperience)
+            ? (int)Math.Clamp(rawNormalExperience, 0, int.MaxValue)
+            : 0;
 
         if (!isAtMaxLevel)
         {
@@ -230,6 +257,35 @@ public sealed partial class Party
         // still returned: the money drop is derived from it, and a solo kill returns it as well
         // (see Player.AddExpAfterKillAsync), so such a member must not end up without any money.
         return normalExperience;
+    }
+
+    private static bool IsAtEncounter(Player member, IAttackable killedObject) =>
+        member.SelectedCharacter is not null
+        && member.IsAlive
+        && killedObject.CurrentMap is { } map
+        && ReferenceEquals(member.CurrentMap, map)
+        && !member.IsAtSafezone();
+
+    private bool IsCampaignRecipientEligible(
+        Player member, IAttackable killedObject, Dictionary<Player, Character>? characters) =>
+        characters is null
+        || (ReferenceEquals(characters[member], member.SelectedCharacter)
+            && IsAtEncounter(member, killedObject)
+            && ReferenceEquals(member.Party, this));
+
+    private int CountEligibleCampaignMembers(
+        int startIndex, int awardedCount, IAttackable killedObject, Dictionary<Player, Character> characters)
+    {
+        var count = awardedCount;
+        for (var j = startIndex; j < this._distributionList.Count; j++)
+        {
+            if (this.IsCampaignRecipientEligible(this._distributionList[j], killedObject, characters))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private async ValueTask<IReadOnlyList<ExperienceShare>> InternalDistributeExperienceAfterKillAsync(
@@ -244,16 +300,13 @@ public sealed partial class Party
         // changes zones. Do not increase (or divide) the campaign pool for that session.
         var campaign = killer is Player attacker && SoloTides.IsEnabled(attacker.GameContext.Configuration);
         Dictionary<Player, Character>? characters = campaign ? new() : null;
-        bool AtEncounter(Player member) => member.SelectedCharacter is not null
-            && member.IsAlive && killedObject.CurrentMap is { } map && ReferenceEquals(member.CurrentMap, map)
-            && !member.IsAtSafezone();
 
         using (await killer.ObserverLock.ReaderLockAsync().ConfigureAwait(false))
         {
             foreach (var member in this._partyMembers.OfType<Player>())
             {
                 if (member.Attributes is null || (member != killer && !killer.Observers.Contains(member))
-                    || (campaign && !AtEncounter(member)))
+                    || (campaign && !IsAtEncounter(member, killedObject)))
                 {
                     continue;
                 }
@@ -261,6 +314,12 @@ public sealed partial class Party
                 this._distributionList.Add(member);
                 characters?.Add(member, member.SelectedCharacter!);
             }
+        }
+
+        if (characters is not null)
+        {
+            this._distributionList.RemoveAll(
+                player => !this.IsCampaignRecipientEligible(player, killedObject, characters));
         }
 
         if (this._distributionList.Count == 0)
@@ -272,15 +331,18 @@ public sealed partial class Party
 
         // The shares are copied into their own list, because _distributionList is reused and cleared by the caller.
         var shares = new List<ExperienceShare>(this._distributionList.Count);
-        foreach (var player in this._distributionList)
+        for (var i = 0; i < this._distributionList.Count; i++)
         {
-            if (characters is not null && (!ReferenceEquals(characters[player], player.SelectedCharacter)
-                || !AtEncounter(player) || !ReferenceEquals(player.Party, this)))
+            var player = this._distributionList[i];
+            if (!this.IsCampaignRecipientEligible(player, killedObject, characters))
             {
                 continue;
             }
 
-            var experience = await AwardExperienceAsync(player, perLevel, killedObject, this._distributionList.Count)
+            var eligibleMembers = characters is not null
+                ? this.CountEligibleCampaignMembers(i, shares.Count, killedObject, characters)
+                : this._distributionList.Count;
+            var experience = await AwardExperienceAsync(player, perLevel, killedObject, eligibleMembers)
                 .ConfigureAwait(false);
             shares.Add(new ExperienceShare(player, experience));
         }
