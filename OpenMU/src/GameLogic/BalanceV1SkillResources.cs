@@ -10,6 +10,7 @@
 
 namespace MUnique.OpenMU.GameLogic;
 
+using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.GameLogic.Attributes;
@@ -35,22 +36,15 @@ public static class BalanceV1SkillResources
     {
         cost = 0;
         if (requirement.Attribute != Stats.CurrentAbility
-            || attacker is not Player { Attributes: { } attributes,
-                SelectedCharacter.CharacterClass: { } characterClass } player
-            || !BalanceV1.IsEnabled(player.GameContext.Configuration)
-            || SoloBalance.IsEnabled(player.GameContext.Configuration)
             || entry?.Skill is not { MasterDefinition: null, DamageType: DamageType.Physical } skill
             || entry.Level != 0
-            || !ReferenceEquals(player.SkillList?.GetSkill((ushort)skill.Number), entry)
-            || !player.GameContext.Configuration.Skills.Contains(skill)
-            || !skill.QualifiedCharacters.Contains(characterClass)
-            || !skill.ConsumeRequirements.Contains(requirement)
-            || skill.Requirements.Any(value => attributes[value.Attribute] < value.MinimumValue))
+            || attacker is not Player { Attributes: { } attributes,
+                SelectedCharacter.CharacterClass: { } characterClass } player)
         {
             return false;
         }
 
-        // Explicit IDs/types/costs avoid treating burst, master, buff or custom skills as cheap aliases.
+        // Explicit IDs/types/costs reject non-allowlisted skills in O(1) before any collection scan.
         var contract = skill.Number switch
         {
             43 when characterClass.Number is 6 or 7 => (SkillType.DirectHit, Hits: 1, Mana: 15, Ability: 12),
@@ -61,12 +55,22 @@ public static class BalanceV1SkillResources
             262 when characterClass.Number is 24 or 25 => (SkillType.DirectHit, Hits: 4, Mana: 15, Ability: 20),
             _ => default,
         };
-        if (contract.Ability == 0 || skill.SkillType != contract.Item1 || skill.NumberOfHitsPerAttack != contract.Hits
-            || requirement.MinimumValue != contract.Ability
-            || skill.ConsumeRequirements.Count != 2
-            || skill.ConsumeRequirements.Count(value => value.Attribute == Stats.CurrentAbility) != 1
-            || skill.ConsumeRequirements.Count(value => value.Attribute == Stats.CurrentMana
-                && value.MinimumValue == contract.Mana) != 1)
+        if (contract.Ability == 0
+            || skill.SkillType != contract.Item1
+            || skill.NumberOfHitsPerAttack != contract.Hits
+            || requirement.MinimumValue != contract.Ability)
+        {
+            return false;
+        }
+
+        var configuration = player.GameContext.Configuration;
+        if (!BalanceV1.IsEnabled(configuration)
+            || SoloBalance.IsEnabled(configuration)
+            || !ReferenceEquals(player.SkillList?.GetSkill((ushort)skill.Number), entry)
+            || !configuration.Skills.Contains(skill)
+            || !skill.QualifiedCharacters.Contains(characterClass)
+            || !HasMatchingConsumeRequirements(skill.ConsumeRequirements, requirement, contract.Mana)
+            || !MeetsSkillRequirements(skill.Requirements, attributes))
         {
             return false;
         }
@@ -83,6 +87,59 @@ public static class BalanceV1SkillResources
         // At one cast/second the net drain is at most half a full AP pool per minute.
         var budget = Math.Max(1, Math.Floor(recovery + (maximum / ReserveHorizonSeconds)));
         cost = (int)Math.Min(contract.Ability, budget);
+        return true;
+    }
+
+    private static bool HasMatchingConsumeRequirements(
+        ICollection<AttributeRequirement> consumeRequirements,
+        AttributeRequirement requirement,
+        int expectedMana)
+    {
+        if (consumeRequirements.Count != 2)
+        {
+            return false;
+        }
+
+        var containsRequirement = false;
+        var abilityCount = 0;
+        var matchingManaCount = 0;
+        foreach (var entry in consumeRequirements)
+        {
+            if (EqualityComparer<AttributeRequirement>.Default.Equals(entry, requirement))
+            {
+                containsRequirement = true;
+            }
+
+            if (entry.Attribute == Stats.CurrentAbility)
+            {
+                abilityCount++;
+            }
+            else if (entry.Attribute == Stats.CurrentMana && entry.MinimumValue == expectedMana)
+            {
+                matchingManaCount++;
+            }
+        }
+
+        return containsRequirement && abilityCount == 1 && matchingManaCount == 1;
+    }
+
+    private static bool MeetsSkillRequirements(
+        ICollection<AttributeRequirement> requirements,
+        AttributeSystem attributes)
+    {
+        if (requirements.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var skillRequirement in requirements)
+        {
+            if (attributes[skillRequirement.Attribute] < skillRequirement.MinimumValue)
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 }
