@@ -46,6 +46,7 @@ public sealed class NarrativeWorldTests
             await player.RunPersistenceExclusiveAsync(() => logic.HandlePacketAsync(player, Request(2, "start family 0"))).ConfigureAwait(false);
             Assert.That(await ReadAsync(output, 2).ConfigureAwait(false), Does.Contain("lost road"));
             Assert.That(Directory.GetFiles(root,"*.json"), Has.Length.EqualTo(1));
+            await Task.Delay(250).ConfigureAwait(false);
             await logic.HandlePacketAsync(player, Request(3, "classic")).ConfigureAwait(false);
             Assert.That(await ReadAsync(output, 3).ConfigureAwait(false), Does.Contain("Classic mode"));
             Assert.That(player.SelectedCharacter!.Inventory, Is.SameAs(inventory));
@@ -163,6 +164,253 @@ public sealed class NarrativeWorldTests
         Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
+    [Test]
+    public async Task DisabledStoreDoesNotAllocateSessionOrSetLocaleAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-disabled-store-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (player, output) = await PlayerAsync().ConfigureAwait(false);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", null);
+            await handler.HandlePacketAsync(player, Request(1, "@zh-CN start family 0")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 1).ConfigureAwait(false), Does.Contain("尚未开启编年史"));
+            Assert.That(StorySession.Find(player, out _), Is.False, "Disabled store must not allocate StorySession");
+
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            await player.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(player, Request(1, "start family 0"))).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 1).ConfigureAwait(false), Does.Contain("lost road"));
+            var session = StorySession.For(player);
+            Assert.That(session.Language, Is.Null);
+            Assert.That(session.NativePanel, Is.False);
+
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", string.Empty);
+            await handler.HandlePacketAsync(player, Request(2, "@zh-CN start family 0")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 2).ConfigureAwait(false), Does.Contain("尚未开启编年史"));
+            Assert.That(session.Language, Is.Null, "Disabled store must not overwrite session Language");
+            Assert.That(session.NativePanel, Is.False, "Disabled store must not overwrite NativePanel");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task RejectedStartAndNewPreserveActiveSessionAndBattleHistoryAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-reject-select-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var (member, memberOutput) = await PlayerOnAsync(leader.GameServerContext).ConfigureAwait(false);
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        Assert.That(await party.AddAsync(leader).ConfigureAwait(false), Is.True);
+        Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            await playerCommandAsync(leader, 1, "start party 0").ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 1).ConfigureAwait(false), Does.Contain("lost road"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(2, "online")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 2).ConfigureAwait(false), Does.Contain("Online models"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(3, "audience on")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 3).ConfigureAwait(false), Does.Contain("audible"));
+
+            var leaderSession = StorySession.For(leader);
+            var leaderId = leader.SelectedCharacter!.Id;
+            _ = leaderSession.Battle(leaderId, 25, "2:0", false, true);
+            _ = leaderSession.Battle(leaderId, 25, "2:0", true, true);
+            var leaderBefore = leaderSession.Sample();
+
+            await playerCommandAsync(leader, 4, "new party 0").ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 4).ConfigureAwait(false),
+                Does.Contain("already contains a chronicle"));
+            Assert.That(leaderSession.Enabled, Is.True);
+            Assert.That(leaderSession.Scope, Is.EqualTo("party"));
+            Assert.That(leaderSession.Slot, Is.EqualTo(0));
+            Assert.That(leaderSession.Online, Is.True);
+            Assert.That(leaderSession.Hears(leaderId), Is.True);
+            var leaderAfter = leaderSession.Sample();
+            Assert.That(leaderAfter.Epoch, Is.EqualTo(leaderBefore.Epoch));
+            Assert.That(leaderAfter.Kills, Is.EqualTo(leaderBefore.Kills));
+            Assert.That(leaderAfter.Marks!.Select(m => m.Kind),
+                Is.EqualTo(leaderBefore.Marks!.Select(m => m.Kind)));
+
+            await playerCommandAsync(member, 1, "start family 0").ConfigureAwait(false);
+            Assert.That(await ReadAsync(memberOutput, 1).ConfigureAwait(false), Does.Contain("lost road"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(member, Request(2, "online")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(memberOutput, 2).ConfigureAwait(false), Does.Contain("Online models"));
+
+            var memberSession = StorySession.For(member);
+            var memberId = member.SelectedCharacter!.Id;
+            _ = memberSession.Battle(memberId, 25, "2:0", true, true);
+            var memberBefore = memberSession.Sample();
+
+            await playerCommandAsync(member, 3, "start party 1").ConfigureAwait(false);
+            Assert.That(await ReadAsync(memberOutput, 3).ConfigureAwait(false), Does.Contain("not been founded"));
+            Assert.That(memberSession.Enabled, Is.True);
+            Assert.That(memberSession.Scope, Is.EqualTo("family"));
+            Assert.That(memberSession.Slot, Is.EqualTo(0));
+            Assert.That(memberSession.Online, Is.True);
+            var memberAfter = memberSession.Sample();
+            Assert.That(memberAfter.Epoch, Is.EqualTo(memberBefore.Epoch));
+            Assert.That(memberAfter.Kills, Is.EqualTo(memberBefore.Kills));
+            Assert.That(memberAfter.Marks!.Select(m => m.Kind),
+                Is.EqualTo(memberBefore.Marks!.Select(m => m.Kind)));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+            await memberOutput.CompleteAsync().ConfigureAwait(false);
+        }
+
+        ValueTask playerCommandAsync(RemotePlayer p, uint id, string words)
+            => p.RunPersistenceExclusiveAsync(() => handler.HandlePacketAsync(p, Request(id, words)));
+    }
+
+    [Test]
+    public async Task ControlVerbsRejectReplayedAndRapidRequestsWithoutMutatingStateAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-control-dedup-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (leader, output) = await PlayerAsync().ConfigureAwait(false);
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        Assert.That(await party.AddAsync(leader).ConfigureAwait(false), Is.True);
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(1, "start party 0"))).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 1).ConfigureAwait(false), Does.Contain("lost road"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(2, "online")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 2).ConfigureAwait(false), Does.Contain("Online models"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(3, "audience on")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 3).ConfigureAwait(false), Does.Contain("audible"));
+
+            var session = StorySession.For(leader);
+            var heroId = leader.SelectedCharacter!.Id;
+
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(3, "@zh-CN classic")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 3).ConfigureAwait(false), Does.Contain("书记官尚未落笔"));
+            Assert.That(session.Enabled, Is.True);
+            Assert.That(session.Online, Is.True);
+            Assert.That(session.Hears(heroId), Is.True);
+            Assert.That(session.Language, Is.Null);
+            Assert.That(session.NativePanel, Is.False);
+
+            await handler.HandlePacketAsync(leader, Request(2, "offline")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 2).ConfigureAwait(false), Does.Contain("give the scribe a moment"));
+            Assert.That(session.Online, Is.True);
+
+            await handler.HandlePacketAsync(leader, Request(3, "audience off")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 3).ConfigureAwait(false), Does.Contain("give the scribe a moment"));
+            Assert.That(session.Hears(heroId), Is.True);
+
+            await handler.HandlePacketAsync(leader, Request(4, "offline")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 4).ConfigureAwait(false), Does.Contain("Local voices only."));
+            Assert.That(session.Online, Is.False);
+
+            await handler.HandlePacketAsync(leader, Request(5, "online")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 5).ConfigureAwait(false), Does.Contain("give the scribe a moment"));
+            Assert.That(session.Online, Is.False);
+
+            await handler.HandlePacketAsync(leader, Request(6, "audience off")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 6).ConfigureAwait(false), Does.Contain("give the scribe a moment"));
+            Assert.That(session.Hears(heroId), Is.True);
+
+            await handler.HandlePacketAsync(leader, Request(7, "classic")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 7).ConfigureAwait(false), Does.Contain("give the scribe a moment"));
+            Assert.That(session.Enabled, Is.True);
+
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(8, "classic")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(output, 8).ConfigureAwait(false), Does.Contain("Classic mode"));
+            Assert.That(session.Enabled, Is.False);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await output.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task PerformRejectedByTryBeginPreservesStagingCooldownAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "openmu-perform-cooldown-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_STORE");
+        var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
+        var game = leader.GameServerContext;
+        var seed = await PlayerTestHelper.CreatePlayerAsync(game).ConfigureAwait(false);
+        seed.SelectedCharacter!.Id = Guid.NewGuid();
+        seed.SelectedCharacter.Name = "Mira";
+        var bot = new MUnique.OpenMU.GameLogic.Bots.BotPlayer(game) { Account = seed.Account };
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.LoginScreen).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.Authenticated).ConfigureAwait(false);
+        await bot.PlayerState.TryAdvanceToAsync(PlayerState.CharacterSelection).ConfigureAwait(false);
+        await bot.SetSelectedCharacterAsync(seed.SelectedCharacter).ConfigureAwait(false);
+        bot.IsAlive = true;
+        await using var party = new PartyManager(5, NullLogger<Party>.Instance).CreateParty();
+        foreach (var member in new Player[] { leader, bot })
+        {
+            Assert.That(await party.AddAsync(member).ConfigureAwait(false), Is.True);
+            if (!member.CurrentMap!.GetAttackablesInRange(member.Position, 1).Contains(member))
+                await member.CurrentMap.AddAsync(member).ConfigureAwait(false);
+        }
+
+        var handler = new StoryPacketHandlerPlugIn();
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", root);
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(1, "start party 0"))).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 1).ConfigureAwait(false), Does.Contain("lost road"));
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(2, "audience on")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 2).ConfigureAwait(false), Does.Contain("audible"));
+
+            await handler.HandlePacketAsync(leader, Request(3, "perform party")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 3).ConfigureAwait(false),
+                Does.Contain("give the scribe a moment"));
+
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(2, "perform party")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 2).ConfigureAwait(false),
+                Does.Contain("give the scribe a moment"));
+
+            await leader.RunPersistenceExclusiveAsync(
+                () => handler.HandlePacketAsync(leader, Request(4, "perform party"))).ConfigureAwait(false);
+            var staged = await ReadAsync(leaderOutput, 4).ConfigureAwait(false);
+            Assert.That(staged, Does.Not.Contain("thirty seconds"));
+            Assert.That(staged, Does.Not.Contain("give the scribe a moment"));
+
+            await Task.Delay(250).ConfigureAwait(false);
+            await handler.HandlePacketAsync(leader, Request(5, "perform party")).ConfigureAwait(false);
+            Assert.That(await ReadAsync(leaderOutput, 5).ConfigureAwait(false), Does.Contain("thirty seconds"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENMU_NARRATIVE_STORE", previous);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+            await leaderOutput.CompleteAsync().ConfigureAwait(false);
+        }
     }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()

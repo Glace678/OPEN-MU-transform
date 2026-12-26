@@ -59,7 +59,7 @@ internal static class StoryHost
         ModelCluster Models,WitnessNetwork.DigestTarget Target);
 
     internal static async Task<Result> RunAsync(string root,string key,StoryView v,string command,bool online,
-        Func<ValueTask<bool>> authorized,CancellationToken ct)
+        Func<ValueTask<bool>> authorized,CancellationToken ct,Func<ValueTask<CombatSample?>>? confirmSelection = null)
     {
         var store=new ChronicleStore(root); var l=v.Locale; var (verb,args)=StoryDirector.Split(command);
         if (online) Registry.Check(Environment.GetEnvironmentVariable("OPENMU_NARRATIVE_MODELS"));
@@ -72,6 +72,12 @@ internal static class StoryHost
             if (!await authorized().ConfigureAwait(false)) return Notice(l.Text("host.expired"));
             if (current==null && !v.CanDirect) return Notice(l.Text("host.unfounded"));
             if (current!=null && verb=="new") return Notice(l.Text("host.slotExists"));
+            if (confirmSelection != null)
+            {
+                if (await confirmSelection().ConfigureAwait(false) is not { } sample)
+                    return Notice(l.Text("host.expired"));
+                v = v with { Combat = sample };
+            }
             var world=current ?? new WorldChronicle();
             var beforeSeals=world.Heroes.TryGetValue(v.Character,out var preArc) ? preArc.Seals : 0;
             var turn=StoryDirector.Step(world,v,verb=="new" ? "start" : command);
