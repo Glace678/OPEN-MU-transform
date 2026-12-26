@@ -37,6 +37,7 @@ public class JsonObjectDeserializer
     public T? Deserialize<T>(Stream textReader, ReferenceHandler referenceHandler)
     {
         var options = this.GetOptions(referenceHandler);
+        using var scope = (referenceHandler as IIdReferenceHandler)?.BeginScope();
         return JsonSerializer.Deserialize<T>(textReader, options);
     }
 
@@ -50,13 +51,14 @@ public class JsonObjectDeserializer
     /// <returns>
     /// The resulting object which has been deserialized from the <paramref name="textReader" />.
     /// </returns>
-    public ValueTask<T?> DeserializeAsync<T>(
+    public async ValueTask<T?> DeserializeAsync<T>(
         Stream textReader,
         ReferenceHandler referenceHandler,
         CancellationToken cancellationToken = default)
     {
         var options = this.GetOptions(referenceHandler);
-        return JsonSerializer.DeserializeAsync<T>(textReader, options, cancellationToken);
+        using var scope = (referenceHandler as IIdReferenceHandler)?.BeginScope();
+        return await JsonSerializer.DeserializeAsync<T>(textReader, options, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

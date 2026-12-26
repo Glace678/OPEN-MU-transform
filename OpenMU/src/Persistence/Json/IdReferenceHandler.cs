@@ -1,22 +1,77 @@
-﻿// <copyright file="IdReferenceHandler.cs" company="MUnique">
+// <copyright file="IdReferenceHandler.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Persistence.Json;
 
 using System.Text.Json.Serialization;
+using System.Threading;
 
 /// <summary>
-/// <see cref="ReferenceHandler"/> which creates a <see cref="IdReferenceResolver"/>.
+/// <see cref="ReferenceHandler"/> which creates a <see cref="IdReferenceResolver"/>
+/// scoped to the current async execution flow.
 /// </summary>
 public class IdReferenceHandler : ReferenceHandler, IIdReferenceHandler
 {
+    private readonly AsyncLocal<ResolverState?> _state = new();
+
     /// <inheritdoc />
-    public ReferenceResolver? Current { get; private set; }
+    public ReferenceResolver? Current => this._state.Value?.Resolver;
 
     /// <inheritdoc />
     public override ReferenceResolver CreateResolver()
     {
-        return this.Current ??= new IdReferenceResolver();
+        if (this._state.Value is { IsScoped: true } scopedState)
+        {
+            return scopedState.Resolver ??= new IdReferenceResolver();
+        }
+
+        var resolver = new IdReferenceResolver();
+        this._state.Value = new ResolverState(isScoped: false) { Resolver = resolver };
+        return resolver;
+    }
+
+    /// <inheritdoc />
+    public IDisposable BeginScope()
+    {
+        var previousState = this._state.Value;
+        this._state.Value = new ResolverState(isScoped: true);
+        return new ResolverScope(this, previousState);
+    }
+
+    private sealed class ResolverState
+    {
+        public ResolverState(bool isScoped)
+        {
+            this.IsScoped = isScoped;
+        }
+
+        public bool IsScoped { get; }
+
+        public ReferenceResolver? Resolver { get; set; }
+    }
+
+    private sealed class ResolverScope : IDisposable
+    {
+        private readonly IdReferenceHandler _handler;
+        private readonly ResolverState? _previousState;
+        private bool _disposed;
+
+        public ResolverScope(IdReferenceHandler handler, ResolverState? previousState)
+        {
+            this._handler = handler;
+            this._previousState = previousState;
+        }
+
+        public void Dispose()
+        {
+            if (this._disposed)
+            {
+                return;
+            }
+
+            this._disposed = true;
+            this._handler._state.Value = this._previousState;
+        }
     }
 }

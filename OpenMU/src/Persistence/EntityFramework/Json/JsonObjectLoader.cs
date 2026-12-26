@@ -6,10 +6,12 @@ namespace MUnique.OpenMU.Persistence.EntityFramework.Json;
 
 using System.Collections.Concurrent;
 using System.Data;
+using System.IO;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using MUnique.OpenMU.Persistence.Json;
 
 /// <summary>
 /// A class which allows to load objects from the database by using a query provided by the <see cref="JsonQueryBuilder"/>
@@ -81,9 +83,7 @@ public class JsonObjectLoader
             {
                 await using var textReader = reader.GetStream(2);
                 cancellationToken.ThrowIfCancellationRequested();
-                var item = await this._deserializer
-                    .DeserializeAsync<T>(textReader, this._referenceHandler, cancellationToken)
-                    .ConfigureAwait(false);
+                var item = await this.DeserializeObjectAsync<T>(textReader, cancellationToken).ConfigureAwait(false);
                 if (item is not null)
                 {
                     result.Add(item);
@@ -129,12 +129,18 @@ public class JsonObjectLoader
         if (reader.HasRows && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             await using var textReader = reader.GetStream(2);
-            return await this._deserializer
-                .DeserializeAsync<T>(textReader, this._referenceHandler, cancellationToken)
-                .ConfigureAwait(false);
+            return await this.DeserializeObjectAsync<T>(textReader, cancellationToken).ConfigureAwait(false);
         }
 
         return default;
+    }
+
+    private async ValueTask<T?> DeserializeObjectAsync<T>(Stream textReader, CancellationToken cancellationToken)
+    {
+        using var scope = (this._referenceHandler as IIdReferenceHandler)?.BeginScope();
+        return await this._deserializer
+            .DeserializeAsync<T>(textReader, this._referenceHandler, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private string GetQuery(IEntityType type, bool byId)
