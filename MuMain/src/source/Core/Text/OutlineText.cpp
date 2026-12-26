@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -23,10 +24,23 @@ namespace Core::Text
 {
 namespace
 {
-using Region            = mu::pixel::Region;
-constexpr int MaxCell   = 256;
-constexpr int Subpixels = 64;
-constexpr int MaxWidth  = 0x3fffffff;
+using Region                       = mu::pixel::Region;
+constexpr int         MaxCell      = 256;
+constexpr int         Subpixels    = 64;
+constexpr int         MaxWidth     = 0x3fffffff;
+constexpr std::size_t CacheSets    = 256;
+constexpr std::size_t CacheWays    = 4;
+constexpr std::size_t CacheSetMask = CacheSets - 1;
+
+thread_local GlyphCacheStats cacheStats{};
+
+std::uint32_t splitMix32(std::uint32_t x)
+{
+    x += 0x9e3779b9u;
+    x = (x ^ (x >> 16)) * 0x85ebca6bu;
+    x = (x ^ (x >> 13)) * 0xc2b2ae35u;
+    return x ^ (x >> 16);
+}
 
 struct Face
 {
@@ -92,19 +106,37 @@ Selection select(char32_t cp, bool bold, Region region)
 {
     struct Entry
     {
-        char32_t  scalar{0xffffffff};
-        bool      bold{};
-        Region    region{};
-        Selection glyph{};
+        char32_t      scalar{0xffffffff};
+        bool          bold{};
+        Region        region{};
+        Selection     glyph{};
+        std::uint64_t lastUsed{};
     };
-    static thread_local std::array<Entry, 512> cache;
-    const auto regionHash = static_cast<unsigned>(region) * 7u;
-    const auto scalarHash = static_cast<unsigned>(cp) * 31u;
-    const auto bucket = (scalarHash + regionHash + unsigned(bold)) % cache.size();
-    auto& entry = cache[bucket];
-    if (entry.scalar != cp || entry.bold != bold || entry.region != region)
-        entry = {cp, bold, region, lookup(cp, bold, region)};
-    return entry.glyph;
+    static thread_local std::array<std::array<Entry, CacheWays>, CacheSets> cache{};
+    static thread_local std::uint64_t                                       lruClock{};
+
+    const std::uint32_t key = static_cast<std::uint32_t>(cp) ^ (static_cast<std::uint32_t>(region) << 21) ^
+                              (static_cast<std::uint32_t>(bold) << 25);
+    auto& set    = cache[splitMix32(key) & CacheSetMask];
+    auto* victim = &set[0];
+    for (auto& entry : set)
+    {
+        if (entry.lastUsed != 0 && entry.scalar == cp && entry.bold == bold && entry.region == region)
+        {
+            entry.lastUsed = ++lruClock;
+            return entry.glyph;
+        }
+        if (entry.lastUsed < victim->lastUsed)
+            victim = &entry;
+    }
+
+    ++cacheStats.selectMisses;
+    victim->scalar   = cp;
+    victim->bold     = bold;
+    victim->region   = region;
+    victim->glyph    = lookup(cp, bold, region);
+    victim->lastUsed = ++lruClock;
+    return victim->glyph;
 }
 bool noOutlines(bool bold, Region region)
 {
@@ -121,26 +153,43 @@ struct Cell
     int                       height{}, advance{}, left{}, top{}, width{}, rows{};
     float                     scale{};
     bool                      rasterized{};
+    std::uint64_t             lastUsed{};
     std::vector<std::uint8_t> coverage;
 };
 // Cache metrics separately from first paint: chat line breaking must not rasterize characters.
 Cell& cell(Selection glyph, int height)
 {
-    static thread_local std::array<Cell, 512> cache;
-    const auto                                hash =
-        (reinterpret_cast<std::uintptr_t>(glyph.face) >> 4) + unsigned(glyph.id) * 31u + unsigned(height) * 131u;
-    auto& c = cache[hash % cache.size()];
-    if (c.glyph.face == glyph.face && c.glyph.id == glyph.id && c.height == height)
-        return c;
+    static thread_local std::array<std::array<Cell, CacheWays>, CacheSets> cache{};
+    static thread_local std::uint64_t                                      lruClock{};
 
-    c.glyph              = glyph;
-    c.height             = height;
-    c.rasterized         = false;
-    const auto* f        = &glyph.face->info;
+    const auto          faceTag = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(glyph.face) >> 4);
+    const std::uint32_t key =
+        splitMix32(static_cast<std::uint32_t>(glyph.id) ^ (static_cast<std::uint32_t>(height) << 16)) ^ faceTag;
+    auto& set    = cache[splitMix32(key) & CacheSetMask];
+    auto* victim = &set[0];
+    for (auto& entry : set)
+    {
+        if (entry.glyph.face == glyph.face && entry.glyph.id == glyph.id && entry.height == height)
+        {
+            entry.lastUsed = ++lruClock;
+            return entry;
+        }
+        if (entry.lastUsed < victim->lastUsed)
+            victim = &entry;
+    }
+
+    // Reuse victim->coverage heap capacity in place instead of reallocating on eviction.
+    ++cacheStats.cellMisses;
+    auto& c      = *victim;
+    c.glyph      = glyph;
+    c.height     = height;
+    c.rasterized = false;
+    c.lastUsed   = ++lruClock;
+    const auto* f                 = &glyph.face->info;
     constexpr float baselineRatio = .79f;
     constexpr float emHeightRatio = .84f;
-    const int baseline = std::clamp(int(std::lround(height * baselineRatio)), 1, height);
-    int         x0{}, y0{}, x1{}, y1{}, advance{}, bearing{};
+    const int       baseline      = std::clamp(int(std::lround(height * baselineRatio)), 1, height);
+    int             x0{}, y0{}, x1{}, y1{}, advance{}, bearing{};
     stbtt_GetGlyphBox(f, glyph.id, &x0, &y0, &x1, &y1);
     // Same baseline for both families; retain tall accents/descenders inside the line box.
     c.scale = stbtt_ScaleForMappingEmToPixels(f, height * emHeightRatio);
@@ -165,6 +214,7 @@ void rasterize(Cell& c)
     stbtt_MakeGlyphBitmap(&c.glyph.face->info, c.coverage.data(), c.width, c.rows, c.width, c.scale, c.scale,
                           c.glyph.id);
     c.rasterized = true;
+    ++cacheStats.rasterizations;
 }
 
 struct Bounds
@@ -259,6 +309,10 @@ void draw(Cell& c, mu::pixel::Surface dst, std::int64_t x, std::int64_t y, mu::p
 bool HasOutline(char32_t cp, bool bold, Region region)
 {
     return select(cp, bold, region).face != nullptr;
+}
+GlyphCacheStats ThreadGlyphCacheStats()
+{
+    return cacheStats;
 }
 int MeasureLabel(std::wstring_view text, LabelFont font)
 {
