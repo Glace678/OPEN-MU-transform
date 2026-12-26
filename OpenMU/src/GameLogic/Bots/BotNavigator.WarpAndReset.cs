@@ -129,7 +129,7 @@ internal sealed partial class BotNavigator
     /// handler) and heading for a hunting ground that suits it again.
     /// </summary>
     /// <returns>True, if a reset was performed.</returns>
-    private async ValueTask<bool> TryResetCharacterAsync()
+    internal async ValueTask<bool> TryResetCharacterAsync()
     {
         if (BotPartyHandler.HasHumanCompanion(this._player))
         {
@@ -181,10 +181,7 @@ internal sealed partial class BotNavigator
         // reset player heads straight back out, and the point pool (queued by the reset handler into
         // the bot's AI tick) is invested before the next evaluation gets this far. Cleared
         // optimistically - if the queued reset refuses, the bot merely re-picks its hunting ground.
-        this._hasDestination = false;
-        this._travelPath = null;
-        this._homingTarget = null;
-        this._emptyGroundSince = null;
+        this.ResetNavigationState(null);
         this._lastWarpUtc = DateTime.MinValue;
         return true;
     }
@@ -534,9 +531,7 @@ internal sealed partial class BotNavigator
         // before it is judged, and without this every following tick would warp again.
         this._player.LastAttackUtc = DateTime.UtcNow;
         this._lastWarpUtc = DateTime.UtcNow;
-        this._hasDestination = false;
-        this._travelPath = null;
-        this._homingTarget = null;
+        this.ResetNavigationState(null);
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) warping to map {Map} (monsters ~{MonsterLevel}, fare {Fare} zen).",
             this._player.Name,

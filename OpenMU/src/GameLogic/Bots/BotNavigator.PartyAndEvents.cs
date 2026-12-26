@@ -83,8 +83,7 @@ internal sealed partial class BotNavigator
             return false;
         }
 
-        this._destination = deathSite;
-        this._hasDestination = true;
+        this.SetDestination(map, deathSite);
         if (!await this.TravelTowardAsync(map, deathSite, cancellationToken).ConfigureAwait(false))
         {
             // No walkable route back (e.g. the respawn gate is across a river) - drop the attempt
@@ -258,9 +257,7 @@ internal sealed partial class BotNavigator
                     ?? warpListGate) is { } leaderGate)
             {
                 this._lastWarpUtc = DateTime.UtcNow;
-                this._hasDestination = false;
-                this._travelPath = null;
-                this._homingTarget = null;
+                this.ResetNavigationState(null);
                 this._player.Logger.LogDebug(
                     "Bot {Character} following party leader {Leader} to map {Map}.",
                     this._player.Name,
@@ -275,8 +272,7 @@ internal sealed partial class BotNavigator
 
         if (this._player.GetDistanceTo(leader.Position) > FollowDistance)
         {
-            this._destination = leader.Position;
-            this._hasDestination = true;
+            this.SetDestination(map, leader.Position);
             await this.TravelTowardAsync(map, leader.Position, cancellationToken).ConfigureAwait(false);
             return true;
         }

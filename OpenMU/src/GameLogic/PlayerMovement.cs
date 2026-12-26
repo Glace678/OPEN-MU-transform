@@ -74,32 +74,43 @@ internal sealed class PlayerMovement : IDisposable
     /// <param name="steps">The steps.</param>
     public async ValueTask WalkToAsync(Point target, Memory<WalkingStep> steps)
     {
+        _ = await this.WalkToWithStepCountAsync(target, steps).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Walks to the specified target coordinates using the specified steps and returns how many steps were accepted.
+    /// </summary>
+    /// <param name="target">The target.</param>
+    /// <param name="steps">The steps.</param>
+    /// <returns>The accepted walkable step count, or 0 if the walk was rejected.</returns>
+    internal async ValueTask<int> WalkToWithStepCountAsync(Point target, Memory<WalkingStep> steps)
+    {
         var currentMap = this._player.CurrentMap;
         if (currentMap is null || this._player.IsTeleporting)
         {
-            return;
+            return 0;
         }
 
         if (this._player.Attributes is not { } attributes)
         {
-            return;
+            return 0;
         }
 
         if (attributes[Stats.IsFrozen] > 0 || attributes[Stats.IsStunned] > 0 || attributes[Stats.IsAsleep] > 0)
         {
-            return;
+            return 0;
         }
 
         if (steps.IsEmpty)
         {
-            return;
+            return 0;
         }
 
         await this._walker.StopAsync().ConfigureAwait(false);
 
         if (!await this.IsWalkRequestValidAsync(steps).ConfigureAwait(false))
         {
-            return;
+            return 0;
         }
 
         var requestedTarget = target;
@@ -110,7 +121,7 @@ internal sealed class PlayerMovement : IDisposable
                 "WalkToAsync: Player requested to walk to {0}, but the first path step is blocked. Resynchronizing client.",
                 requestedTarget);
             await this.ResynchronizeClientAsync().ConfigureAwait(false);
-            return;
+            return 0;
         }
 
         if (walkableStepCount < steps.Length)
@@ -130,6 +141,7 @@ internal sealed class PlayerMovement : IDisposable
         await this._walker.StartWalkAsync(token).ConfigureAwait(false);
 
         this._player.Logger.LogDebug("WalkToAsync: Observer Count: {0}", this._player.Observers.Count);
+        return walkableStepCount;
     }
 
     /// <summary>

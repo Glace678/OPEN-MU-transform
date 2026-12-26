@@ -155,8 +155,7 @@ internal sealed partial class BotNavigator
             return;
         }
 
-        this._destination = ground;
-        this._hasDestination = true;
+        this.SetDestination(map, ground);
         this._player.Logger.LogDebug(
             "Bot {Character} (level {Level}) heading to hunting ground {Ground} (monster level ~{MonsterLevel}).",
             this._player.Name,
