@@ -319,13 +319,11 @@ MU_ROUTE_FIELD(ReceiveCrywolfTankerHit, 10,
     LPPMSG_NOTIFY_REGION_MONSTER_ATTACK, btPointY)
 MU_ROUTE_FIELD(ReceiveCursedTempleEnterResult, 5,
     LPPMSG_RESULT_ENTER_CURSED_TEMPLE, Result)
-MU_ROUTE_FIELD(ReceiveCursedTempleInfo, 14,
-    LPPMSG_CURSED_TAMPLE_STATE, btPartyCount)
+MU_ROUTE_CHECKED(ReceiveCursedTempleInfo)
 MU_ROUTE_CHECKED(ReceiveCursedTempMagicResult)
 MU_ROUTE_FIELD(ReceiveCursedTempleEnterInfo, 10,
     LPPMSG_CURSED_TEMPLE_USER_COUNT, btUserCount)
-MU_ROUTE_FIELD(ReceiveCursedTempleGameResult, 7,
-    LPPMSG_CURSED_TEMPLE_RESULT, btUserCount)
+MU_ROUTE_CHECKED(ReceiveCursedTempleGameResult)
 MU_ROUTE_FIELD(ReceiveCursedTempSkillPoint, 5,
     LPPMSG_CURSED_TEMPLE_SKILL_POINT, btSkillPoint)
 MU_ROUTE_FIELD(ReceiveCursedTempSkillEnd, 8,

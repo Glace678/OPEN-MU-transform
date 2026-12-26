@@ -97,6 +97,13 @@ inline std::uint32_t ReadU32BE(std::span<const BYTE> bytes, std::size_t offset)
            (std::uint32_t{bytes[offset + 2]} << 8) | std::uint32_t{bytes[offset + 3]};
 }
 
+inline bool HasShortSubHeader(std::span<const BYTE> bytes, BYTE head, BYTE sub, std::size_t minBytes)
+{
+    return bytes.size() >= minBytes && bytes.size() == bytes[1] &&
+           (bytes[0] == 0xC1 || bytes[0] == 0xC3) &&
+           bytes[HeadOffset] == head && bytes[SubOffset] == sub;
+}
+
 struct C2ListFormat
 {
     BYTE head;
@@ -256,6 +263,89 @@ std::optional<std::size_t> ReadCastleNpc(std::span<const BYTE> bytes, const Shor
     return PMSG_CURSED_TEMPLE_USE_MAGIC_RESULT{
         Detail::ReadHeader2(bytes), bytes[4], bytes[5], bytes[6],
         Detail::ReadU16(bytes, source), Detail::ReadU16(bytes, source + 2)};
+}
+
+inline constexpr std::size_t MaxTemplePartyMembers = 5;
+inline constexpr std::size_t MaxTempleResultPlayers = 14;
+
+struct TempleStateUpdate
+{
+    PMSG_CURSED_TAMPLE_STATE header{};
+    std::array<PMSG_CURSED_TAMPLE_PARTY_POS, MaxTemplePartyMembers> party{};
+    std::size_t partyCount = 0;
+
+    [[nodiscard]] std::span<const PMSG_CURSED_TAMPLE_PARTY_POS> PartyMembers() const
+    {
+        return {party.data(), partyCount};
+    }
+};
+
+// OpenMU IllusionTempleState (0xBF/0x01): 14-byte header + partyCount * 5-byte entries.
+[[nodiscard]] inline std::optional<TempleStateUpdate> ReadTempleState(std::span<const BYTE> bytes)
+{
+    constexpr std::size_t HeaderBytes = 14;
+    constexpr std::size_t EntryBytes = 5;
+    if (!Detail::HasShortSubHeader(bytes, 0xBF, 0x01, HeaderBytes))
+        return std::nullopt;
+    const std::size_t partyCount = bytes[13];
+    if (partyCount > MaxTemplePartyMembers || bytes.size() < HeaderBytes + partyCount * EntryBytes)
+        return std::nullopt;
+
+    TempleStateUpdate update{};
+    update.header = PMSG_CURSED_TAMPLE_STATE{
+        Detail::ReadHeader2(bytes), Detail::ReadU16(bytes, 4), Detail::ReadU16(bytes, 6),
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13]};
+    update.partyCount = partyCount;
+    for (std::size_t i = 0; i < partyCount; ++i)
+    {
+        const std::size_t offset = HeaderBytes + i * EntryBytes;
+        update.party[i] = PMSG_CURSED_TAMPLE_PARTY_POS{
+            Detail::ReadU16(bytes, offset), bytes[offset + 2], bytes[offset + 3], bytes[offset + 4]};
+    }
+    return update;
+}
+
+struct TempleResultUpdate
+{
+    PMSG_CURSED_TEMPLE_RESULT header{};
+    std::array<PMSG_CURSED_TEMPLE_USER_ADD_EXP, MaxTempleResultPlayers> players{};
+    std::size_t playerCount = 0;
+
+    [[nodiscard]] std::span<const PMSG_CURSED_TEMPLE_USER_ADD_EXP> Players() const
+    {
+        return {players.data(), playerCount};
+    }
+};
+
+// OpenMU IllusionTempleResult (0xBF/0x04): 10-byte header (3 reserved bytes at 7..9) + playerCount * 17-byte entries.
+[[nodiscard]] inline std::optional<TempleResultUpdate> ReadTempleResult(std::span<const BYTE> bytes)
+{
+    constexpr std::size_t HeaderBytes = 10;
+    constexpr std::size_t EntryBytes = 17;
+    constexpr std::size_t NameBytes = 10;
+    constexpr std::size_t ExpOffset = 13;
+    static_assert(sizeof(PMSG_CURSED_TEMPLE_USER_ADD_EXP::GameId) == NameBytes);
+    static_assert((255 - HeaderBytes) / EntryBytes == MaxTempleResultPlayers);
+    if (!Detail::HasShortSubHeader(bytes, 0xBF, 0x04, HeaderBytes))
+        return std::nullopt;
+    const std::size_t playerCount = bytes[6];
+    if (playerCount > MaxTempleResultPlayers || bytes.size() < HeaderBytes + playerCount * EntryBytes)
+        return std::nullopt;
+
+    TempleResultUpdate update{};
+    update.header = PMSG_CURSED_TEMPLE_RESULT{Detail::ReadHeader2(bytes), bytes[4], bytes[5], bytes[6]};
+    update.playerCount = playerCount;
+    for (std::size_t i = 0; i < playerCount; ++i)
+    {
+        const std::size_t offset = HeaderBytes + i * EntryBytes;
+        auto& entry = update.players[i];
+        std::memcpy(entry.GameId, bytes.data() + offset, NameBytes);
+        entry.byMapNumber = bytes[offset + 10];
+        entry.btTeam = bytes[offset + 11];
+        entry.btClass = static_cast<SERVER_CLASS_TYPE>(bytes[offset + 12]);
+        entry.nAddExp = Detail::ReadInt(bytes, offset + ExpOffset);
+    }
+    return update;
 }
 
 [[nodiscard]] inline std::optional<FS_LETTER_ALERT> ReadLetter(std::span<const BYTE> bytes)
