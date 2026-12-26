@@ -4,8 +4,46 @@
 
 using namespace SEASON3B;
 
+namespace
+{
+// Reuses m_scratchSnapshot on non-reentrant frames to avoid heap allocations;
+// nested dispatch calls fall back to a local copy so outer iteration stays valid.
+class DispatchSnapshotGuard
+{
+public:
+    DispatchSnapshotGuard(int& dispatchDepth, std::vector<SEASON3B::CNewUIObj*>& scratchSnapshot,
+                          const std::vector<SEASON3B::CNewUIObj*>& orderedSource)
+        : m_dispatchDepth(dispatchDepth), m_activeSnapshot(nullptr)
+    {
+        if (m_dispatchDepth == 0)
+        {
+            scratchSnapshot.assign(orderedSource.begin(), orderedSource.end());
+            m_activeSnapshot = &scratchSnapshot;
+        }
+        else
+        {
+            m_reentrantSnapshot.assign(orderedSource.begin(), orderedSource.end());
+            m_activeSnapshot = &m_reentrantSnapshot;
+        }
+        ++m_dispatchDepth;
+    }
+
+    ~DispatchSnapshotGuard() { --m_dispatchDepth; }
+
+    const std::vector<SEASON3B::CNewUIObj*>& Items() const { return *m_activeSnapshot; }
+
+private:
+    int&                                     m_dispatchDepth;
+    std::vector<SEASON3B::CNewUIObj*>        m_reentrantSnapshot;
+    const std::vector<SEASON3B::CNewUIObj*>* m_activeSnapshot;
+};
+}  // namespace
+
 SEASON3B::CNewUIManager::CNewUIManager()
 {
+    m_orderDirty        = false;
+    m_membershipVersion = 0;
+    m_dispatchDepth     = 0;
     m_pActiveMouseUIObj = NULL;
     m_pActiveKeyUIObj   = NULL;
 #ifdef PBG_MOD_STAMINA_UI
@@ -28,6 +66,9 @@ void SEASON3B::CNewUIManager::AddUIObj(DWORD dwKey, CNewUIObj* pUIObj)
     {
         m_vecUI.push_back(pUIObj);
         m_mapUI.insert(type_map_uibase::value_type(dwKey, pUIObj));
+        m_liveSet.insert(pUIObj);
+        m_orderDirty = true;
+        ++m_membershipVersion;
     }
 }
 
@@ -44,7 +85,13 @@ void SEASON3B::CNewUIManager::RemoveUIObj(DWORD dwKey)
         auto vi = std::find(m_vecUI.begin(), m_vecUI.end(), pRemoved);
         if (vi != m_vecUI.end())
         {
-            m_vecUI.erase(vi);
+            vi = m_vecUI.erase(vi);
+            if (std::find(vi, m_vecUI.end(), pRemoved) == m_vecUI.end())
+            {
+                m_liveSet.erase(pRemoved);
+            }
+            m_orderDirty = true;
+            ++m_membershipVersion;
         }
         m_mapUI.erase(mi);
     }
@@ -70,7 +117,13 @@ void SEASON3B::CNewUIManager::RemoveUIObj(CNewUIObj* pUIObj)
     auto vi = std::find(m_vecUI.begin(), m_vecUI.end(), pUIObj);
     if (vi != m_vecUI.end())
     {
-        m_vecUI.erase(vi);
+        vi = m_vecUI.erase(vi);
+        if (std::find(vi, m_vecUI.end(), pUIObj) == m_vecUI.end())
+        {
+            m_liveSet.erase(pUIObj);
+        }
+        m_orderDirty = true;
+        ++m_membershipVersion;
     }
 }
 
@@ -107,6 +160,49 @@ void SEASON3B::CNewUIManager::RemoveAllUIObjs()
 #endif  // defined(_DEBUG)
     m_vecUI.clear();
     m_mapUI.clear();
+    m_liveSet.clear();
+    m_layerOrderAsc.clear();
+    m_layerOrderDesc.clear();
+    m_keyOrderDesc.clear();
+    m_orderDirty = false;
+    ++m_membershipVersion;
+}
+
+void SEASON3B::CNewUIManager::MarkOrderDirty()
+{
+    m_orderDirty = true;
+}
+
+void SEASON3B::CNewUIManager::EnsureOrderCache()
+{
+    if (!m_orderDirty)
+    {
+        return;
+    }
+
+    m_layerOrderAsc.assign(m_vecUI.begin(), m_vecUI.end());
+    std::sort(m_layerOrderAsc.begin(), m_layerOrderAsc.end(), CompareLayerDepth);
+
+    m_layerOrderDesc.assign(m_vecUI.begin(), m_vecUI.end());
+    std::sort(m_layerOrderDesc.begin(), m_layerOrderDesc.end(), CompareLayerDepthReverse);
+
+    m_keyOrderDesc.assign(m_vecUI.begin(), m_vecUI.end());
+    std::sort(m_keyOrderDesc.begin(), m_keyOrderDesc.end(), CompareKeyEventOrder);
+
+    m_orderDirty = false;
+}
+
+bool SEASON3B::CNewUIManager::IsLiveUIObj(CNewUIObj* pUIObj, std::uint64_t snapshotVersion) const
+{
+    if (pUIObj == NULL)
+    {
+        return false;
+    }
+    if (m_membershipVersion == snapshotVersion)
+    {
+        return true;
+    }
+    return m_liveSet.count(pUIObj) != 0;
 }
 
 CNewUIObj* SEASON3B::CNewUIManager::FindUIObj(DWORD dwKey)
@@ -121,26 +217,23 @@ bool SEASON3B::CNewUIManager::UpdateMouseEvent()
 {
     m_pActiveMouseUIObj = NULL;
 
-    std::sort(m_vecUI.begin(), m_vecUI.end(), CompareLayerDepthReverse);
-    auto vecUI = m_vecUI;
+    EnsureOrderCache();
+    const std::uint64_t   snapshotVersion = m_membershipVersion;
+    DispatchSnapshotGuard snapshot(m_dispatchDepth, m_scratchSnapshot, m_layerOrderDesc);
 
-    auto vi = vecUI.begin();
-    for (; vi != vecUI.end(); vi++)
+    for (CNewUIObj* obj_backup : snapshot.Items())
     {
-        CNewUIObj* obj_backup = (*vi);
-        if (obj_backup == NULL || std::find(m_vecUI.begin(), m_vecUI.end(), obj_backup) == m_vecUI.end())
+        if (!IsLiveUIObj(obj_backup, snapshotVersion))
             continue;
 
-        if (obj_backup->IsVisible())
-        {
-            bool bResult = obj_backup->UpdateMouseEvent();
+        if (!obj_backup->IsVisible())
+            continue;
 
-            if (bResult == false)
-            {
-                if (std::find(m_vecUI.begin(), m_vecUI.end(), obj_backup) != m_vecUI.end())
-                    m_pActiveMouseUIObj = obj_backup;
-                return false;
-            }
+        if (obj_backup->UpdateMouseEvent() == false)
+        {
+            if (IsLiveUIObj(obj_backup, snapshotVersion))
+                m_pActiveMouseUIObj = obj_backup;
+            return false;
         }
     }
 
@@ -150,9 +243,9 @@ bool SEASON3B::CNewUIManager::UpdateMouseEvent()
 bool SEASON3B::CNewUIManager::UpdateKeyEvent()
 {
     m_pActiveKeyUIObj = NULL;
-    std::sort(m_vecUI.begin(), m_vecUI.end(), CompareKeyEventOrder);
-
-    auto vecUI = m_vecUI;
+    EnsureOrderCache();
+    const std::uint64_t   snapshotVersion = m_membershipVersion;
+    DispatchSnapshotGuard snapshot(m_dispatchDepth, m_scratchSnapshot, m_keyOrderDesc);
 
     // Portable text fields (issue #447) don't take Win32 focus, so GetFocus()
     // can't tell which widget owns the keyboard. When a field is focused, use
@@ -162,11 +255,9 @@ bool SEASON3B::CNewUIManager::UpdateKeyEvent()
     CUITextInputBox* pFocusedField = CUITextInputBox::GetFocusedPortable();
     const HWND       hFocus        = pFocusedField ? reinterpret_cast<HWND>(pFocusedField) : GetFocus();
 
-    auto vi = vecUI.begin();
-    for (; vi != vecUI.end(); vi++)
+    for (CNewUIObj* pUIObj : snapshot.Items())
     {
-        CNewUIObj* pUIObj = (*vi);
-        if (pUIObj == NULL || std::find(m_vecUI.begin(), m_vecUI.end(), pUIObj) == m_vecUI.end())
+        if (!IsLiveUIObj(pUIObj, snapshotVersion))
             continue;
 
         HWND hRelatedWnd = pUIObj->GetRelatedWnd();
@@ -175,16 +266,14 @@ bool SEASON3B::CNewUIManager::UpdateKeyEvent()
             hRelatedWnd = g_hWnd;
         }
 
-        HWND hWnd = hFocus;
+        if (!pUIObj->IsEnabled() || hFocus != hRelatedWnd)
+            continue;
 
-        if (pUIObj->IsEnabled() && hWnd == hRelatedWnd)
+        if (false == pUIObj->UpdateKeyEvent())
         {
-            if (false == pUIObj->UpdateKeyEvent())
-            {
-                if (std::find(m_vecUI.begin(), m_vecUI.end(), pUIObj) != m_vecUI.end())
-                    m_pActiveKeyUIObj = pUIObj;
-                return false;  //. stop calling UpdateKeyEvent functions
-            }
+            if (IsLiveUIObj(pUIObj, snapshotVersion))
+                m_pActiveKeyUIObj = pUIObj;
+            return false;  //. stop calling UpdateKeyEvent functions
         }
     }
     return true;
@@ -192,22 +281,21 @@ bool SEASON3B::CNewUIManager::UpdateKeyEvent()
 
 bool SEASON3B::CNewUIManager::Update()
 {
-    std::sort(m_vecUI.begin(), m_vecUI.end(), CompareLayerDepth);
-    auto vecUI = m_vecUI;
+    EnsureOrderCache();
+    const std::uint64_t   snapshotVersion = m_membershipVersion;
+    DispatchSnapshotGuard snapshot(m_dispatchDepth, m_scratchSnapshot, m_layerOrderAsc);
 
-    auto vi = vecUI.begin();
-    for (; vi != vecUI.end(); vi++)
+    for (CNewUIObj* pUIObj : snapshot.Items())
     {
-        CNewUIObj* pUIObj = (*vi);
-        if (pUIObj == NULL || std::find(m_vecUI.begin(), m_vecUI.end(), pUIObj) == m_vecUI.end())
+        if (!IsLiveUIObj(pUIObj, snapshotVersion))
             continue;
 
-        if (pUIObj->IsEnabled())
+        if (!pUIObj->IsEnabled())
+            continue;
+
+        if (false == pUIObj->Update())
         {
-            if (false == pUIObj->Update())
-            {
-                return false;  //. stop calling Update functions
-            }
+            return false;  //. stop calling Update functions
         }
     }
 
@@ -216,14 +304,13 @@ bool SEASON3B::CNewUIManager::Update()
 
 bool SEASON3B::CNewUIManager::Render()
 {
-    std::sort(m_vecUI.begin(), m_vecUI.end(), CompareLayerDepth);
-    auto vecUI = m_vecUI;
+    EnsureOrderCache();
+    const std::uint64_t   snapshotVersion = m_membershipVersion;
+    DispatchSnapshotGuard snapshot(m_dispatchDepth, m_scratchSnapshot, m_layerOrderAsc);
 
-    auto vi = vecUI.begin();
-    for (; vi != vecUI.end(); vi++)
+    for (CNewUIObj* pUIObj : snapshot.Items())
     {
-        CNewUIObj* pUIObj = (*vi);
-        if (pUIObj == NULL || std::find(m_vecUI.begin(), m_vecUI.end(), pUIObj) == m_vecUI.end())
+        if (!IsLiveUIObj(pUIObj, snapshotVersion))
             continue;
 
         if (pUIObj->IsVisible())

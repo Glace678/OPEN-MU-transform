@@ -8,6 +8,8 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#include <cstdint>
+#include <unordered_set>
 
 #include "UI/NewUI/NewUIBase.h"
 
@@ -18,8 +20,16 @@ class CNewUIManager
     typedef std::vector<CNewUIObj*>     type_vector_uibase;
     typedef std::map<DWORD, CNewUIObj*> type_map_uibase;
 
-    type_vector_uibase m_vecUI;  //. for rendering and updating
-    type_map_uibase    m_mapUI;  //. for managing
+    type_vector_uibase            m_vecUI;  //. for rendering and updating
+    type_map_uibase               m_mapUI;  //. for managing
+    type_vector_uibase            m_layerOrderAsc;
+    type_vector_uibase            m_layerOrderDesc;
+    type_vector_uibase            m_keyOrderDesc;
+    std::unordered_set<CNewUIObj*> m_liveSet;
+    type_vector_uibase            m_scratchSnapshot;
+    bool                          m_orderDirty;
+    std::uint64_t                 m_membershipVersion;
+    int                           m_dispatchDepth;
 
     CNewUIObj *m_pActiveMouseUIObj, *m_pActiveKeyUIObj;
 #ifdef PBG_MOD_STAMINA_UI
@@ -33,6 +43,7 @@ public:
     void RemoveUIObj(DWORD dwKey);
     void RemoveUIObj(CNewUIObj* pUIObj);
     void RemoveAllUIObjs();
+    void MarkOrderDirty();
 
     void ReleaseAllUIObj();
 
@@ -61,6 +72,9 @@ public:
 #endif  //PBG_MOD_STAMINA_UI
 
 protected:
+    void EnsureOrderCache();
+    bool IsLiveUIObj(CNewUIObj* pUIObj, std::uint64_t snapshotVersion) const;
+
     static bool CompareLayerDepth(INewUIBase* pObj1, INewUIBase* pObj2);
     static bool CompareLayerDepthReverse(INewUIBase* pObj1, INewUIBase* pObj2);
     static bool CompareKeyEventOrder(INewUIBase* pObj1, INewUIBase* pObj2);
