@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "UI/Widgets/GaugeBar.h"
 #include "UI/Widgets/Win.h"
 #include "Character/CharacterFooterLayout.h"
 #include "UI/NewUI/HUD/HudHeartbeatCadence.h"
@@ -262,4 +263,133 @@ TEST_CASE("HUD heartbeat is a single update event, independent of frames and tic
     CHECK_FALSE(beat.Update(1001u, 0, 100));
     CHECK(beat.Update(1001u, 19, 100));
     CHECK_FALSE(beat.Update(2001u, 0, 0));
+}
+
+TEST_CASE("CGaugeBar hitboxes and getters match live PanelCanvas device coords across widescreen and art scales")
+{
+    struct GaugeCase
+    {
+        int   screenWidthPx;
+        int   screenHeightPx;
+        float artScale;
+    };
+
+    constexpr std::array cases{
+        GaugeCase{800, 600, 1.0f},   GaugeCase{1280, 720, 1.0f},  GaugeCase{1920, 1080, 1.0f},
+        GaugeCase{2560, 1440, 1.0f}, GaugeCase{3440, 1440, 1.0f}, GaugeCase{3840, 2160, 1.0f},
+        GaugeCase{3840, 2160, 2.0f},
+    };
+    constexpr int   gaugeArtWidth  = 160;
+    constexpr int   gaugeArtHeight = 4;
+    constexpr float originArtX     = 240.0f;
+    constexpr float originArtY     = 180.0f;
+
+    for (const auto& tc : cases)
+    {
+        CAPTURE(tc.screenWidthPx);
+        CAPTURE(tc.screenHeightPx);
+        CAPTURE(tc.artScale);
+
+        const float rateX = static_cast<float>(tc.screenWidthPx) / 640.0f;
+        const float rateY = static_cast<float>(tc.screenHeightPx) / 480.0f;
+        ResolutionScope resolution(rateX, rateY);
+
+        CGaugeBar gauge;
+        gauge.Create(gaugeArtWidth, gaugeArtHeight, -1, nullptr, 0, 0, -1, true, tc.artScale, tc.artScale);
+        gauge.SetCenteredArt(true);
+        gauge.SetPositionArt(originArtX, originArtY);
+        gauge.Show(true);
+
+        const auto canvas        = UI::Layout::PanelCanvas::ForRates(rateX, rateY);
+        const int  expectedLeft  = static_cast<int>(canvas.X(originArtX * tc.artScale) * rateX);
+        const int  expectedRight = static_cast<int>(canvas.X((originArtX + gaugeArtWidth) * tc.artScale) * rateX);
+        const int  expectedTop   = static_cast<int>(originArtY * tc.artScale * rateY);
+        const int  expectedBot   = static_cast<int>((originArtY + gaugeArtHeight) * tc.artScale * rateY);
+
+        CHECK(gauge.GetXPos() == expectedLeft);
+        CHECK(gauge.GetYPos() == expectedTop);
+        CHECK(gauge.GetWidth() == expectedRight - expectedLeft);
+        CHECK(gauge.GetHeight() == expectedBot - expectedTop);
+
+        for (const auto inside : std::array{POINT{expectedLeft, expectedTop}, POINT{expectedRight - 1, expectedBot - 1}})
+        {
+            CInput::Instance().SetCursorDevice(inside.x, inside.y);
+            CHECK(gauge.CursorInObject());
+        }
+        for (const auto outside : std::array{POINT{expectedLeft - 1, expectedTop}, POINT{expectedLeft, expectedTop - 1},
+                                             POINT{expectedRight, expectedTop}, POINT{expectedLeft, expectedBot}})
+        {
+            CInput::Instance().SetCursorDevice(outside.x, outside.y);
+            CHECK_FALSE(gauge.CursorInObject());
+        }
+    }
+}
+
+TEST_CASE("CGaugeBar has zero drift after 1280x720 to 3840x2160 resize across all gauge modes")
+{
+    constexpr float originArtX     = 240.0f;
+    constexpr float originArtY     = 180.0f;
+    constexpr int   gaugeArtWidth  = 160;
+    constexpr int   gaugeArtHeight = 12;
+
+    ResolutionScope resolution(1280.0f / 640.0f, 720.0f / 480.0f);
+
+    // Mode 1: gauge-only (matches CServerSelWin::m_aServerGauge)
+    CGaugeBar gaugeOnly;
+    gaugeOnly.Create(gaugeArtWidth, gaugeArtHeight, -1);
+    gaugeOnly.SetCenteredArt(true);
+    gaugeOnly.SetPositionArt(originArtX, originArtY);
+    gaugeOnly.Show(true);
+
+    // Mode 2: response-size fallback (nBackTexID < 0, nBackWidth/Height > 0)
+    CGaugeBar responseBar;
+    responseBar.SetCenteredArt(true);
+    responseBar.Create(gaugeArtWidth, gaugeArtHeight, -1, nullptr, 180, 20, -1);
+    responseBar.SetPositionArt(originArtX, originArtY);
+    responseBar.Show(true);
+
+    // Mode 3: background sprite (nBackTexID >= 0)
+    CGaugeBar backgroundBar;
+    backgroundBar.SetCenteredArt(true);
+    backgroundBar.Create(gaugeArtWidth, gaugeArtHeight, -1, nullptr, 180, 20, 1);
+    backgroundBar.SetPositionArt(originArtX, originArtY);
+    backgroundBar.Show(true);
+
+    // Resize 1280x720 -> 3840x2160 without calling SetPositionArt again.
+    g_fScreenRate_x = 3840.0f / 640.0f;
+    g_fScreenRate_y = 2160.0f / 480.0f;
+    CSprite::RefreshAllResolutionScales();
+
+    const auto canvas       = UI::Layout::PanelCanvas::ForRates(g_fScreenRate_x, g_fScreenRate_y);
+    const int  expectedX    = static_cast<int>(canvas.X(originArtX) * g_fScreenRate_x);
+    const int  expectedY    = static_cast<int>(originArtY * g_fScreenRate_y);
+    const int  expectedW160 = static_cast<int>(canvas.X(originArtX + gaugeArtWidth) * g_fScreenRate_x) - expectedX;
+    const int  expectedH12  = static_cast<int>((originArtY + gaugeArtHeight) * g_fScreenRate_y) - expectedY;
+    const int  expectedW180 = static_cast<int>(canvas.X(originArtX + 180.0f) * g_fScreenRate_x) - expectedX;
+    const int  expectedH20  = static_cast<int>((originArtY + 20.0f) * g_fScreenRate_y) - expectedY;
+
+    CHECK(gaugeOnly.GetXPos() == expectedX);
+    CHECK(gaugeOnly.GetYPos() == expectedY);
+    CHECK(gaugeOnly.GetWidth() == expectedW160);
+    CHECK(gaugeOnly.GetHeight() == expectedH12);
+    CInput::Instance().SetCursorDevice(expectedX + expectedW160 - 1, expectedY + expectedH12 - 1);
+    CHECK(gaugeOnly.CursorInObject());
+    CInput::Instance().SetCursorDevice(expectedX + expectedW160, expectedY);
+    CHECK_FALSE(gaugeOnly.CursorInObject());
+
+    CHECK(responseBar.GetXPos() == expectedX);
+    CHECK(responseBar.GetYPos() == expectedY);
+    CHECK(responseBar.GetWidth() == expectedW180);
+    CHECK(responseBar.GetHeight() == expectedH20);
+    CHECK(backgroundBar.GetXPos() == expectedX);
+    CHECK(backgroundBar.GetYPos() == expectedY);
+    CHECK(backgroundBar.GetWidth() == expectedW180);
+    CHECK(backgroundBar.GetHeight() == expectedH20);
+
+    CInput::Instance().SetCursorDevice(expectedX + expectedW180 - 1, expectedY + expectedH20 - 1);
+    CHECK(responseBar.CursorInObject());
+    CHECK(backgroundBar.CursorInObject());
+    CInput::Instance().SetCursorDevice(expectedX + expectedW180, expectedY);
+    CHECK_FALSE(responseBar.CursorInObject());
+    CHECK_FALSE(backgroundBar.CursorInObject());
 }

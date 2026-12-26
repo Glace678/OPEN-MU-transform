@@ -31,8 +31,9 @@ protected:
     Rect                     m_gaugeRect;
     std::unique_ptr<CSprite> m_backgroundSprite;
     std::optional<GaugeSize> m_responseSize;
-    int                      m_nXPos{0};
-    int                      m_nYPos{0};
+    float                    m_artPosX{0.0f};
+    float                    m_artPosY{0.0f};
+    bool                     m_centeredArt{false};
 
 public:
     CGaugeBar();
@@ -45,14 +46,15 @@ public:
     void Release();
     void SetCenteredArt(bool enabled)
     {
+        m_centeredArt = enabled;
         m_sprGauge.SetCenteredArt(enabled);
         if (m_backgroundSprite)
             m_backgroundSprite->SetCenteredArt(enabled);
     }
     void SetPosition(int nXCoord, int nYCoord);
     void SetPositionArt(float fXCoord, float fYCoord);
-    int  GetXPos() const { return m_nXPos; }
-    int  GetYPos() const { return m_nYPos; }
+    int  GetXPos() const;
+    int  GetYPos() const;
     int  GetWidth() const;
     int  GetHeight() const;
     void SetValue(std::uint32_t dwNow, std::uint32_t dwTotal);
@@ -64,8 +66,8 @@ public:
     void Render();
 
 private:
+    Rect        ActiveArtRect() const;
+    Rect        DeviceRect() const;
     static Rect ConvertRect(const RECT& source);
-    static Rect ScaleRect(const Rect& rect, float scaleX, float scaleY);
-    static Rect OffsetRect(const Rect& rect, int offsetX, int offsetY);
     static bool Contains(const Rect& rect, long x, long y);
 };
