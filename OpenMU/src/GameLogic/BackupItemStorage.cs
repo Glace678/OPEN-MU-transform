@@ -9,7 +9,7 @@ namespace MUnique.OpenMU.GameLogic;
 /// </summary>
 public class BackupItemStorage
 {
-    private readonly IList<(Item Item, byte Slot)> _initialItemStates;
+    private readonly IList<(Item Item, byte Slot, double Durability)> _initialItemStates;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BackupItemStorage"/> class.
@@ -21,7 +21,7 @@ public class BackupItemStorage
         items.AddRange(itemStorage.Items);
         this.Items = items;
         this.Money = itemStorage.Money;
-        this._initialItemStates = this.Items.Select(item => (item, item.ItemSlot)).ToList();
+        this._initialItemStates = this.Items.Select(item => (item, item.ItemSlot, item.Durability)).ToList();
     }
 
     /// <summary>
@@ -39,6 +39,10 @@ public class BackupItemStorage
     /// </summary>
     public void RestoreItemStates()
     {
-        this._initialItemStates.ForEach(state => state.Item.ItemSlot = state.Slot);
+        foreach (var state in this._initialItemStates)
+        {
+            state.Item.ItemSlot = state.Slot;
+            state.Item.Durability = state.Durability;
+        }
     }
 }

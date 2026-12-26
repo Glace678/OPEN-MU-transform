@@ -301,6 +301,56 @@ public class TradeTest
         Assert.That(partnerStorage.Items, Has.None.SameAs(traderItem));
     }
 
+    /// <summary>
+    /// Verifies that backup restore reverts both item slot and durability on trade cancel and disconnect restore.
+    /// </summary>
+    [Test]
+    public async ValueTask TradeCancelAndDisconnectRestoreItemSlotAndDurabilityAsync()
+    {
+        var trader1 = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var trader2 = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var tradedItem = this.GetItem();
+        tradedItem.Definition!.Durability = 10;
+        tradedItem.Durability = 4;
+        await trader1.Inventory!.AddItemAsync(20, tradedItem).ConfigureAwait(false);
+
+        var tradeRequestAction = new TradeRequestAction();
+        var tradeAcceptAction = new TradeAcceptAction();
+        await tradeRequestAction.RequestTradeAsync(trader1, trader2).ConfigureAwait(false);
+        await tradeAcceptAction.HandleTradeAcceptAsync(trader2, true).ConfigureAwait(false);
+
+        await trader1.Inventory.RemoveItemAsync(tradedItem).ConfigureAwait(false);
+        await trader1.Inventory.AddItemAsync(22, tradedItem).ConfigureAwait(false);
+        tradedItem.Durability = 9;
+
+        var cancelAction = new TradeCancelAction();
+        await cancelAction.CancelTradeAsync(trader1).ConfigureAwait(false);
+
+        Assert.That(trader1.BackupInventory, Is.Null);
+        Assert.That(trader1.Inventory.GetItem(20), Is.SameAs(tradedItem));
+        Assert.That(tradedItem.ItemSlot, Is.EqualTo(20));
+        Assert.That(tradedItem.Durability, Is.EqualTo(4));
+
+        var disconnectingPlayer = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var selectedCharacter = disconnectingPlayer.SelectedCharacter!;
+        var disconnectItem = this.GetItem();
+        disconnectItem.Definition!.Durability = 10;
+        disconnectItem.Durability = 4;
+        await disconnectingPlayer.Inventory!.AddItemAsync(20, disconnectItem).ConfigureAwait(false);
+        disconnectingPlayer.BackupInventory = new BackupItemStorage(disconnectingPlayer.Inventory.ItemStorage);
+
+        await disconnectingPlayer.Inventory.RemoveItemAsync(disconnectItem).ConfigureAwait(false);
+        await disconnectingPlayer.Inventory.AddItemAsync(22, disconnectItem).ConfigureAwait(false);
+        disconnectItem.Durability = 9;
+
+        await disconnectingPlayer.RemoveFromGameAsync().ConfigureAwait(false);
+
+        Assert.That(disconnectingPlayer.BackupInventory, Is.Null);
+        Assert.That(disconnectItem.ItemSlot, Is.EqualTo(20));
+        Assert.That(disconnectItem.Durability, Is.EqualTo(4));
+        Assert.That(selectedCharacter.Inventory!.Items, Has.One.SameAs(disconnectItem));
+    }
+
     private TrackedItem GetTrackedItem(byte width = 1, byte height = 1)
     {
         return new TrackedItem
