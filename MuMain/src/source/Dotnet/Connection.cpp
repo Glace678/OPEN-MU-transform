@@ -159,6 +159,7 @@ void Connection::DrainIncomingPackets(void (*processor)(const BYTE*, int32_t))
 {
     Network::IncomingPacketQueue::Instance().DrainTo(processor);
     Network::QueuedPacketCallbacks::Instance().Drain();
+    FinalizeDrainedDisconnects();
 }
 
 bool Connection::IsConnected()
@@ -168,6 +169,11 @@ bool Connection::IsConnected()
 
 void Connection::Send(const BYTE* data, const int32_t size)
 {
+    if (this->_remoteDisconnected.load(std::memory_order_acquire))
+    {
+        return;
+    }
+
     const int32_t handle = this->_handle.load(std::memory_order_acquire);
     if (handle <= 0 || data == nullptr || size <= 0)
     {
@@ -208,11 +214,56 @@ void Connection::Close()
     }
 }
 
+bool Connection::HasPendingIncomingPackets() const
+{
+    if (_callbackInbox)
+    {
+        return Network::QueuedPacketCallbacks::Instance().HasPending(_callbackInbox);
+    }
+    if (_inboxHandle != 0)
+    {
+        return Network::IncomingPacketQueue::Instance().HasPending(_inboxHandle);
+    }
+    return false;
+}
+
+void Connection::FinalizeDrainedDisconnects()
+{
+    std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
+    for (auto it = connections.begin(); it != connections.end();)
+    {
+        Connection* connection = it->second;
+        if (connection != nullptr &&
+            connection->_remoteDisconnected.load(std::memory_order_acquire) &&
+            !connection->HasPendingIncomingPackets())
+        {
+            connection->_handle.store(0, std::memory_order_release);
+            it = connections.erase(it);
+            continue;
+        }
+        ++it;
+    }
+}
+
 void Connection::OnDisconnected()
 {
-    Network::QueuedPacketCallbacks::Instance().Close(_callbackInbox);
+    this->_remoteDisconnected.store(true, std::memory_order_release);
+    if (_callbackInbox)
+    {
+        Network::QueuedPacketCallbacks::Instance().HalfClose(_callbackInbox);
+    }
+    if (_inboxHandle != 0)
+    {
+        Network::IncomingPacketQueue::Instance().HalfClose(_inboxHandle);
+    }
+
     std::lock_guard<std::recursive_mutex> lock(g_connectionsMutex);
-    const int32_t                         handle = this->_handle.exchange(0, std::memory_order_acq_rel);
+    if (HasPendingIncomingPackets())
+    {
+        return;
+    }
+
+    const int32_t handle = this->_handle.exchange(0, std::memory_order_acq_rel);
     if (handle <= 0)
     {
         return;

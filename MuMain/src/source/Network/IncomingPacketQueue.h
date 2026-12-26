@@ -23,8 +23,11 @@ public:
 
     // Open and close are lifecycle operations. A late close cannot invalidate
     // a newer handle, and replacing a session wakes producers of the old one.
+    // HalfClose stops new pushes on remote disconnect while letting queued packets drain.
     void Open(std::int32_t handle);
+    void HalfClose(std::int32_t handle);
     void Close(std::int32_t handle);
+    bool HasPending(std::int32_t handle);
     void Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size);
 
     // Only the main loop consumes. Processors are synchronous and may close

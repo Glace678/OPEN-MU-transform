@@ -90,3 +90,73 @@ TEST_CASE("Byte cap applies before slot cap and teardown wakes a blocked large p
     late.get();
     CHECK(q.DrainTo(Remember) == 0);
 }
+
+TEST_CASE("Remote half-close drains tail packets in FIFO order across bounded calls")
+{
+    auto& q = Inbox::Instance();
+    q.Open(41);
+    seen.clear();
+    for (int i = 0; i < 10; ++i)
+        Push(41, i);
+
+    q.HalfClose(41);
+    Push(41, 999);
+    CHECK(q.HasPending(41));
+
+    CHECK(q.DrainTo(Remember, 4, 1s) == 4);
+    CHECK(q.HasPending(41));
+    CHECK(q.DrainTo(Remember, 4, 1s) == 4);
+    CHECK(q.HasPending(41));
+    CHECK(q.DrainTo(Remember, 4, 1s) == 2);
+    CHECK(!q.HasPending(41));
+    CHECK(q.DrainTo(Remember, 4, 1s) == 0);
+
+    REQUIRE(seen.size() == 10);
+    for (int i = 0; i < 10; ++i)
+        CHECK(seen[i] == i);
+}
+
+TEST_CASE("Remote half-close wakes blocked producer while preserving queued tail and local close discards")
+{
+    auto& q = Inbox::Instance();
+    q.Open(42);
+    for (std::size_t i = 0; i < Inbox::Capacity; ++i)
+        Push(42, static_cast<int>(i));
+
+    auto blocked = std::async(std::launch::async, [] { Push(42, 9999); });
+    CHECK(blocked.wait_for(5ms) != std::future_status::ready);
+
+    q.HalfClose(42);
+    REQUIRE(blocked.wait_for(2s) == std::future_status::ready);
+    blocked.get();
+    CHECK(q.HasPending(42));
+
+    seen.clear();
+    CHECK(q.DrainTo(Remember, 3, 1s) == 3);
+    CHECK(seen == std::vector<int>{0, 1, 2});
+    CHECK(q.HasPending(42));
+
+    // Local close after half-close must immediately discard unread tail packets.
+    q.Close(42);
+    CHECK(!q.HasPending(42));
+    CHECK(q.DrainTo(Remember, 16, 1s) == 0);
+}
+
+TEST_CASE("Remote half-close mid-drain keeps draining remaining tail packets")
+{
+    auto& q = Inbox::Instance();
+    q.Open(43);
+    for (int i = 0; i < 5; ++i)
+        Push(43, i);
+
+    seen.clear();
+    const auto drained = q.DrainTo([](const std::uint8_t* data, std::int32_t size) {
+        Remember(data, size);
+        if (seen.size() == 1)
+            Inbox::Instance().HalfClose(43);
+    }, 10, 1s);
+
+    CHECK(drained == 5);
+    CHECK(!q.HasPending(43));
+    CHECK(seen == std::vector<int>{0, 1, 2, 3, 4});
+}

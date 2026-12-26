@@ -23,7 +23,10 @@ public:
 
     static QueuedPacketCallbacks& Instance();
     SessionPtr Open(std::int32_t handle, Processor process);
+    // Remote half-close stops new pushes and wakes producers while letting queued packets drain.
+    void HalfClose(const SessionPtr& session);
     void Close(const SessionPtr& session);
+    bool HasPending(const SessionPtr& session);
     void Push(const SessionPtr& session, const std::uint8_t* data, std::int32_t size);
     // A delivery that has already started is not preempted by Close.
     std::size_t Drain(std::size_t limit = 128,

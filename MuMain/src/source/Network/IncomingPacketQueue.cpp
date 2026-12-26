@@ -13,6 +13,13 @@
 
 namespace Network
 {
+enum class IncomingSessionState : std::uint8_t
+{
+    Open,
+    HalfClosed,
+    Closed,
+};
+
 struct IncomingPacketQueue::Session
 {
     struct Slot
@@ -26,7 +33,7 @@ struct IncomingPacketQueue::Session
 
     explicit Session(std::int32_t h) : handle(h) {}
     const std::int32_t handle;
-    std::atomic<bool> active{true};
+    std::atomic<IncomingSessionState> state{IncomingSessionState::Open};
     std::array<Slot, Capacity> slots;
     std::size_t head = 0, count = 0, bytes = 0;
     bool draining = false;
@@ -46,7 +53,27 @@ void IncomingPacketQueue::Open(std::int32_t handle)
         std::lock_guard lock(m_mutex);
         m_current.swap(next);
         if (next)
-            next->active.store(false, std::memory_order_release);
+            next->state.store(IncomingSessionState::Closed, std::memory_order_release);
+    }
+    m_space.notify_all();
+}
+
+void IncomingPacketQueue::HalfClose(std::int32_t handle)
+{
+    std::shared_ptr<Session> drained;
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_current || m_current->handle != handle)
+            return;
+        if (m_current->count == 0 && !m_current->draining)
+        {
+            drained.swap(m_current);
+            drained->state.store(IncomingSessionState::Closed, std::memory_order_release);
+        }
+        else if (m_current->state.load(std::memory_order_relaxed) == IncomingSessionState::Open)
+        {
+            m_current->state.store(IncomingSessionState::HalfClosed, std::memory_order_release);
+        }
     }
     m_space.notify_all();
 }
@@ -59,9 +86,15 @@ void IncomingPacketQueue::Close(std::int32_t handle)
         if (!m_current || m_current->handle != handle)
             return;
         old.swap(m_current);
-        old->active.store(false, std::memory_order_release);
+        old->state.store(IncomingSessionState::Closed, std::memory_order_release);
     }
     m_space.notify_all();
+}
+
+bool IncomingPacketQueue::HasPending(std::int32_t handle)
+{
+    std::lock_guard lock(m_mutex);
+    return m_current && m_current->handle == handle && (m_current->count > 0 || m_current->draining);
 }
 
 void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, std::int32_t size)
@@ -75,9 +108,11 @@ void IncomingPacketQueue::Push(std::int32_t handle, const std::uint8_t* data, st
     // ownership reference to the session for every packet in the hot path.
     m_space.wait(lock, [&] {
         return !m_current || m_current->handle != handle ||
+               m_current->state.load(std::memory_order_acquire) != IncomingSessionState::Open ||
                (m_current->count < Capacity && m_current->bytes + bytes <= ByteLimit);
     });
-    if (!m_current || m_current->handle != handle)
+    if (!m_current || m_current->handle != handle ||
+        m_current->state.load(std::memory_order_acquire) != IncomingSessionState::Open)
         return;
     auto& session = *m_current;
     const auto tail = (session.head + session.count) % Capacity;
@@ -120,6 +155,13 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
             current->count -= used;
             current->bytes -= bytes;
             current->draining = false;
+            if (current->state.load(std::memory_order_acquire) == IncomingSessionState::HalfClosed &&
+                current->count == 0)
+            {
+                current->state.store(IncomingSessionState::Closed, std::memory_order_release);
+                if (m_current == current)
+                    m_current.reset();
+            }
         }
         m_space.notify_all();
     };
@@ -129,7 +171,7 @@ std::size_t IncomingPacketQueue::DrainTo(Processor process, std::size_t limit, s
     const auto deadline = std::chrono::steady_clock::now() + budget;
     try
     {
-        while (used < available && current->active.load(std::memory_order_acquire))
+        while (used < available && current->state.load(std::memory_order_acquire) != IncomingSessionState::Closed)
         {
             const auto& slot = current->slots[(head + used) % Capacity];
             ++used;

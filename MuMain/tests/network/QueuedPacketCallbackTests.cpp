@@ -107,3 +107,86 @@ TEST_CASE("Interleaved callback connections preserve each connection's packet or
     for (const auto& [handle, byte] : delivered)
         CHECK(byte == next[handle == 13 ? 0 : 1]++);
 }
+
+TEST_CASE("Remote half-close drains callback tail packets in FIFO order across bounded calls")
+{
+    Network::QueuedPacketCallbacks queue;
+    const auto session = queue.Open(15, Record);
+    delivered.clear();
+    for (std::uint8_t i = 1; i <= 6; ++i)
+        queue.Push(session, &i, 1);
+
+    queue.HalfClose(session);
+    const std::uint8_t late = 99;
+    queue.Push(session, &late, 1);
+    CHECK(queue.HasPending(session));
+
+    CHECK(queue.Drain(2, std::chrono::seconds{1}) == 2);
+    CHECK(queue.HasPending(session));
+    CHECK(queue.Drain(2, std::chrono::seconds{1}) == 2);
+    CHECK(queue.HasPending(session));
+    CHECK(queue.Drain(2, std::chrono::seconds{1}) == 2);
+    CHECK(!queue.HasPending(session));
+    CHECK(queue.Drain(2, std::chrono::seconds{1}) == 0);
+
+    const std::vector<std::pair<std::int32_t, std::uint8_t>> expected{
+        {15, 1}, {15, 2}, {15, 3}, {15, 4}, {15, 5}, {15, 6},
+    };
+    CHECK(delivered == expected);
+}
+
+TEST_CASE("Remote half-close wakes blocked callback producer and local close discards remaining tail")
+{
+    Network::QueuedPacketCallbacks queue;
+    const auto session = queue.Open(16, Record);
+    for (std::size_t i = 0; i < Network::QueuedPacketCallbacks::Capacity; ++i)
+    {
+        const auto byte = static_cast<std::uint8_t>(i & 0xFFu);
+        queue.Push(session, &byte, 1);
+    }
+
+    const std::uint8_t overflow = 250;
+    auto producer = std::async(std::launch::async, [&] { queue.Push(session, &overflow, 1); });
+    queue.HalfClose(session);
+    REQUIRE(producer.wait_for(std::chrono::seconds{2}) == std::future_status::ready);
+    producer.get();
+    CHECK(queue.HasPending(session));
+
+    delivered.clear();
+    CHECK(queue.Drain(2, std::chrono::seconds{1}) == 2);
+    CHECK(delivered == std::vector<std::pair<std::int32_t, std::uint8_t>>{{16, 0}, {16, 1}});
+    CHECK(queue.HasPending(session));
+
+    queue.Close(session);
+    CHECK(!queue.HasPending(session));
+    queue.Drain(Network::QueuedPacketCallbacks::Capacity, std::chrono::seconds{1});
+    CHECK(delivered.size() == 2);
+}
+
+TEST_CASE("HasPending stays true while final half-closed callback packet is in flight")
+{
+    static Network::QueuedPacketCallbacks* activeQueue = nullptr;
+    static Network::QueuedPacketCallbacks::SessionPtr activeSession;
+    static bool pendingDuringLastDelivery = false;
+
+    Network::QueuedPacketCallbacks queue;
+    activeQueue = &queue;
+    activeSession = queue.Open(17, [](std::int32_t handle, const std::uint8_t* bytes, std::int32_t size) {
+        Record(handle, bytes, size);
+        pendingDuringLastDelivery = activeQueue->HasPending(activeSession);
+    });
+    delivered.clear();
+    pendingDuringLastDelivery = false;
+
+    const std::uint8_t tail = 42;
+    queue.Push(activeSession, &tail, 1);
+    queue.HalfClose(activeSession);
+
+    CHECK(queue.Drain(1, std::chrono::seconds{1}) == 1);
+    CHECK(pendingDuringLastDelivery);
+    CHECK(!queue.HasPending(activeSession));
+    CHECK(delivered == std::vector<std::pair<std::int32_t, std::uint8_t>>{{17, 42}});
+
+    activeSession.reset();
+    activeQueue = nullptr;
+}
