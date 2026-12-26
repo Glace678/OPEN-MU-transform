@@ -511,6 +511,58 @@ public sealed class SpatialEngineRaceTests
         }
     }
 
+    /// <summary>Verifies deterministic AI phase jitter spreads across 100 ms buckets and caps long periods.</summary>
+    [Test]
+    public async Task ScheduleJitterSpreadsAcrossAttackDelayAndCapsLongPeriodsAsync()
+    {
+        const int npcCount = 1000;
+        const int periodMs = 1500;
+        const int bucketWidthMs = 100;
+        var buckets = new int[periodMs / bucketWidthMs];
+        var scheduler = new MapAiScheduler();
+
+        try
+        {
+            for (ushort id = 1; id <= npcCount; id++)
+            {
+                long firstJitterMs = MapAiScheduler.ComputeJitterMs(id, periodMs);
+                long repeatedJitterMs = MapAiScheduler.ComputeJitterMs(id, periodMs);
+                Assert.That(repeatedJitterMs, Is.EqualTo(firstJitterMs));
+                Assert.That(firstJitterMs, Is.InRange(0, periodMs - 1));
+                buckets[firstJitterMs / bucketWidthMs]++;
+
+                long beforeMs = Environment.TickCount64;
+                var registration = scheduler.Schedule(
+                    id,
+                    TimeSpan.FromMilliseconds(periodMs),
+                    _ => ValueTask.CompletedTask);
+                long afterMs = Environment.TickCount64;
+                Assert.That(registration.Due, Is.GreaterThanOrEqualTo(beforeMs + periodMs + firstJitterMs));
+                Assert.That(registration.Due, Is.LessThanOrEqualTo(afterMs + periodMs + firstJitterMs));
+            }
+
+            int maxBucketCount = buckets.Max();
+            Assert.That(maxBucketCount, Is.LessThanOrEqualTo(npcCount * 15 / 100));
+            Assert.That(buckets.All(count => count > 0), Is.True);
+
+            for (ushort id = 0; id < 64; id++)
+            {
+                long zeroPeriodJitterMs = MapAiScheduler.ComputeJitterMs(id, 0);
+                Assert.That(zeroPeriodJitterMs, Is.InRange(0, 99));
+
+                long longPeriodJitterMs = MapAiScheduler.ComputeJitterMs(id, 60_000);
+                Assert.That(longPeriodJitterMs, Is.InRange(0, 1999));
+            }
+
+            var zeroRegistration = scheduler.Schedule(7, TimeSpan.Zero, _ => ValueTask.CompletedTask);
+            Assert.That(zeroRegistration.Period, Is.Zero);
+        }
+        finally
+        {
+            await scheduler.StopAsync().ConfigureAwait(false);
+        }
+    }
+
     [Test]
     public async Task RemoveAndDisposeDuringRespawnCannotResurrectOrAttackAsync()
     {

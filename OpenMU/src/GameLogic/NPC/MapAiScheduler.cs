@@ -16,16 +16,25 @@ using System.Threading;
 /// <summary>Map-local, sharded monotonic deadline queues. Only nonempty shards own a timer.</summary>
 internal sealed class MapAiScheduler
 {
+    private const int MaxJitterMs = 2000;
+    private const int ZeroPeriodJitterMs = 100;
+
     private static readonly AsyncLocal<ExecutionScope?> ExecutingTick = new();
 
     private readonly Shard[] _shards = [new(), new(), new(), new()];
 
+    internal static long ComputeJitterMs(ushort id, long periodMs)
+    {
+        long jitterSpanMs = periodMs <= 0 ? ZeroPeriodJitterMs : Math.Min(periodMs, MaxJitterMs);
+        return ((uint)id * 2654435761U >> 16) % (uint)jitterSpanMs;
+    }
+
     internal Registration Schedule(ushort id, TimeSpan period, Func<CancellationToken, ValueTask> tick)
     {
-        long ms = Math.Clamp((long)Math.Ceiling(period.TotalMilliseconds), 0, int.MaxValue - 100);
-        // A stable hash rather than scheduling the whole spawn wave at the same instant.
-        long jitter = ((uint)id * 2654435761U >> 16) % (uint)(ms == 0 ? 100 : Math.Min(ms, 100));
-        return this._shards[id % this._shards.Length].Add(ms, jitter, tick);
+        long periodMs = Math.Clamp((long)Math.Ceiling(period.TotalMilliseconds), 0, int.MaxValue - MaxJitterMs);
+        // Spread spawn-wave phases deterministically across the period while capping delay for very long periods.
+        long jitterMs = ComputeJitterMs(id, periodMs);
+        return this._shards[id % this._shards.Length].Add(periodMs, jitterMs, tick);
     }
 
     internal Task StopAsync()
