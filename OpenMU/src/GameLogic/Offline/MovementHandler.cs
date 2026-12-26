@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.GameLogic.Offline;
 
+using System.Buffers;
 using MUnique.OpenMU.GameLogic.MuHelper;
 using MUnique.OpenMU.Pathfinding;
 
@@ -13,6 +14,7 @@ using MUnique.OpenMU.Pathfinding;
 public sealed class MovementHandler
 {
     private const byte RegroupDistanceThreshold = 1;
+    private const int MaxWalkSteps = 16;
 
     private readonly OfflinePlayer _player;
     private readonly IMuHelperSettings? _config;
@@ -115,39 +117,65 @@ public sealed class MovementHandler
     /// </summary>
     /// <param name="target">The target position to walk to.</param>
     /// <returns>True if the walk was successful; otherwise, false.</returns>
-    private async ValueTask<bool> WalkToAsync(Point target)
+    internal async ValueTask<bool> WalkToAsync(Point target)
     {
         if (this._player.IsWalking || this._player.CurrentMap is not { } map)
         {
             return false;
         }
 
-        var pathFinder = await this._player.GameContext.PathFinderPool.GetAsync().ConfigureAwait(false);
+        var start = this._player.Position;
+        WalkingStep[]? steps = null;
         try
         {
-            pathFinder.ResetPathFinder();
-            var path = pathFinder.FindPath(this._player.Position, target, map.Terrain.AIgrid, false);
-            if (path is null || path.Count == 0)
+            var pathFinder = await this._player.GameContext.PathFinderPool.GetAsync().ConfigureAwait(false);
+            int count;
+            try
+            {
+                steps = ArrayPool<WalkingStep>.Shared.Rent(MaxWalkSteps);
+                count = BuildSteps(pathFinder, start, target, map.Terrain.AIgrid, steps);
+            }
+            finally
+            {
+                this._player.GameContext.PathFinderPool.Return(pathFinder);
+            }
+
+            if (count == 0
+                || this._player.IsWalking
+                || this._player.Position != start
+                || this._player.CurrentMap != map)
             {
                 return false;
             }
 
-            var stepsCount = Math.Min(path.Count, 16);
-            var steps = new WalkingStep[stepsCount];
-            for (int i = 0; i < stepsCount; i++)
-            {
-                var node = path[i];
-                var prevPos = i == 0 ? this._player.Position : steps[i - 1].To;
-                steps[i] = new WalkingStep(prevPos, node.Point, prevPos.GetDirectionTo(node.Point));
-            }
-
-            await this._player.WalkToAsync(target, steps).ConfigureAwait(false);
+            await this._player.WalkToAsync(steps[count - 1].To, steps.AsMemory(0, count)).ConfigureAwait(false);
             return true;
         }
         finally
         {
-            this._player.GameContext.PathFinderPool.Return(pathFinder);
+            if (steps is not null)
+            {
+                ArrayPool<WalkingStep>.Shared.Return(steps);
+            }
         }
+    }
+
+    private static int BuildSteps(
+        PathFinder pathFinder,
+        Point start,
+        Point target,
+        byte[,] aiGrid,
+        WalkingStep[] steps)
+    {
+        Span<PathResultNode> nodes = stackalloc PathResultNode[MaxWalkSteps];
+        var count = Math.Clamp(pathFinder.FindPathPrefix(start, target, aiGrid, false, nodes), 0, nodes.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var node = nodes[i];
+            steps[i] = new WalkingStep(node.PreviousPoint, node.Point, node.PreviousPoint.GetDirectionTo(node.Point));
+        }
+
+        return count;
     }
 
     private bool ShouldRegroup(out double distance)
