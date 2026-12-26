@@ -62,16 +62,18 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
         this._encryptionKeys = encryptionKeys;
         this.Source = this.Pipe.Reader;
         this._inputBuffer = new byte[this.DecryptedBlockSize];
-        _ = this.ReadSourceAsync().ConfigureAwait(false);
+        this.RegisterDownstreamCompletion(this._target);
+        this.StartReading();
     }
 
     /// <inheritdoc/>
     public PipeWriter Writer => this.Pipe.Writer;
 
     /// <inheritdoc />
-    protected override ValueTask OnCompleteAsync(Exception? exception)
+    protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
-        return this._target.CompleteAsync(exception);
+        await TryCompleteWriterAsync(this._target, exception).ConfigureAwait(false);
+        await this.TryCompleteSourceAsync(exception).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

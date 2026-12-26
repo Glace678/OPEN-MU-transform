@@ -60,7 +60,8 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         this.Source = source;
         this._decryptionKeys = decryptionKeys;
         this._inputBuffer = new byte[this.EncryptedBlockSize];
-        _ = this.ReadSourceAsync().ConfigureAwait(false);
+        this.RegisterDownstreamCompletion(this.Pipe.Writer);
+        this.StartReading();
     }
 
     /// <inheritdoc/>
@@ -72,9 +73,10 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
     public bool AcceptWrongBlockChecksum { get; set; }
 
     /// <inheritdoc />
-    protected override ValueTask OnCompleteAsync(Exception? exception)
+    protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
-        return this.Pipe.Writer.CompleteAsync(exception);
+        await TryCompleteWriterAsync(this.Pipe.Writer, exception).ConfigureAwait(false);
+        await this.TryCompleteSourceAsync(exception).ConfigureAwait(false);
     }
 
     /// <summary>
