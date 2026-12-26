@@ -317,6 +317,7 @@ public class GameContext : AsyncDisposable, IGameContext
                 }
             }
 
+            await createdMap.DisposeAsync().ConfigureAwait(false);
             throw;
         }
 
@@ -423,6 +424,8 @@ public class GameContext : AsyncDisposable, IGameContext
         {
             await miniGameContext.DisposeAsync().ConfigureAwait(false);
         }
+
+        await miniGameContext.Map.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -598,9 +601,25 @@ public class GameContext : AsyncDisposable, IGameContext
         await this._recoverTimer.DisposeAsync().ConfigureAwait(false);
         await this._tasksTimer.DisposeAsync().ConfigureAwait(false);
 
-        foreach (var map in await this.GetMapsAsync().ConfigureAwait(false))
+        List<GameMap> maps;
+        List<MiniGameContext> miniGames;
+        using (await this._mapInitializerLock.LockAsync().ConfigureAwait(false))
         {
-            await map.AiScheduler.StopAsync().ConfigureAwait(false);
+            maps = this._mapList.Values.ToList();
+            this._mapList.Clear();
+            miniGames = this._miniGames.Values.ToList();
+            this._miniGames.Clear();
+        }
+
+        foreach (var miniGame in miniGames)
+        {
+            await miniGame.DisposeAsync().ConfigureAwait(false);
+            await miniGame.Map.DisposeAsync().ConfigureAwait(false);
+        }
+
+        foreach (var map in maps)
+        {
+            await map.DisposeAsync().ConfigureAwait(false);
         }
 
         // Note: the periodic plug-in instances are owned by the shared PlugInManager singleton,

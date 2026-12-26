@@ -1,4 +1,4 @@
-﻿// <copyright file="GameMap.cs" company="MUnique">
+// <copyright file="GameMap.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -18,9 +18,13 @@ using Nito.AsyncEx;
 /// <summary>
 /// The game map which contains instances of players, npcs, drops, and more.
 /// </summary>
-public class GameMap
+public class GameMap : IAsyncDisposable
 {
     private readonly IDictionary<ushort, ILocateable> _objectsInMap = new ConcurrentDictionary<ushort, ILocateable>();
+
+    private readonly object _registrationsLock = new();
+
+    private readonly List<IDisposable> _registrations = new();
 
     private readonly BucketAreaOfInterestManager _areaOfInterestManager;
 
@@ -29,6 +33,8 @@ public class GameMap
     private readonly IdGenerator _dropIdGenerator;
 
     private readonly ExitGate? _safezoneSpawnGate;
+
+    private bool _registrationsDisposed;
 
     private int _playerCount;
 
@@ -315,6 +321,72 @@ public class GameMap
         {
             await drop.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Registers a disposable (e.g. a configuration change registration) to be disposed
+    /// when this map is torn down.
+    /// </summary>
+    /// <param name="disposable">The disposable.</param>
+    public void RegisterDisposable(IDisposable disposable)
+    {
+        var disposeImmediately = false;
+        lock (this._registrationsLock)
+        {
+            if (this._registrationsDisposed)
+            {
+                disposeImmediately = true;
+            }
+            else
+            {
+                this._registrations.Add(disposable);
+            }
+        }
+
+        if (disposeImmediately)
+        {
+            disposable.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Disposes all registrations bound to this map instance.
+    /// </summary>
+    public void DisposeRegistrations()
+    {
+        IDisposable[] toDispose;
+        lock (this._registrationsLock)
+        {
+            this._registrationsDisposed = true;
+            if (this._registrations.Count == 0)
+            {
+                return;
+            }
+
+            toDispose = this._registrations.ToArray();
+            this._registrations.Clear();
+        }
+
+        foreach (var registration in toDispose)
+        {
+            registration.Dispose();
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        this.DisposeRegistrations();
+        await this.AiScheduler.StopAsync().ConfigureAwait(false);
+
+        var npcs = this._objectsInMap.Values.OfType<NonPlayerCharacter>().ToList();
+        foreach (var npc in npcs)
+        {
+            await npc.DisposeAsync().ConfigureAwait(false);
+        }
+
+        this.ObjectAdded = null;
+        this.ObjectRemoved = null;
     }
 
     /// <summary>Finds the nearest eligible object in a current spatial snapshot.</summary>

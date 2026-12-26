@@ -1,4 +1,4 @@
-﻿// <copyright file="NonPlayerCharacter.cs" company="MUnique">
+// <copyright file="NonPlayerCharacter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -15,6 +15,8 @@ using Nito.AsyncEx;
 public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILocateable, IHasBucketInformation
 {
     // Invalidated under the writer lock. Readers cache one immutable snapshot per membership revision.
+    private readonly object _registrationsLock = new();
+    private readonly List<IDisposable> _registrations = new();
     private int _combatObservers;
     private IWorldObserver[]? _snapshot = [];
 
@@ -173,6 +175,32 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
         this.OnObserverRemoved();
     }
 
+    /// <summary>
+    /// Registers a disposable (e.g. a configuration change registration) to be disposed
+    /// together with this instance.
+    /// </summary>
+    /// <param name="disposable">The disposable.</param>
+    public void RegisterDisposable(IDisposable disposable)
+    {
+        var disposeImmediately = false;
+        lock (this._registrationsLock)
+        {
+            if (this.IsDisposing || this.IsDisposed)
+            {
+                disposeImmediately = true;
+            }
+            else
+            {
+                this._registrations.Add(disposable);
+            }
+        }
+
+        if (disposeImmediately)
+        {
+            disposable.Dispose();
+        }
+    }
+
     /// <inheritdoc/>
     public override string ToString()
     {
@@ -222,6 +250,37 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
     {
         await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
         await base.DisposeAsyncCore().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            this.DisposeRegistrations();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void DisposeRegistrations()
+    {
+        IDisposable[] toDispose;
+        lock (this._registrationsLock)
+        {
+            if (this._registrations.Count == 0)
+            {
+                return;
+            }
+
+            toDispose = this._registrations.ToArray();
+            this._registrations.Clear();
+        }
+
+        foreach (var registration in toDispose)
+        {
+            registration.Dispose();
+        }
     }
 
     /// <summary>
