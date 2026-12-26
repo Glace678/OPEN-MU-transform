@@ -1,4 +1,4 @@
-﻿// <copyright file="PersistenceContextProvider.cs" company="MUnique">
+// <copyright file="PersistenceContextProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -208,6 +208,7 @@ public class PersistenceContextProvider : IMigratableDatabaseContextProvider
     public void ResetCache()
     {
         this.RepositoryProvider = new CacheAwareRepositoryProvider(this._loggerFactory, this._changeListener);
+        Json.ConfigurationIdReferenceResolver.Instance.Clear();
     }
 
     /// <inheritdoc />

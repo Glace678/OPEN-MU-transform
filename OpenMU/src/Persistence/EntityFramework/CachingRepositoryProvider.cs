@@ -1,4 +1,4 @@
-﻿// <copyright file="CachingRepositoryProvider.cs" company="MUnique">
+// <copyright file="CachingRepositoryProvider.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -37,6 +37,8 @@ internal class CachingRepositoryProvider : RepositoryProvider
     /// </summary>
     public void EnsureCachesForCurrentGameConfiguration()
     {
+        // Trigger lazy repository registration before enumerating Repositories.Values.
+        _ = this.InternalGetRepository(typeof(GameConfiguration));
         foreach (var repository in this.Repositories.Values.OfType<IConfigurationTypeRepository>())
         {
             repository.EnsureCacheForCurrentConfiguration();
@@ -63,7 +65,8 @@ internal class CachingRepositoryProvider : RepositoryProvider
         this.RegisterRepository(new ConfigurationTypeRepository<IncreasableItemOption>(
             this._parent,
             this.LoggerFactory,
-            config => config.RawItemOptions.SelectMany(o => o.RawPossibleOptions).Distinct().ToList()));
+            config => config.RawItemOptions.SelectMany(o => o.RawPossibleOptions).Distinct().ToList(),
+            RemoveIncreasableItemOption));
         this.RegisterRepository(new ConfigurationTypeRepository<AttributeDefinition>(this._parent, this.LoggerFactory,
             config => config.RawAttributes));
         this.RegisterRepository(new ConfigurationTypeRepository<AttributeRelationship>(this._parent, this.LoggerFactory,
@@ -109,9 +112,12 @@ internal class CachingRepositoryProvider : RepositoryProvider
             (config, quest) => config.RawMonsters
                 .Select(monster => monster.RawQuests)
                 .FirstOrDefault(quests => quests.Remove(quest)) is not null));
-        this.RegisterRepository(new ConfigurationTypeRepository<Item>(this._parent, this.LoggerFactory,
+        this.RegisterRepository(new ConfigurationTypeRepository<Item>(
+            this._parent,
+            this.LoggerFactory,
             config => config.RawMonsters.SelectMany(m => m.RawMerchantStore?.RawItems ?? Enumerable.Empty<Item>())
-            .ToList()));
+                .ToList(),
+            RemoveMerchantItem));
 
         base.Initialize();
     }
@@ -121,5 +127,33 @@ internal class CachingRepositoryProvider : RepositoryProvider
     {
         var repositoryType = typeof(CachingGenericRepository<>).MakeGenericType(entityType);
         return (IRepository)Activator.CreateInstance(repositoryType, this._parent, this.LoggerFactory)!;
+    }
+
+    private static bool RemoveIncreasableItemOption(GameConfiguration config, IncreasableItemOption option)
+    {
+        var removed = false;
+        foreach (var optionDefinition in config.RawItemOptions)
+        {
+            if (optionDefinition.RawPossibleOptions.Remove(option))
+            {
+                removed = true;
+            }
+        }
+
+        return removed;
+    }
+
+    private static bool RemoveMerchantItem(GameConfiguration config, Item item)
+    {
+        var removed = false;
+        foreach (var monster in config.RawMonsters)
+        {
+            if (monster.RawMerchantStore?.RawItems.Remove(item) == true)
+            {
+                removed = true;
+            }
+        }
+
+        return removed;
     }
 }
