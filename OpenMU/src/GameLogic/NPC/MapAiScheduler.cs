@@ -168,9 +168,12 @@ internal sealed class MapAiScheduler
     internal sealed class Shard
     {
         private const int IdleHeapCapacityThreshold = 64;
+        private const int DrainBatchSize = 64;
+        private const long ImmediateQueued = long.MinValue;
 
         private readonly List<Registration> _heap = [];
         private readonly HashSet<Registration> _active = [];
+        private readonly Registration?[] _drainBatch = new Registration?[DrainBatchSize];
         private Timer? _timer;
         private long _armedFor = long.MaxValue;
         private ulong _nextSequence;
@@ -288,19 +291,51 @@ internal sealed class MapAiScheduler
             }
 
             long due = this._heap[0].Due;
-            if (due == this._armedFor)
+            long now = Environment.TickCount64;
+            if (due <= now)
+            {
+                if (this._armedFor == ImmediateQueued)
+                {
+                    return;
+                }
+
+                this._armedFor = ImmediateQueued;
+                ThreadPool.UnsafeQueueUserWorkItem(static shard => shard.Drain(), this, preferLocal: false);
+                return;
+            }
+
+            if (due == this._armedFor || this._armedFor == ImmediateQueued)
             {
                 return;
             }
 
-            this._timer ??= new Timer(static state => ((Shard)state!).Drain(), this, Timeout.Infinite,
+            this._timer ??= new Timer(
+                static state => ((Shard)state!).Drain(),
+                this,
+                Timeout.Infinite,
                 Timeout.Infinite);
             this._armedFor = due;
-            this._timer.Change(Math.Max(1, due - Environment.TickCount64), Timeout.Infinite);
+            this._timer.Change(due - now, Timeout.Infinite);
+        }
+
+        private int PopDueBatchLocked()
+        {
+            long now = Environment.TickCount64;
+            int count = 0;
+            while (count < DrainBatchSize && this._heap.Count > 0 && this._heap[0].Due <= now)
+            {
+                var r = this._heap[0];
+                this.RemoveAt(0);
+                r.Running = true;
+                this._drainBatch[count++] = r;
+            }
+
+            return count;
         }
 
         private void Drain()
         {
+            int batchCount;
             lock (this._heap)
             {
                 if (this._draining)
@@ -310,31 +345,26 @@ internal sealed class MapAiScheduler
 
                 this._draining = true;
                 this._armedFor = long.MaxValue;
+                batchCount = this.PopDueBatchLocked();
+                if (batchCount == 0)
+                {
+                    this._draining = false;
+                    this.Arm();
+                    return;
+                }
             }
 
             try
             {
                 // Do not monopolize the thread pool or await slow I/O ahead of another NPC.
-                for (int i = 0; i < 64; i++)
+                for (int i = 0; i < batchCount; i++)
                 {
-                    Registration r;
-                    lock (this._heap)
-                    {
-                        if (this._heap.Count == 0 || this._heap[0].Due > Environment.TickCount64)
-                        {
-                            break;
-                        }
-
-                        r = this._heap[0];
-                        this.RemoveAt(0);
-                        r.Running = true;
-                    }
-
-                    _ = this.RunAsync(r);
+                    _ = this.RunAsync(this._drainBatch[i]!);
                 }
             }
             finally
             {
+                Array.Clear(this._drainBatch, 0, batchCount);
                 lock (this._heap)
                 {
                     this._draining = false;

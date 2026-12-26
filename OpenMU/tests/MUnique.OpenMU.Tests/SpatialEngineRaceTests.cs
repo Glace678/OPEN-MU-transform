@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Diagnostics;
 using System.Threading;
 using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
@@ -637,6 +638,95 @@ public sealed class SpatialEngineRaceTests
         var postStop = scheduler.Schedule(0, TimeSpan.FromMilliseconds(5), _ => ValueTask.CompletedTask);
         await postStop.Stop().ConfigureAwait(false);
         Assert.That(ReadTimers(scheduler), Has.All.Null);
+    }
+
+    /// <summary>Verifies >256 simultaneous overdue items drain without per-batch timer gaps.</summary>
+    [Test]
+    public async Task OverdueBacklogDrainsWithoutTimerWheelGapsAndStopsCleanlyAsync()
+    {
+        const int registrationCount = 1280;
+        var shard = new MapAiScheduler.Shard();
+        var warmupDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmup = shard.Add(1, 0, _ =>
+        {
+            warmupDone.TrySetResult();
+            return ValueTask.CompletedTask;
+        });
+        await warmupDone.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await warmup.Stop().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        var waveDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tickTimestamps = new long[registrationCount];
+        int completedCount = 0;
+
+        for (int i = 0; i < registrationCount; i++)
+        {
+            int index = i;
+            shard.Add(40, 0, _ =>
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (Interlocked.CompareExchange(ref tickTimestamps[index], now, 0) == 0
+                    && Interlocked.Increment(ref completedCount) == registrationCount)
+                {
+                    waveDone.TrySetResult();
+                }
+
+                return ValueTask.CompletedTask;
+            });
+        }
+
+        await waveDone.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await shard.StopAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        long firstTimestamp = tickTimestamps.Min();
+        var latenessMs = tickTimestamps
+            .Select(t => Stopwatch.GetElapsedTime(firstTimestamp, t).TotalMilliseconds)
+            .OrderBy(ms => ms)
+            .ToArray();
+        double p50 = latenessMs[registrationCount / 2];
+        double p95 = latenessMs[(registrationCount * 95) / 100];
+        double p99 = latenessMs[(registrationCount * 99) / 100];
+        double max = latenessMs[^1];
+        TestContext.Progress.WriteLine(
+            $"BACKLOG_1280 count={registrationCount} p50Ms={p50:F2} p95Ms={p95:F2} p99Ms={p99:F2} maxMs={max:F2}");
+        Assert.That(completedCount, Is.EqualTo(registrationCount));
+        Assert.That(p99, Is.LessThan(15.0));
+    }
+
+    /// <summary>Verifies StopAsync does not deadlock when invoked mid-drain across an overdue backlog.</summary>
+    [Test]
+    public async Task StopAsyncDuringOverdueMultiSliceDrainCompletesWithoutDeadlockAsync()
+    {
+        const int registrationCount = 512;
+        var shard = new MapAiScheduler.Shard();
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int ticksAfterStop = 0;
+        int stopped = 0;
+
+        for (int i = 0; i < registrationCount; i++)
+        {
+            shard.Add(20, 0, async token =>
+            {
+                if (Volatile.Read(ref stopped) != 0)
+                {
+                    Interlocked.Increment(ref ticksAfterStop);
+                }
+
+                firstEntered.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+                _ = token.IsCancellationRequested;
+            });
+        }
+
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        var stopTask = shard.StopAsync();
+        release.TrySetResult();
+        await stopTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Volatile.Write(ref stopped, 1);
+        await Task.Delay(30).ConfigureAwait(false);
+
+        Assert.That(ticksAfterStop, Is.Zero);
     }
 
     [Test]
