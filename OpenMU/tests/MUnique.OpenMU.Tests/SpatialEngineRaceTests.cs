@@ -211,6 +211,127 @@ public sealed class SpatialEngineRaceTests
         Assert.That(cancelled, Is.True);
     }
 
+    /// <summary>Closed schedulers return a shared pre-stopped registration with zero allocations.</summary>
+    [Test]
+    public async Task ClosedSchedulerScheduleAllocatesZeroBytesAsync()
+    {
+        var scheduler = new MapAiScheduler();
+        await scheduler.StopAsync().ConfigureAwait(false);
+
+        Func<CancellationToken, ValueTask> tick = static _ => ValueTask.CompletedTask;
+        var warmup = scheduler.Schedule(1, TimeSpan.FromMilliseconds(50), tick);
+        await warmup.Stop().ConfigureAwait(false);
+
+        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (ushort id = 0; id < 1000; id++)
+        {
+            var registration = scheduler.Schedule(id, TimeSpan.FromMilliseconds(50), tick);
+            var stopTask = registration.Stop();
+            if (!registration.Token.IsCancellationRequested || !stopTask.IsCompletedSuccessfully)
+            {
+                Assert.Fail("Closed scheduler returned an active or incomplete registration.");
+            }
+        }
+
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+        Assert.That(allocatedBytes, Is.Zero);
+    }
+
+    /// <summary>Repeated and concurrent stops dispose registration CTS without ObjectDisposedException.</summary>
+    [Test]
+    public async Task RepeatedAndConcurrentStopDisposesCtsSafelyAsync()
+    {
+        var sourceField = typeof(MapAiScheduler.Registration).GetField(
+            "_source",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var scheduler = new MapAiScheduler();
+        Func<CancellationToken, ValueTask> noop = static _ => ValueTask.CompletedTask;
+
+        for (ushort i = 0; i < 500; i++)
+        {
+            var reg = scheduler.Schedule(i, TimeSpan.FromHours(1), noop);
+            var source = (CancellationTokenSource)sourceField.GetValue(reg)!;
+            await Task.WhenAll(reg.Stop(), reg.Stop(), reg.Stop()).ConfigureAwait(false);
+            Assert.That(reg.Token.IsCancellationRequested, Is.True);
+            Assert.Throws<ObjectDisposedException>(() => _ = source.Token);
+        }
+
+        // Concurrent Stop() while a tick is in-flight must wait for drain before disposing _source.
+        for (ushort i = 0; i < 32; i++)
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool observedCancellation = false;
+            var reg = scheduler.Schedule(i, TimeSpan.FromMilliseconds(1), async token =>
+            {
+                entered.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+                observedCancellation = token.IsCancellationRequested;
+            });
+            var source = (CancellationTokenSource)sourceField.GetValue(reg)!;
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            var firstStop = reg.Stop();
+            var concurrentStops = Enumerable.Range(0, 8)
+                .Select(_ => Task.Run(() => reg.Stop()))
+                .Append(firstStop)
+                .ToArray();
+            release.TrySetResult();
+            await Task.WhenAll(concurrentStops).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+            Assert.That(observedCancellation, Is.True);
+            Assert.That(reg.Token.IsCancellationRequested, Is.True);
+            Assert.Throws<ObjectDisposedException>(() => _ = source.Token);
+        }
+
+        await scheduler.StopAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Post-burst idle shards trim oversized heap backing buffers.</summary>
+    [Test]
+    public async Task PostBurstIdleHeapCapacityShrinksAsync()
+    {
+        var shardsField = typeof(MapAiScheduler).GetField(
+            "_shards",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var shardType = typeof(MapAiScheduler).GetNestedType(
+            "Shard",
+            System.Reflection.BindingFlags.NonPublic)!;
+        var heapField = shardType.GetField(
+            "_heap",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        var scheduler = new MapAiScheduler();
+        Func<CancellationToken, ValueTask> noop = static _ => ValueTask.CompletedTask;
+        const int burstCount = 1024;
+        var registrations = new MapAiScheduler.Registration[burstCount];
+        for (int i = 0; i < burstCount; i++)
+        {
+            registrations[i] = scheduler.Schedule((ushort)i, TimeSpan.FromHours(1), noop);
+        }
+
+        var shards = (Array)shardsField.GetValue(scheduler)!;
+        foreach (var shard in shards)
+        {
+            var heap = (List<MapAiScheduler.Registration>)heapField.GetValue(shard)!;
+            Assert.That(heap.Capacity, Is.GreaterThan(64));
+        }
+
+        foreach (var reg in registrations)
+        {
+            await reg.Stop().ConfigureAwait(false);
+        }
+
+        foreach (var shard in shards)
+        {
+            var heap = (List<MapAiScheduler.Registration>)heapField.GetValue(shard)!;
+            Assert.That(heap.Count, Is.Zero);
+            Assert.That(heap.Capacity, Is.LessThanOrEqualTo(64));
+        }
+
+        await scheduler.StopAsync().ConfigureAwait(false);
+    }
+
     [Test]
     public async Task RemoveAndDisposeDuringRespawnCannotResurrectOrAttackAsync()
     {
