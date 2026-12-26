@@ -82,8 +82,9 @@ internal static class StoryHost
             return new ChronicleStore.Change<Prepared>(new(copy,turn,offer,awarded),world);
         },ct).ConfigureAwait(false);
         var t=prepared.Turn;
-        if (!t.Generate || prepared.World is not { } snapshot) return new(new(t.Text,Panel:t.Panel),
-            AwardedSeals:prepared.AwardedSeals);
+        if (!t.Generate || prepared.World is not { } snapshot)
+            return new(new(t.Text, Panel: t.Panel, PrivateNotice: t.PrivateNotice),
+                AwardedSeals: prepared.AwardedSeals);
 
         var localAct=t.Role=="companion" && !t.PublicScene && args.ToLowerInvariant() is "escort" or "hold"
             ? args.ToLowerInvariant() : "say";
@@ -154,7 +155,7 @@ internal static class StoryHost
             text += "\n\n" + name + " · " + view.Locale.Text(lineKey);
         }
 
-        return new(text, localAct, Panel: turn.Panel);
+        return new(text, localAct, Panel: turn.Panel, PrivateNotice: turn.PrivateNotice);
     }
 
     internal static async Task ReflectAsync(Reflection job,Func<ValueTask<bool>> authorized,CancellationToken ct)

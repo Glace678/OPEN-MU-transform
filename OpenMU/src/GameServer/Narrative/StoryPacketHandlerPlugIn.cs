@@ -143,7 +143,10 @@ internal sealed class StoryPacketHandlerPlugIn : IPacketHandlerPlugIn
                 else if (reply.Act is "escort" or "hold")
                     await p.RunPersistenceExclusiveAsync(() => { StoryHost.SignalCompanion(p,view,
                         reply.Act); return ValueTask.CompletedTask; },job.Token).ConfigureAwait(false);
-                await StoryHost.SendAsync(p,id,reply.Text,job.Token,cue,panel ? reply.Panel : null).ConfigureAwait(
+                var playerText = string.IsNullOrEmpty(reply.PrivateNotice)
+                    ? reply.Text
+                    : reply.Text + "\n\n" + reply.PrivateNotice;
+                await StoryHost.SendAsync(p,id,playerText,job.Token,cue,panel ? reply.Panel : null).ConfigureAwait(
                     false);
                 if (result.Background is { } work && s.Online)
                     await StoryHost.ReflectAsync(work,Authorized,job.Token).ConfigureAwait(false);

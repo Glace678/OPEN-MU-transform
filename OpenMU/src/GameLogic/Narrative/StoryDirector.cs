@@ -81,7 +81,9 @@ public static class StoryDirector
                 t = Note(l.Text("story.help")); break;
         }
 
-        return t with { Panel = Panel(w,v,a), Text = earned ? t.Text + "\n\n" + l.Text("quest.done") : t.Text };
+        var notice = earned ? l.Text("quest.done") : null;
+        return t with { Panel = Panel(w, v, a), Text = earned && !t.PublicScene ? t.Text + "\n\n" + notice : t.Text,
+            PrivateNotice = t.PublicScene ? notice : null };
     }
 
     public static ChroniclePanel Panel(WorldChronicle w, StoryView v, WorldChronicle.HeroArc a)
