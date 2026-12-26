@@ -25,15 +25,14 @@ public static class ObservableExtensions
         bool includeThis)
         where TViewPlugIn : class, IViewPlugIn
     {
-        IWorldObserver[] snapshot;
-        try
-        {
-            snapshot = await GetObserverSnapshotAsync(observable).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
+        var snapshot = await TryGetObserverSnapshotAsync(observable).ConfigureAwait(false);
+        if (snapshot.Length == 0)
         {
             return;
         }
+
+        Task? firstPendingTask = null;
+        List<Task>? pendingTasks = null;
 
         foreach (var observer in snapshot)
         {
@@ -42,21 +41,14 @@ public static class ObservableExtensions
                 continue;
             }
 
-            try
+            var pendingTask = InvokeWorldObserverAction(observer, action);
+            if (pendingTask is not null)
             {
-                await observer.InvokeViewPlugInAsync(action).ConfigureAwait(false);
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                if (observer is ILoggerOwner loggerOwner)
-                {
-                    loggerOwner.Logger.LogError(ex, "Error when performing action for {0}", observer);
-                }
+                AddPendingTask(pendingTask, ref firstPendingTask, ref pendingTasks);
             }
         }
+
+        await AwaitPendingTasksAsync(firstPendingTask, pendingTasks).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -140,15 +132,14 @@ public static class ObservableExtensions
     public static async ValueTask ForEachObservingAsync<T>(this IObservable observable, Func<T, ValueTask> action, bool includeThis)
         where T : class, IWorldObserver
     {
-        IWorldObserver[] snapshot;
-        try
-        {
-            snapshot = await GetObserverSnapshotAsync(observable).ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
+        var snapshot = await TryGetObserverSnapshotAsync(observable).ConfigureAwait(false);
+        if (snapshot.Length == 0)
         {
             return;
         }
+
+        Task? firstPendingTask = null;
+        List<Task>? pendingTasks = null;
 
         foreach (var observer in snapshot)
         {
@@ -157,21 +148,14 @@ public static class ObservableExtensions
                 continue;
             }
 
-            try
+            var pendingTask = InvokeObserverAction(obs, action);
+            if (pendingTask is not null)
             {
-                await action(obs).ConfigureAwait(false);
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                if (obs is ILoggerOwner loggerOwner)
-                {
-                    loggerOwner.Logger.LogError(ex, "Error when performing action for {0}", obs);
-                }
+                AddPendingTask(pendingTask, ref firstPendingTask, ref pendingTasks);
             }
         }
+
+        await AwaitPendingTasksAsync(firstPendingTask, pendingTasks).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -192,6 +176,117 @@ public static class ObservableExtensions
         }
 
         return CopyObserversAsync(observable);
+    }
+
+    private static async ValueTask<IWorldObserver[]> TryGetObserverSnapshotAsync(IObservable observable)
+    {
+        try
+        {
+            return await GetObserverSnapshotAsync(observable).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return [];
+        }
+    }
+
+    private static Task? InvokeWorldObserverAction<TViewPlugIn>(
+        IWorldObserver observer,
+        Func<TViewPlugIn, ValueTask> action)
+        where TViewPlugIn : class, IViewPlugIn
+    {
+        try
+        {
+            var result = observer.InvokeViewPlugInAsync(action);
+            if (result.IsCompleted)
+            {
+#pragma warning disable VSTHRD103 // Guarded by result.IsCompleted; consumes completed ValueTask synchronously.
+                result.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD103
+                return null;
+            }
+
+            return AwaitObserverActionAsync(result, observer);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            observer.Logger?.LogError(ex, "Error when performing action for {0}", observer);
+            return null;
+        }
+    }
+
+    private static Task? InvokeObserverAction<T>(T observer, Func<T, ValueTask> action)
+        where T : class, IWorldObserver
+    {
+        try
+        {
+            var result = action(observer);
+            if (result.IsCompleted)
+            {
+#pragma warning disable VSTHRD103 // Guarded by result.IsCompleted; consumes completed ValueTask synchronously.
+                result.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD103
+                return null;
+            }
+
+            return AwaitObserverActionAsync(result, observer);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            observer.Logger?.LogError(ex, "Error when performing action for {0}", observer);
+            return null;
+        }
+    }
+
+    private static async Task AwaitObserverActionAsync<T>(ValueTask pendingAction, T observer)
+        where T : class, IWorldObserver
+    {
+        try
+        {
+            await pendingAction.ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            observer.Logger?.LogError(ex, "Error when performing action for {0}", observer);
+        }
+    }
+
+    private static void AddPendingTask(Task pendingTask, ref Task? firstPendingTask, ref List<Task>? pendingTasks)
+    {
+        if (firstPendingTask is null)
+        {
+            firstPendingTask = pendingTask;
+            return;
+        }
+
+        pendingTasks ??= [firstPendingTask];
+        pendingTasks.Add(pendingTask);
+    }
+
+    private static ValueTask AwaitPendingTasksAsync(Task? firstPendingTask, List<Task>? pendingTasks)
+    {
+        if (pendingTasks is not null)
+        {
+            return new ValueTask(Task.WhenAll(pendingTasks));
+        }
+
+        if (firstPendingTask is not null)
+        {
+            return new ValueTask(firstPendingTask);
+        }
+
+        return ValueTask.CompletedTask;
     }
 
     private static async ValueTask<IWorldObserver[]> CopyObserversAsync(IObservable observable)
