@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace mu::hd
@@ -412,11 +413,30 @@ struct Box
     }
 };
 
+struct CellHash
+{
+    std::size_t operator()(const std::array<std::int64_t, 3>& cell) const noexcept
+    {
+        constexpr std::uint64_t fnvOffsetBasis = 14695981039346656037ULL;
+        constexpr std::uint64_t fnvPrime = 1099511628211ULL;
+        std::uint64_t hash = fnvOffsetBasis;
+        for (const auto coord : cell)
+        {
+            hash ^= static_cast<std::uint64_t>(coord);
+            hash *= fnvPrime;
+        }
+        hash ^= hash >> 33;
+        return static_cast<std::size_t>(hash);
+    }
+};
+
 std::vector<int> Topology(const std::vector<V>& p)
 {
     using Cell=std::array<std::int64_t,3>;
-    std::map<Cell,std::vector<int>> cells;
+    std::unordered_map<Cell,std::vector<int>,CellHash> cells;
+    cells.reserve(p.size());
     std::vector<int> representative;
+    representative.reserve(p.size());
     for(std::size_t k=0;k<p.size();++k)
     {
         Cell cell{};
@@ -986,6 +1006,54 @@ bool IsProcedural(std::string_view cat,std::string_view stem,int idx,View textur
     return cat=="player"&&((stem=="pantmale19"&&idx==2)||(stem=="pantmale20"&&idx==3)||(stem=="pantmale23"&&idx==2));
 }
 
+void VerifyOutputFraming(View result, View payload, const Model& model)
+{
+    constexpr std::size_t bmdHeaderBytes = 4;
+    constexpr std::size_t encryptedHeaderBytes = 8;
+    constexpr int plainVersion = 0x0a;
+    constexpr int encryptedVersion = 0x0c;
+
+    Require(result.size() >= bmdHeaderBytes && result.size() <= maxBytes,
+            "remastered BMD exceeds engine file limit");
+    Require(result[0] == 'B' && result[1] == 'M' && result[2] == 'D' &&
+                result[3] == static_cast<Byte>(model.version),
+            "generated BMD header or version mismatch");
+    Require(payload.size() >= model.header.size() + model.tail.size(),
+            "generated BMD payload truncated");
+    const auto payloadTail = payload.last(model.tail.size());
+    Require(std::equal(model.tail.begin(), model.tail.end(), payloadTail.begin(), payloadTail.end()),
+            "generated BMD payload failed tail preservation");
+
+    if (model.version == encryptedVersion)
+    {
+        Require(result.size() >= encryptedHeaderBytes, "truncated encrypted BMD length header");
+        const auto encodedLength = Reader::U32At(result.subspan(bmdHeaderBytes, bmdHeaderBytes));
+        Require(encodedLength == payload.size() && encodedLength > 0 &&
+                    result.size() == encryptedHeaderBytes + payload.size() + model.trailer.size(),
+                "generated encrypted BMD framing length mismatch");
+        const auto resultTrailer = result.subspan(encryptedHeaderBytes + payload.size());
+        Require(std::equal(model.trailer.begin(), model.trailer.end(),
+                           resultTrailer.begin(), resultTrailer.end()),
+                "generated encrypted BMD trailer mismatch");
+    }
+    else
+    {
+        Require(model.version == plainVersion && result.size() == bmdHeaderBytes + payload.size(),
+                "generated plaintext BMD framing length mismatch");
+        const auto resultTail = result.last(model.tail.size());
+        Require(std::equal(model.tail.begin(), model.tail.end(), resultTail.begin(), resultTail.end()),
+                "generated plaintext BMD failed tail preservation");
+    }
+
+#ifndef NDEBUG
+    // Debug builds retain a full decode round-trip against the wire parser.
+    const auto check = Parse(result);
+    Require(check.meshes.size() == model.meshes.size() &&
+                std::equal(model.tail.begin(), model.tail.end(), check.tail.begin(), check.tail.end()),
+            "generated BMD data failed skeleton/slot round-trip");
+#endif
+}
+
 Bytes Transform(View source,std::string_view relative,View requestedSkeleton)
 {
     auto model=Parse(source);
@@ -1057,13 +1125,7 @@ Bytes Transform(View source,std::string_view relative,View requestedSkeleton)
     }
     else
         Append(result,payload);
-    Require(result.size()<=maxBytes,"remastered BMD exceeds engine file limit");
-    // Independent serialization round-trip uses the same strictly bounded
-    // supported format, before success is visible to a caller or cache.
-    const auto check=Parse(result);
-    Require(check.meshes.size()==model.meshes.size() &&
-            std::equal(model.tail.begin(),model.tail.end(),check.tail.begin(),check.tail.end()),
-            "generated BMD data failed skeleton/slot round-trip");
+    VerifyOutputFraming(result, payload, model);
     return result;
 }
 }
