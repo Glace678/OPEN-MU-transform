@@ -154,6 +154,11 @@ internal sealed partial class BotNavigator
     private async ValueTask<(int MonstersNearby, bool Recovered)> UpdateHuntingOriginAndRecoverIfStuckAsync(
         GameMap map, bool inSafezone, CancellationToken cancellationToken)
     {
+        if (this._homingTarget is { } tracked && !ReferenceEquals(tracked.CurrentMap, map))
+        {
+            this._homingTarget = null;
+        }
+
         // Combat centre: normally the bot's own position (self-defence while travelling and at the hunting
         // ground). But while inside the safezone we aim it at the destination, so the combat handler does NOT
         // make the bot stand in town swinging at monsters just outside (which it can't damage from a safezone) -
@@ -167,12 +172,12 @@ internal sealed partial class BotNavigator
             this._lastMoveUtc = DateTime.UtcNow;
         }
 
-        // Only monsters the bot would actually fight count (the combat AI ignores ones failing its
-        // damage-based safety check), so a too-strong monster next to the bot neither stops its travel
-        // nor suppresses the stuck watchdog.
+        // Only monsters the bot would actually fight count (the combat AI ignores non-monster NPCs and
+        // monsters failing its damage-based safety check), so a guard or too-strong monster next to the
+        // bot neither stops its travel nor suppresses the stuck watchdog.
         var monstersNearby = map.GetAttackablesInRange(this._player.Position, TravelStopRange)
             .OfType<Monster>()
-            .Count(m => m.IsAlive && !m.IsAtSafezone() && CombatHandler.IsSafeTarget(this._player, m.Definition));
+            .Count(m => IsHuntableMonster(this._player, m));
 
         // The bot counts as stuck when it has been frozen on the spot: quickly when there is nothing to
         // fight (a wedged walk or blocked path), and after a much longer grace when huntable monsters are
@@ -186,6 +191,7 @@ internal sealed partial class BotNavigator
             // walker, and a new destination avoids re-stalling on the same blocked path.
             this._lastMoveUtc = DateTime.UtcNow;
             this._emptyGroundSince = null;
+            this._homingTarget = null;
             await this.PickGroundAndTravelAsync(map, cancellationToken).ConfigureAwait(false);
             return (monstersNearby, true);
         }
@@ -230,6 +236,7 @@ internal sealed partial class BotNavigator
         // freezing at the gate when a monster is just outside. Only stop to fight once it has left the safezone.
         if (!inSafezone && monstersNearby > 0)
         {
+            this._homingTarget = null;
             this._emptyGroundSince = null;
             return;
         }
@@ -254,6 +261,7 @@ internal sealed partial class BotNavigator
 
             // Unreachable monster (e.g. across a river): drop it and fall through to pick a spawn-area ground
             // or warp, instead of re-targeting the same unreachable monster every tick.
+            this._homingTarget = null;
             this._hasDestination = false;
         }
 

@@ -83,6 +83,8 @@ internal sealed partial class BotNavigator
     /// </summary>
     private async ValueTask EvaluateInsideMiniGameAsync(GameMap map, CancellationToken cancellationToken)
     {
+        this._homingTarget = null;
+
         // Keep the drinking supplies topped up - an event without potions ends quickly.
         this._player.PendingBotActions.Enqueue(() => this.EnsurePotionsAsync());
 
@@ -235,6 +237,7 @@ internal sealed partial class BotNavigator
                 this._lastWarpUtc = DateTime.UtcNow;
                 this._hasDestination = false;
                 this._travelPath = null;
+                this._homingTarget = null;
                 this._player.Logger.LogDebug(
                     "Bot {Character} following party leader {Leader} to map {Map}.",
                     this._player.Name,

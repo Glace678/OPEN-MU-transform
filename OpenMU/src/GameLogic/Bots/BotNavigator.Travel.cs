@@ -99,6 +99,7 @@ internal sealed partial class BotNavigator
         {
             // No route to this ground (e.g. across a river): report it so the navigator picks another one
             // straight away instead of standing still re-issuing an impossible walk.
+            this._homingTarget = null;
             return false;
         }
 
