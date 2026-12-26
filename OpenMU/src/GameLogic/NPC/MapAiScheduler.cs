@@ -16,7 +16,7 @@ using System.Threading;
 /// <summary>Map-local, sharded monotonic deadline queues. Only nonempty shards own a timer.</summary>
 internal sealed class MapAiScheduler
 {
-    private static readonly AsyncLocal<Shard?> ExecutingShard = new();
+    private static readonly AsyncLocal<ExecutionScope?> ExecutingTick = new();
 
     private readonly Shard[] _shards = [new(), new(), new(), new()];
 
@@ -30,11 +30,27 @@ internal sealed class MapAiScheduler
 
     internal Task StopAsync()
     {
-        // A combat callback can finish the very map whose tick it is running. In that case
-        // cancel everything now without awaiting our own stack. External callers still drain.
-        bool reentrant = ExecutingShard.Value is { } current && Array.IndexOf(this._shards, current) >= 0;
-        var drain = Task.WhenAll(this._shards.Select(s => s.StopAsync()));
-        return reentrant ? Task.CompletedTask : drain;
+        // A combat callback can finish the very map whose tick it is running. Skip awaiting
+        // only the caller's own active registration so sibling registrations and shards drain.
+        Registration? skipRegistration = ExecutingTick.Value is { IsActive: true } scope
+            && Array.IndexOf(this._shards, scope.Registration.Shard) >= 0
+            ? scope.Registration
+            : null;
+        return Task.WhenAll(this._shards.Select(s => s.StopAsync(skipRegistration)));
+    }
+
+    private static void ObserveFaults(Task task)
+    {
+        if (task.IsCompletedSuccessfully)
+        {
+            return;
+        }
+
+        _ = task.ContinueWith(
+            static t => Trace.TraceError("Map AI scheduler stop failed: {0}", t.Exception),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     internal sealed class Registration
@@ -103,7 +119,7 @@ internal sealed class MapAiScheduler
             return registration;
         }
 
-        internal async Task StopAsync()
+        internal async Task StopAsync(Registration? skipRegistration)
         {
             Registration[] registrations;
             lock (this._heap)
@@ -112,7 +128,24 @@ internal sealed class MapAiScheduler
                 registrations = [.. this._active];
             }
 
-            await Task.WhenAll(registrations.Select(r => r.Stop())).ConfigureAwait(false);
+            List<Task>? pending = null;
+            foreach (var registration in registrations)
+            {
+                var stopTask = registration.Stop();
+                if (ReferenceEquals(registration, skipRegistration))
+                {
+                    ObserveFaults(stopTask);
+                    continue;
+                }
+
+                pending ??= new List<Task>(registrations.Length);
+                pending.Add(stopTask);
+            }
+
+            if (pending is not null)
+            {
+                await Task.WhenAll(pending).ConfigureAwait(false);
+            }
         }
 
         internal Task Remove(Registration r)
@@ -186,8 +219,6 @@ internal sealed class MapAiScheduler
                 this._armedFor = long.MaxValue;
             }
 
-            var previous = ExecutingShard.Value;
-            ExecutingShard.Value = this;
             try
             {
                 // Do not monopolize the thread pool or await slow I/O ahead of another NPC.
@@ -211,7 +242,6 @@ internal sealed class MapAiScheduler
             }
             finally
             {
-                ExecutingShard.Value = previous;
                 lock (this._heap)
                 {
                     this._draining = false;
@@ -222,6 +252,9 @@ internal sealed class MapAiScheduler
 
         private async ValueTask RunAsync(Registration r)
         {
+            var scope = new ExecutionScope(r);
+            var previous = ExecutingTick.Value;
+            ExecutingTick.Value = scope;
             try
             {
                 if (!r.Token.IsCancellationRequested)
@@ -238,6 +271,8 @@ internal sealed class MapAiScheduler
             }
             finally
             {
+                scope.Complete();
+                ExecutingTick.Value = previous;
                 lock (this._heap)
                 {
                     r.Running = false;
@@ -323,5 +358,16 @@ internal sealed class MapAiScheduler
             this._heap[i] = r;
             r.Index = i;
         }
+    }
+
+    private sealed class ExecutionScope(Registration registration)
+    {
+        private volatile bool _active = true;
+
+        internal Registration Registration { get; } = registration;
+
+        internal bool IsActive => this._active;
+
+        internal void Complete() => this._active = false;
     }
 }
