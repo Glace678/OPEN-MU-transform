@@ -1,4 +1,4 @@
-﻿// <copyright file="GameServerContext.cs" company="MUnique">
+// <copyright file="GameServerContext.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -148,7 +148,10 @@ public class GameServerContext : GameContext, IGameServerContext
             snapshot = playerList.ToArray();
         }
 
-        await snapshot.Select(action).WhenAll().ConfigureAwait(false);
+        Task? firstPendingTask = null;
+        List<Task>? pendingTasks = null;
+        DispatchPlayers(snapshot, action, ref firstPendingTask, ref pendingTasks);
+        await AwaitPendingTasksAsync(firstPendingTask, pendingTasks).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -156,6 +159,9 @@ public class GameServerContext : GameContext, IGameServerContext
     {
         // Get all guilds in the alliance
         var allianceGuilds = await this.GuildServer.GetAllianceGuildsAsync(guildId).ConfigureAwait(false);
+
+        Task? firstPendingTask = null;
+        List<Task>? pendingTasks = null;
 
         foreach (var allianceGuild in allianceGuilds)
         {
@@ -170,8 +176,10 @@ public class GameServerContext : GameContext, IGameServerContext
                 snapshot = playerList.ToArray();
             }
 
-            await snapshot.Select(action).WhenAll().ConfigureAwait(false);
+            DispatchPlayers(snapshot, action, ref firstPendingTask, ref pendingTasks);
         }
+
+        await AwaitPendingTasksAsync(firstPendingTask, pendingTasks).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -292,6 +300,90 @@ public class GameServerContext : GameContext, IGameServerContext
                 guildList.Remove(guildMember);
             }
         }
+    }
+
+    private static void DispatchPlayers(
+        Player[] snapshot,
+        Func<Player, Task> action,
+        ref Task? firstPendingTask,
+        ref List<Task>? pendingTasks)
+    {
+        foreach (var player in snapshot)
+        {
+            var pendingTask = InvokePlayerAction(player, action);
+            if (pendingTask is not null)
+            {
+                AddPendingTask(pendingTask, ref firstPendingTask, ref pendingTasks);
+            }
+        }
+    }
+
+    private static Task? InvokePlayerAction(Player player, Func<Player, Task> action)
+    {
+        try
+        {
+            var result = action(player);
+            if (result.IsCompleted)
+            {
+#pragma warning disable VSTHRD103 // Guarded by result.IsCompleted; observes completed Task synchronously.
+                result.GetAwaiter().GetResult();
+#pragma warning restore VSTHRD103
+                return null;
+            }
+
+            return AwaitPlayerActionAsync(result, player);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            player.Logger?.LogError(ex, "Error when performing guild action for {0}", player);
+            return null;
+        }
+    }
+
+    private static async Task AwaitPlayerActionAsync(Task pendingAction, Player player)
+    {
+        try
+        {
+            await pendingAction.ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            player.Logger?.LogError(ex, "Error when performing guild action for {0}", player);
+        }
+    }
+
+    private static void AddPendingTask(Task pendingTask, ref Task? firstPendingTask, ref List<Task>? pendingTasks)
+    {
+        if (firstPendingTask is null)
+        {
+            firstPendingTask = pendingTask;
+            return;
+        }
+
+        pendingTasks ??= [firstPendingTask];
+        pendingTasks.Add(pendingTask);
+    }
+
+    private static ValueTask AwaitPendingTasksAsync(Task? firstPendingTask, List<Task>? pendingTasks)
+    {
+        if (pendingTasks is not null)
+        {
+            return new ValueTask(Task.WhenAll(pendingTasks));
+        }
+
+        if (firstPendingTask is not null)
+        {
+            return new ValueTask(firstPendingTask);
+        }
+
+        return ValueTask.CompletedTask;
     }
 
     private async ValueTask PlayerEnteredWorldAsync(Player player)
