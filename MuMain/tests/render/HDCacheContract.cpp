@@ -229,9 +229,119 @@ void run()
     auto failure = ResolveAsset(AssetKind::Ozt, file, Bytes{1,2,3}, {4,4096}, &info);
     expect(!failure && !info.error.empty(), "failed transform should signal caller to use the original");
 }
+void runConcurrency()
+{
+    Temp tmp;
+    const auto data = tmp.path / "Data";
+    fs::create_directories(data / "Monster");
+
+    // (a) Two threads building the exact same key only increment builds once.
+    const auto sameFile = data / "Monster" / "SameKeySingleFlight.OZT";
+    const auto sameSource = texture(64, 64);
+    put(sameFile, sameSource);
+    const auto statsBefore = GetCacheStats();
+    std::array<Bytes, 2> sameOut;
+    std::array<CacheInfo, 2> sameInfo;
+    std::atomic<unsigned> ready{0};
+    std::atomic<bool> go{false};
+    std::array<std::thread, 2> racers;
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        racers[i] = std::thread([&, i] {
+            ready.fetch_add(1, std::memory_order_acq_rel);
+            while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+            if (auto out = ResolveAsset(AssetKind::Ozt, sameFile, sameSource, {4, 4096}, &sameInfo[i]))
+                sameOut[i] = std::move(*out);
+        });
+    }
+    while (ready.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+    go.store(true, std::memory_order_release);
+    for (auto& t : racers) t.join();
+    const auto statsAfter = GetCacheStats();
+    expect(!sameOut[0].empty() && sameOut[0] == sameOut[1], "same-key single-flight output mismatch");
+    expect(statsAfter.builds - statsBefore.builds == 1, "two threads on same key must only build once");
+    expect(statsAfter.writes - statsBefore.writes == 1, "two threads on same key must only write once");
+    expect(sameInfo[0].hit + sameInfo[1].hit == 1 && sameInfo[0].stored + sameInfo[1].stored == 1,
+           "expected one writer and one cached reader on same-key race");
+
+    // Exception/failure cleanup: concurrent invalid builds must notify waiters and never hang.
+    const auto badFile = data / "Monster" / "BrokenSingleFlight.OZT";
+    const Bytes badSource{1, 2, 3, 4};
+    put(badFile, badSource);
+    std::array<CacheInfo, 2> badInfo;
+    std::atomic<unsigned> badReady{0};
+    std::atomic<bool> badGo{false};
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        racers[i] = std::thread([&, i] {
+            badReady.fetch_add(1, std::memory_order_acq_rel);
+            while (!badGo.load(std::memory_order_acquire)) std::this_thread::yield();
+            expect(!ResolveAsset(AssetKind::Ozt, badFile, badSource, {4, 4096}, &badInfo[i]),
+                   "invalid asset should return nullopt");
+        });
+    }
+    while (badReady.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+    badGo.store(true, std::memory_order_release);
+    for (auto& t : racers) t.join();
+    expect(!badInfo[0].error.empty() && !badInfo[1].error.empty(), "failed single-flight must report error");
+
+    // (b) Cached reads on other keys do not stall behind an active 256x256 4x build.
+    constexpr unsigned cachedCount = 128;
+    const auto smallSource = texture(16, 16);
+    std::vector<fs::path> cachedFiles;
+    cachedFiles.reserve(cachedCount);
+    for (unsigned i = 0; i < cachedCount; ++i)
+    {
+        auto p = data / "Monster" / ("CachedSmall_" + std::to_string(i) + ".OZT");
+        put(p, smallSource);
+        CacheInfo warmInfo;
+        expect(ResolveAsset(AssetKind::Ozt, p, smallSource, {4, 4096}, &warmInfo).has_value() && warmInfo.stored,
+               "pre-warm cached key failed");
+        cachedFiles.push_back(std::move(p));
+    }
+
+    const auto heavyFile = data / "Monster" / "HeavyBuild256.OZT";
+    const auto heavySource = texture(256, 256);
+    put(heavyFile, heavySource);
+
+    using Clock = std::chrono::steady_clock;
+    std::atomic<bool> buildStarted{false};
+    std::atomic<bool> buildDone{false};
+    double buildMs = 0.0;
+    CacheInfo heavyInfo;
+    std::optional<Bytes> heavyResult;
+    std::thread builder([&] {
+        buildStarted.store(true, std::memory_order_release);
+        const auto t0 = Clock::now();
+        heavyResult = ResolveAsset(AssetKind::Ozt, heavyFile, heavySource, {4, 4096}, &heavyInfo);
+        buildMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        buildDone.store(true, std::memory_order_release);
+    });
+
+    while (!buildStarted.load(std::memory_order_acquire)) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    double maxHitMs = 0.0;
+    bool finishedWhileBuilding = false;
+    for (unsigned i = 0; i < cachedCount; ++i)
+    {
+        CacheInfo hitInfo;
+        const auto t0 = Clock::now();
+        auto out = ResolveAsset(AssetKind::Ozt, cachedFiles[i], smallSource, {4, 4096}, &hitInfo);
+        const double hitMs = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        expect(out.has_value() && hitInfo.hit && !hitInfo.stored, "expected lock-free cache hit");
+        if (hitMs > maxHitMs) maxHitMs = hitMs;
+    }
+    finishedWhileBuilding = !buildDone.load(std::memory_order_acquire);
+    builder.join();
+
+    expect(heavyResult.has_value() && heavyInfo.stored && !heavyInfo.hit, "heavy 256x256 4x build failed");
+    expect(finishedWhileBuilding && maxHitMs < buildMs * 0.5,
+           "cached reads on other keys stalled behind active 256x256 4x build");
+}
 }
 int main()
 {
-    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
+    try { run(); runConcurrency(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
