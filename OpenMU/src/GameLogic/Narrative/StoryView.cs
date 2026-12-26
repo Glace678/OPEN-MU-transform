@@ -26,4 +26,4 @@ public sealed record ChroniclePanel(string Title, string World, string Objective
 public sealed record StoryTurn(string Role, string Speaker, string Text, string[] Evidence, bool Generate = false,
     string? Partner = null,
     string[]? PartnerFacts = null, bool PublicScene = false, bool MakeBlueprint = false, ChroniclePanel? Panel = null,
-        WitnessNetwork.DigestTarget? Digest = null);
+        WitnessNetwork.DigestTarget? Digest = null, string? PrivateNotice = null);

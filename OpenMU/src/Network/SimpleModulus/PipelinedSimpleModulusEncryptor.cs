@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -62,32 +62,58 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
         this._encryptionKeys = encryptionKeys;
         this.Source = this.Pipe.Reader;
         this._inputBuffer = new byte[this.DecryptedBlockSize];
-        _ = this.ReadSourceAsync().ConfigureAwait(false);
+        this.RegisterDownstreamCompletion(this._target);
+        this.StartReading();
     }
 
     /// <inheritdoc/>
     public PipeWriter Writer => this.Pipe.Writer;
 
     /// <inheritdoc />
-    protected override ValueTask OnCompleteAsync(Exception? exception)
+    protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
-        return this._target.CompleteAsync(exception);
+        await TryCompleteWriterAsync(this._target, exception).ConfigureAwait(false);
+        await this.TryCompleteSourceAsync(exception).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
-        packet.Slice(0, this.HeaderBuffer.Length).CopyTo(this.HeaderBuffer);
+        var headerBytesToCopy = (int)Math.Min(packet.Length, this.HeaderBuffer.Length);
+        packet.Slice(0, headerBytesToCopy).CopyTo(this.HeaderBuffer);
+        this.HeaderBuffer.AsSpan(headerBytesToCopy).Clear();
+
+        var headerSize = this.HeaderBuffer.GetPacketHeaderSize();
+        if (headerSize == 0 || packet.Length < headerSize)
+        {
+            throw new ArgumentException(
+                $"The packet is too short or has an invalid header ({packet.Length} bytes).",
+                nameof(packet));
+        }
+
+        var packetSize = this.HeaderBuffer.GetPacketSize();
+        if (packetSize < headerSize || packet.Length < packetSize)
+        {
+            throw new ArgumentException(
+                $"The packet is truncated ({packet.Length} bytes, declared {packetSize} bytes).",
+                nameof(packet));
+        }
 
         if (this.HeaderBuffer[0] < 0xC3)
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this._target, packet);
-            return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this._target);
         }
 
         this.EncryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this._target);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this._target);
     }
 
     /// <summary>

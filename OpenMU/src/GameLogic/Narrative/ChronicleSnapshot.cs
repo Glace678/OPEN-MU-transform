@@ -26,7 +26,7 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
             writer.WriteNumber("format", 1);
             writer.WriteString("sha256", this.Hash);
             writer.WritePropertyName("world");
-            writer.WriteRawValue(this.Payload, skipInputValidation: true);
+            writer.WriteRawValue(this.Payload);
             writer.WriteEndObject();
         }
 
@@ -123,6 +123,11 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
 
     private static ChronicleSnapshot Decode(byte[] bytes, string? verifiedHash, WorldChronicle? verifiedWorld)
     {
+        if (bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble))
+        {
+            bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        }
+
         using var document = JsonDocument.Parse(bytes);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
@@ -141,8 +146,10 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
             }
 
             expected = sum.GetString();
-            bytes = Encoding.UTF8.GetBytes(root.GetRawText());
         }
+
+        // Normalize unwrapped legacy files too so a leading UTF-8 BOM never enters re-encoded envelopes.
+        bytes = Encoding.UTF8.GetBytes(root.GetRawText());
 
         if (!root.TryGetProperty("Revision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
             !revision.TryGetInt64(out var number) || number < 0)
@@ -158,14 +165,79 @@ internal sealed record ChronicleSnapshot(byte[] Payload, string Hash, WorldChron
 
         // A valid hash, or an old unwrapped file, does not establish type validity.
         var world = verifiedWorld is not null && verifiedHash == actual
-            ? verifiedWorld : JsonSerializer.Deserialize<WorldChronicle>(bytes);
-        if (world is null || world.Heroes is null || world.Legacies is null || world.Witnesses is null ||
-            world.Archives is null)
+            ? verifiedWorld
+            : JsonSerializer.Deserialize<WorldChronicle>(bytes);
+        return new(bytes, actual, ValidateWorld(world));
+    }
+
+    private static WorldChronicle ValidateWorld(WorldChronicle? world)
+    {
+        if (world is null || world.Lore is null || world.Genre is null || world.GenreName is null ||
+            world.Heroes is null || world.Legacies is null || world.Witnesses is null || world.Archives is null)
         {
             throw new InvalidDataException("Invalid world state.");
         }
 
-        return new(bytes, actual, world);
+        if (world.Archives.Any(archive => archive is null) || world.Legacies.Values.Any(legacy => legacy is null))
+        {
+            throw new InvalidDataException("Invalid world collections.");
+        }
+
+        ValidateHeroes(world.Heroes);
+        ValidateWitnesses(world.Witnesses);
+        return world;
+    }
+
+    private static void ValidateHeroes(Dictionary<Guid, WorldChronicle.HeroArc> heroes)
+    {
+        foreach (var hero in heroes.Values)
+        {
+            if (hero is null || hero.Anchor is null || hero.Nemeses is null || hero.Observed is null ||
+                hero.Consulted is null || hero.WitnessStances is null || hero.Chapter is < 0 or > 4 ||
+                hero.Nemeses.Values.Any(nemesis => nemesis is null))
+            {
+                throw new InvalidDataException("Invalid hero chronicle state.");
+            }
+        }
+    }
+
+    private static void ValidateWitnesses(WitnessNetwork witnesses)
+    {
+        if (witnesses.Nodes is null || witnesses.Reports is null || witnesses.Post is null ||
+            witnesses.Letters is null || witnesses.Digests is null)
+        {
+            throw new InvalidDataException("Invalid witness network.");
+        }
+
+        if (witnesses.Post.Any(delivery => delivery is null) || witnesses.Letters.Any(letter => letter is null))
+        {
+            throw new InvalidDataException("Invalid witness correspondence.");
+        }
+
+        foreach (var node in witnesses.Nodes.Values)
+        {
+            if (node is null || node.Links is null || node.Roads is null ||
+                node.Links.Values.Any(link => link is null))
+            {
+                throw new InvalidDataException("Invalid witness node.");
+            }
+        }
+
+        foreach (var report in witnesses.Reports)
+        {
+            if (report is null || report.Audience is null || report.Audience.Values.Any(hearing => hearing is null))
+            {
+                throw new InvalidDataException("Invalid witness report.");
+            }
+        }
+
+        foreach (var history in witnesses.Digests.Values)
+        {
+            if (history is null || history.Any(digest => digest is null || digest.Facts is null))
+            {
+                throw new InvalidDataException("Invalid witness digest.");
+            }
+        }
     }
 
     private static async Task AtomicWriteAsync(string path, byte[] bytes, CancellationToken token)

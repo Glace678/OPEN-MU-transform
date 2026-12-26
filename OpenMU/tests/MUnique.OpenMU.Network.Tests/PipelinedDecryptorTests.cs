@@ -1,12 +1,14 @@
-﻿// <copyright file="PipelinedDecryptorTests.cs" company="MUnique">
+// <copyright file="PipelinedDecryptorTests.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Network.Tests;
 
 using System.Buffers;
+using System.Diagnostics;
 using System.IO.Pipelines;
 using MUnique.OpenMU.Network.PlugIns;
+using MUnique.OpenMU.Network.SimpleModulus;
 using MUnique.OpenMU.Network.Xor;
 
 /// <summary>
@@ -139,6 +141,123 @@ public class PipelinedDecryptorTests
         var result = await reading;
         await Task.Delay(10).ConfigureAwait(false);
         Assert.That(result.IsCompleted, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that completing <see cref="IPipelinedDecryptor.Reader"/> on <see cref="PipelinedDecryptor"/>
+    /// propagates completion upstream across both chained stages so the upstream socket input writer observes
+    /// <c>IsCompleted == true</c>.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task CompletingDecryptorReaderPropagatesUpstreamAsync()
+    {
+        var socketInput = new Pipe();
+        var decryptor = new PipelinedDecryptor(socketInput.Reader);
+
+        await decryptor.Reader.CompleteAsync().ConfigureAwait(false);
+        var completed = await WaitForWriterCompletionAsync(socketInput.Writer).ConfigureAwait(false);
+
+        Assert.That(completed, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that completing <see cref="PipelinedSimpleModulusDecryptor.Reader"/> propagates
+    /// completion upstream to the source pipe writer.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task CompletingSimpleModulusDecryptorReaderPropagatesUpstreamAsync()
+    {
+        var sourcePipe = new Pipe();
+        var decryptor = new PipelinedSimpleModulusDecryptor(sourcePipe.Reader);
+
+        await decryptor.Reader.CompleteAsync().ConfigureAwait(false);
+        var completed = await WaitForWriterCompletionAsync(sourcePipe.Writer).ConfigureAwait(false);
+
+        Assert.That(completed, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that completing <see cref="PipelinedXor32Decryptor.Reader"/> propagates
+    /// completion upstream to the source pipe writer.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task CompletingXor32DecryptorReaderPropagatesUpstreamAsync()
+    {
+        var sourcePipe = new Pipe();
+        var decryptor = new PipelinedXor32Decryptor(sourcePipe.Reader);
+
+        await decryptor.Reader.CompleteAsync().ConfigureAwait(false);
+        var completed = await WaitForWriterCompletionAsync(sourcePipe.Writer).ConfigureAwait(false);
+
+        Assert.That(completed, Is.True);
+    }
+
+    /// <summary>
+    /// Verifies that an invalid packet header faults the decryptor cleanly without double-faulting
+    /// the source pipe or producing unobserved task exceptions.
+    /// </summary>
+    /// <returns>The task.</returns>
+    [Test]
+    public async Task InvalidHeaderDoesNotLeaveUnobservedTaskExceptionAsync()
+    {
+        var unobservedExceptions = new List<Exception>();
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, args) =>
+        {
+            args.SetObserved();
+            lock (unobservedExceptions)
+            {
+                unobservedExceptions.Add(args.Exception);
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            await RunInvalidHeaderScenarioAsync().ConfigureAwait(false);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.That(unobservedExceptions, Is.Empty);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+    }
+
+    private static async Task RunInvalidHeaderScenarioAsync()
+    {
+        var socketInput = new Pipe();
+        var decryptor = new PipelinedDecryptor(socketInput.Reader);
+        socketInput.Writer.Write(new byte[] { 0x00, 0x00, 0x00 });
+        await socketInput.Writer.FlushAsync().ConfigureAwait(false);
+
+        Assert.ThrowsAsync<InvalidPacketHeaderException>(
+            async () => await decryptor.Reader.ReadAsync().ConfigureAwait(false));
+        await decryptor.Reader.CompleteAsync().ConfigureAwait(false);
+        await socketInput.Writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<bool> WaitForWriterCompletionAsync(PipeWriter writer)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.ElapsedMilliseconds < 1000)
+        {
+            writer.Write(new byte[] { 0xC1, 0x04, 0x0E, 0x00 });
+            var flushResult = await writer.FlushAsync().ConfigureAwait(false);
+            if (flushResult.IsCompleted)
+            {
+                return true;
+            }
+
+            await Task.Delay(5).ConfigureAwait(false);
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -168,93 +168,22 @@ public sealed class GameServer
     /// <inheritdoc />
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (this.ServerState == ServerState.Stopped)
         {
-            await this.StartAsync().ConfigureAwait(false);
+            await this.StartInternalAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc/>
-    public async ValueTask StartAsync()
-    {
-        using var lifecycle = await this._lifecycleLock.LockAsync().ConfigureAwait(false);
-        if (this.ServerState == ServerState.Started)
-        {
-            return;
-        }
-
-        if (this.ServerState == ServerState.Stopping)
-        {
-            throw new InvalidOperationException("Complete the pending shutdown before restarting.");
-        }
-
-        this._drained = false;
-        using var logScope = this._logger.BeginScope(("GameServer", this.Id));
-        this.ServerState = ServerState.Starting;
-        try
-        {
-            this._admissions.Open();
-            this._gameContext.OfflinePlayerManager.OpenAdmission();
-            foreach (var listener in this._listeners)
-            {
-                await listener.StartAsync().ConfigureAwait(false);
-            }
-
-            this.ServerState = ServerState.Started;
-        }
-        catch (Exception e)
-        {
-            this._logger.LogError(e, $"Could not start the server listeners: {e.Message}");
-            this.ServerState = ServerState.Stopping;
-            var registrations = this._admissions.CloseAsync();
-            foreach (var listener in this._listeners)
-            {
-                listener.Stop();
-            }
-
-            await registrations.ConfigureAwait(false);
-            this._gameContext.StopPeriodicTasks();
-            await this.DrainPlayersAsync().ConfigureAwait(false);
-            this._drained = true;
-            this.ServerState = ServerState.Stopped;
-        }
-    }
+    public ValueTask StartAsync() => this.StartInternalAsync(CancellationToken.None);
 
     /// <inheritdoc />
     public Task StopAsync(CancellationToken cancellationToken)
-        => this.ShutdownAsync().AsTask().WaitAsync(cancellationToken);
+        => this.ShutdownAsync(cancellationToken).AsTask();
 
     /// <inheritdoc/>
-    public async ValueTask ShutdownAsync()
-    {
-        using var lifecycle = await this._lifecycleLock.LockAsync().ConfigureAwait(false);
-        if (this._drained && this._gameContext.PlayerCount == 0 && this._finishing.IsEmpty)
-        {
-            return;
-        }
-
-        using var logScope = this._logger.BeginScope(("GameServer", this.Id));
-        this.ServerState = ServerState.Stopping;
-        this._logger.LogInformation("Server is shutting down. Stopping listener...");
-        var registrations = this._admissions.CloseAsync();
-        foreach (var listener in this._listeners)
-        {
-            listener.Stop();
-        }
-
-        // Stop the periodic tasks (bot maintenance, invasions, castle siege, ...) BEFORE
-        // disconnecting the players: otherwise a timer tick starting a maintenance pass races the
-        // disconnect loop below on the same player instances (save vs. dispose).
-        this._gameContext.StopPeriodicTasks();
-
-        this._logger.LogInformation("Saving all open sessions...");
-        await registrations.ConfigureAwait(false);
-        await this.DrainPlayersAsync().ConfigureAwait(false);
-        this._drained = true;
-
-        this.ServerState = ServerState.Stopped;
-        this._logger.LogInformation("Server has shut down.");
-    }
+    public ValueTask ShutdownAsync() => this.ShutdownAsync(CancellationToken.None);
 
     /// <inheritdoc/>
     public async ValueTask GuildChatMessageAsync(uint guildId, string sender, string message)
@@ -585,14 +514,130 @@ public sealed class GameServer
             GuildKickSuccess.KickSucceeded)).ConfigureAwait(false);
     }
 
-    private async ValueTask DrainPlayersAsync()
+    private async ValueTask StartInternalAsync(CancellationToken cancellationToken)
     {
-        await this._gameContext.OfflinePlayerManager.CloseAndDrainAsync().ConfigureAwait(false);
-        var players = await this._gameContext.GetPlayersAsync().ConfigureAwait(false);
-        await players.Select(player => player.DisconnectAndWaitAsync().AsTask()).WhenAll().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var lifecycle = await this._lifecycleLock.LockAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (this.ServerState == ServerState.Started)
+        {
+            return;
+        }
+
+        if (this.ServerState == ServerState.Stopping)
+        {
+            throw new InvalidOperationException("Complete the pending shutdown before restarting.");
+        }
+
+        this._drained = false;
+        using var logScope = this._logger.BeginScope(("GameServer", this.Id));
+        this.ServerState = ServerState.Starting;
+        try
+        {
+            this._admissions.Open();
+            this._gameContext.OfflinePlayerManager.OpenAdmission();
+            foreach (var listener in this._listeners)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await listener.StartAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            this.ServerState = ServerState.Started;
+        }
+        catch (Exception e)
+        {
+            var isCanceled = e is OperationCanceledException && cancellationToken.IsCancellationRequested;
+            if (isCanceled)
+            {
+                this._logger.LogWarning("Server startup was canceled while starting listeners.");
+            }
+            else
+            {
+                this._logger.LogError(e, $"Could not start the server listeners: {e.Message}");
+            }
+
+            this.ServerState = ServerState.Stopping;
+            var registrations = this._admissions.CloseAsync();
+            foreach (var listener in this._listeners)
+            {
+                listener.Stop();
+            }
+
+            await registrations.ConfigureAwait(false);
+            this._gameContext.StopPeriodicTasks();
+            await this.DrainPlayersAsync(CancellationToken.None).ConfigureAwait(false);
+            this._drained = true;
+            this.ServerState = ServerState.Stopped;
+
+            if (isCanceled)
+            {
+                throw;
+            }
+        }
+    }
+
+    private async ValueTask ShutdownAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var lifecycle = await this._lifecycleLock.LockAsync(cancellationToken).ConfigureAwait(false);
+        if (this._drained && this._gameContext.PlayerCount == 0 && this._finishing.IsEmpty)
+        {
+            return;
+        }
+
+        using var logScope = this._logger.BeginScope(("GameServer", this.Id));
+        this.ServerState = ServerState.Stopping;
+        try
+        {
+            this._logger.LogInformation("Server is shutting down. Stopping listener...");
+            var registrations = this._admissions.CloseAsync();
+            foreach (var listener in this._listeners)
+            {
+                listener.Stop();
+            }
+
+            // Stop the periodic tasks (bot maintenance, invasions, castle siege, ...) BEFORE
+            // disconnecting the players: otherwise a timer tick starting a maintenance pass races the
+            // disconnect loop below on the same player instances (save vs. dispose).
+            this._gameContext.StopPeriodicTasks();
+
+            this._logger.LogInformation("Saving all open sessions...");
+            await registrations.AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
+            await this.DrainPlayersAsync(cancellationToken).ConfigureAwait(false);
+            this._drained = true;
+
+            this.ServerState = ServerState.Stopped;
+            this._logger.LogInformation("Server has shut down.");
+        }
+        catch (OperationCanceledException)
+        {
+            this.ServerState = ServerState.Stopped;
+            this._logger.LogWarning("Server shutdown was canceled before all sessions drained.");
+            throw;
+        }
+    }
+
+    private async ValueTask DrainPlayersAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await this._gameContext.OfflinePlayerManager
+            .CloseAndDrainAsync()
+            .AsTask()
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var players = await this._gameContext
+            .GetPlayersAsync()
+            .AsTask()
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
+        await players
+            .Select(player => player.DisconnectAndWaitAsync().AsTask())
+            .WhenAll()
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         // A remote session can already be absent from the player list while its final notification is pending.
-        await Task.WhenAll(this._finishing.Values.ToArray()).ConfigureAwait(false);
+        await Task.WhenAll(this._finishing.Values.ToArray()).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (this._gameContext.PlayerCount != 0)
         {
             throw new InvalidOperationException("Shutdown did not finish: registered sessions still remain.");
@@ -604,16 +649,18 @@ public sealed class GameServer
         var player = e.ConntectedPlayer;
         if (!this._admissions.TryEnter())
         {
+            e.CompleteAdmissionReservation();
             await player.DisposeAsync().ConfigureAwait(false);
             return;
         }
 
         try
         {
-            await this.RegisterPlayerAsync(player).ConfigureAwait(false);
+            await this.RegisterPlayerAsync(player, e.CompleteAdmissionReservation).ConfigureAwait(false);
         }
         catch
         {
+            e.CompleteAdmissionReservation();
             await player.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -623,14 +670,20 @@ public sealed class GameServer
         }
     }
 
-    private async ValueTask RegisterPlayerAsync(Player player)
+    private async ValueTask RegisterPlayerAsync(Player player, Action? onSlotReserved = null)
     {
         player.PlayerDisconnected += this.OnPlayerDisconnectedAsync;
         await this._gameContext.AddPlayerAsync(player).ConfigureAwait(false);
+        onSlotReserved?.Invoke();
+
         var loginWindowShown = false;
         try
         {
-            await player.InvokeViewPlugInAsync<IShowLoginWindowPlugIn>(p => p.ShowLoginWindowAsync()).ConfigureAwait(false);
+            if (player.ViewPlugIns.GetPlugIn<IShowLoginWindowPlugIn>() is { } loginWindowPlugIn)
+            {
+                await loginWindowPlugIn.ShowLoginWindowAsync().ConfigureAwait(false);
+            }
+
             loginWindowShown = true;
         }
         catch (Exception ex)
@@ -648,11 +701,11 @@ public sealed class GameServer
         this.OnPropertyChanged(nameof(this.CurrentConnections));
     }
 
-    private async Task ReleaseFinishedSessionAsync(Player player)
+    private async Task ReleaseFinishedSessionAsync(Player player, Task teardown)
     {
         try
         {
-            await player.DisconnectAndWaitAsync().ConfigureAwait(false);
+            await teardown.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -669,7 +722,7 @@ public sealed class GameServer
         var teardown = remotePlayer.DisconnectAndWaitAsync().AsTask();
         if (this._finishing.TryAdd(remotePlayer, teardown))
         {
-            _ = this.ReleaseFinishedSessionAsync(remotePlayer);
+            _ = this.ReleaseFinishedSessionAsync(remotePlayer, teardown);
         }
 
         remotePlayer.PlayerDisconnected -= this.OnPlayerDisconnectedAsync;
@@ -694,23 +747,6 @@ public sealed class GameServer
         catch (Exception ex)
         {
             this._logger.LogError(ex, "Couldn't set offline state at login server. Player: {Player}", player);
-        }
-    }
-
-    private async ValueTask SaveSessionOfPlayerAsync(Player player)
-    {
-        try
-        {
-            if (!await player.SaveProgressAsync().ConfigureAwait(false))
-            {
-                this._logger.LogWarning($"Could not save session of player {player}");
-            }
-        }
-        catch (Exception ex)
-        {
-            this._logger.LogError(ex, "Couldn't Save at Disconnect. Player: {player}", this);
-
-            // TODO: Log Character/Account values, to be able to restore players data if necessary.
         }
     }
 

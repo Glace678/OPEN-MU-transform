@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusDecryptor.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusDecryptor.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -60,7 +60,8 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         this.Source = source;
         this._decryptionKeys = decryptionKeys;
         this._inputBuffer = new byte[this.EncryptedBlockSize];
-        _ = this.ReadSourceAsync().ConfigureAwait(false);
+        this.RegisterDownstreamCompletion(this.Pipe.Writer);
+        this.StartReading();
     }
 
     /// <inheritdoc/>
@@ -72,9 +73,10 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
     public bool AcceptWrongBlockChecksum { get; set; }
 
     /// <inheritdoc />
-    protected override ValueTask OnCompleteAsync(Exception? exception)
+    protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
-        return this.Pipe.Writer.CompleteAsync(exception);
+        await TryCompleteWriterAsync(this.Pipe.Writer, exception).ConfigureAwait(false);
+        await this.TryCompleteSourceAsync(exception).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -83,39 +85,54 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
     /// </summary>
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
-        // The packet must at least contain the 3-byte encrypted header; a shorter packet is invalid
-        // and Slice(0, 3) would throw an ArgumentOutOfRangeException (reachable DoS).
-        if (packet.Length < 3)
+        // Copy only the available header bytes so valid 2-byte 0xC1 pass-through frames
+        // do not fail on a 3-byte slice, while clearing any stale tail byte.
+        var headerBytesToCopy = (int)Math.Min(packet.Length, this.HeaderBuffer.Length);
+        packet.Slice(0, headerBytesToCopy).CopyTo(this.HeaderBuffer);
+        this.HeaderBuffer.AsSpan(headerBytesToCopy).Clear();
+
+        var headerSize = this.HeaderBuffer.GetPacketHeaderSize();
+        if (headerSize == 0 || packet.Length < headerSize)
         {
-            throw new ArgumentException($"The packet is too short ({packet.Length} bytes, at least 3 are required).", nameof(packet));
+            throw new ArgumentException(
+                $"The packet is too short or has an invalid header ({packet.Length} bytes).",
+                nameof(packet));
         }
 
-        // The next line is getting a span from the writer which is at least as big as the packet.
-        // As I found out, it's initially about 2 kb in size and gets smaller within further
-        // usage. If the previous span was used up, a new piece of memory is getting provided for us.
-        packet.Slice(0, 3).CopyTo(this.HeaderBuffer);
+        var packetSize = this.HeaderBuffer.GetPacketSize();
+        if (packetSize < headerSize || packet.Length < packetSize)
+        {
+            throw new ArgumentException(
+                $"The packet is truncated ({packet.Length} bytes, declared {packetSize} bytes).",
+                nameof(packet));
+        }
 
         if (this.HeaderBuffer[0] < 0xC3)
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this.Pipe.Writer, packet);
-            return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
         }
-        else
-        {
-            var contentSize = this.GetContentSize(this.HeaderBuffer, false);
-            if ((contentSize % this.EncryptedBlockSize) != 0)
-            {
-                throw new ArgumentException(
-                    $"The packet has an unexpected content size. It must be a multiple of {this.EncryptedBlockSize}",
-                    nameof(packet));
-            }
 
-            this.DecryptAndWrite(packet);
-            return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+        var contentSize = this.GetContentSize(this.HeaderBuffer, false);
+        if (contentSize <= 0 || (contentSize % this.EncryptedBlockSize) != 0)
+        {
+            throw new ArgumentException(
+                "The packet has an unexpected content size. It must be a positive multiple of "
+                + $"{this.EncryptedBlockSize}",
+                nameof(packet));
         }
+
+        this.DecryptAndWrite(packet);
+        return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this.Pipe.Writer);
     }
 
     private void DecryptAndWrite(ReadOnlySequence<byte> packet)

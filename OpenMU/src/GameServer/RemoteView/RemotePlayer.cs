@@ -112,6 +112,11 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     /// </value>
     internal MainPacketHandlerPlugInContainer MainPacketHandler { get; }
 
+    /// <summary>
+    /// Gets the memory pool used for incoming packets larger than the inline buffer.
+    /// </summary>
+    internal MemoryPool<byte> PacketMemoryPool { get; init; } = MemoryPool<byte>.Shared;
+
     /// <inheritdoc />
     protected override bool IsPlayerStoreOpeningAfterEnterSupported => this.ClientVersion.Season > 100;
 
@@ -177,39 +182,47 @@ public class RemotePlayer : Player, IClientVersionProvider, IHasIpAddress
     {
         using var loggingScope = this.Logger.BeginScope(this.GetPacketLoggingScope());
 
+        var packetLength = (int)sequence.Length;
         Memory<byte> buffer = Memory<byte>.Empty;
+        IMemoryOwner<byte>? owner = null;
         try
         {
-            IMemoryOwner<byte>? owner = null;
-            if (sequence.Length <= this._packetBuffer.Length)
+            if (packetLength <= this._packetBuffer.Length)
             {
                 sequence.CopyTo(this._packetBuffer);
-                buffer = this._packetBuffer.AsMemory(0, this._packetBuffer.GetPacketSize());
+                buffer = this._packetBuffer.AsMemory(0, packetLength);
             }
             else
             {
-                owner = MemoryPool<byte>.Shared.Rent((int)sequence.Length);
-                buffer = owner.Memory[..(int)sequence.Length];
+                owner = this.PacketMemoryPool.Rent(packetLength);
+                buffer = owner.Memory[..packetLength];
                 sequence.CopyTo(buffer.Span);
             }
 
-            try
+            if (this.Logger.IsEnabled(LogLevel.Debug))
             {
-                if (this.Logger.IsEnabled(LogLevel.Debug))
-                {
-                    this.Logger.LogDebug("[C->S] {0}", buffer.ToArray().AsString());
-                }
-
-                await this.MainPacketHandler.HandlePacketAsync(this, buffer).ConfigureAwait(false);
+                this.Logger.LogDebug("[C->S] {Packet}", buffer.ToArray().AsString());
             }
-            finally
+
+            await this.MainPacketHandler.HandlePacketAsync(this, buffer).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            if (this.Logger.IsEnabled(LogLevel.Debug))
             {
-                owner?.Dispose();
+                this.Logger.LogDebug(ex, "Packet processing was canceled.");
             }
         }
         catch (Exception ex)
         {
-            this.Logger.LogError(ex, $"Error while processing the message: {buffer.ToArray().AsString()}");
+            if (this.Logger.IsEnabled(LogLevel.Error))
+            {
+                this.Logger.LogError(ex, "Error while processing the message: {Packet}", buffer.ToArray().AsString());
+            }
+        }
+        finally
+        {
+            owner?.Dispose();
         }
     }
 

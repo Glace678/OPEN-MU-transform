@@ -1,4 +1,4 @@
-﻿// <copyright file="AppearanceChangedPlugIn.cs" company="MUnique">
+// <copyright file="AppearanceChangedPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -32,49 +32,51 @@ public class AppearanceChangedPlugIn : IAppearanceChangedPlugIn
     public AppearanceChangedPlugIn(RemotePlayer player) => this._player = player;
 
     /// <inheritdoc/>
-    public async ValueTask AppearanceChangedAsync(Player changedPlayer, Item item, bool isEquipped)
+    public ValueTask AppearanceChangedAsync(Player changedPlayer, Item item, bool isEquipped)
     {
         var connection = this._player.Connection;
         if (connection is null || changedPlayer.Inventory is not { } inventory)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        int Write()
+        return connection.SendAsync((this._player, changedPlayer, inventory, item), Write);
+    }
+
+    private static int Write(
+        IConnection connection,
+        (RemotePlayer Viewer, Player ChangedPlayer, IInventoryStorage Inventory, Item Item) state)
+    {
+        var itemSerializer = state.Viewer.ItemSerializer;
+        var size = AppearanceChanged.GetRequiredSize(itemSerializer.NeededSpace);
+        var span = connection.Output.GetSpan(size)[..size];
+        var packet = new AppearanceChangedRef(span)
         {
-            var itemSerializer = this._player.ItemSerializer;
-            var size = AppearanceChanged.GetRequiredSize(itemSerializer.NeededSpace);
-            var span = connection!.Output.GetSpan(size)[..size];
-            var packet = new AppearanceChangedRef(span)
-            {
-                ChangedPlayerId = changedPlayer.GetId(this._player),
-            };
+            ChangedPlayerId = state.ChangedPlayer.GetId(state.Viewer),
+        };
 
-            if (inventory!.EquippedItems.Contains(item))
-            {
-                itemSerializer.SerializeItem(packet.ItemData, item);
-            }
-            else
-            {
-                packet.ItemData.Fill(0xFF);
-            }
-
-            // The byte with index 1 usually now holds the item level and one part of the item option level.
-            // This full information is irrelevant. For this message, we just need the "glow" level, which means the one of the appearance serializer.
-            // In the available space, the item position is serialized.
-            // To summarize: The 4 higher bits hold the item position, the 4 lower bits hold the "glow" level
-            packet.ItemData[1] = (byte)(item.ItemSlot << 4);
-            packet.ItemData[1] |= item.GetGlowLevel();
-
-            // We could also continue to dumb down information here as this packet reveals all of the options of an item to
-            // other players - something that is probably not in the interest of the players.
-            // However, for now we keep this logic close to the original server, which doesn't do a thing about it.
-
-            // Additionally, we could think of ignoring changes of rings and pendants, as they are usually not visible in the game client, except
-            // maybe transformation rings. So we'll leave it as it is, too.
-            return size;
+        if (state.Inventory.EquippedItems.Contains(state.Item))
+        {
+            itemSerializer.SerializeItem(packet.ItemData, state.Item);
+        }
+        else
+        {
+            packet.ItemData.Fill(0xFF);
         }
 
-        await connection.SendAsync(Write).ConfigureAwait(false);
+        // The byte with index 1 usually now holds the item level and one part of the item option level.
+        // This full information is irrelevant. For this message, we just need the "glow" level, which means the one of the appearance serializer.
+        // In the available space, the item position is serialized.
+        // To summarize: The 4 higher bits hold the item position, the 4 lower bits hold the "glow" level
+        packet.ItemData[1] = (byte)(state.Item.ItemSlot << 4);
+        packet.ItemData[1] |= state.Item.GetGlowLevel();
+
+        // We could also continue to dumb down information here as this packet reveals all of the options of an item to
+        // other players - something that is probably not in the interest of the players.
+        // However, for now we keep this logic close to the original server, which doesn't do a thing about it.
+
+        // Additionally, we could think of ignoring changes of rings and pendants, as they are usually not visible in the game client, except
+        // maybe transformation rings. So we'll leave it as it is, too.
+        return size;
     }
 }

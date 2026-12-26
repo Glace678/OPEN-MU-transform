@@ -36,7 +36,7 @@ public sealed record SpeechEnvelope(string Act, string Line, int[] Facts, string
                 if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out int id) || id < 0 || id >= factCount
                     || !facts.Add(id)) return null;
             string? proposal = null;
-            if (r.TryGetProperty("proposal", out var prop))
+            if (r.TryGetProperty("proposal", out var prop) && prop.ValueKind != JsonValueKind.Null)
             {
                 if (prop.ValueKind != JsonValueKind.String || !QuestBoard.Known(prop.GetString())) return null;
                 proposal = prop.GetString();
@@ -60,7 +60,10 @@ public sealed record SpeechEnvelope(string Act, string Line, int[] Facts, string
         if (s.StartsWith("```", StringComparison.Ordinal) && s.EndsWith("```", StringComparison.Ordinal))
         {
             var nl = s.IndexOf('\n');
-            if (nl < 3 || (s[..nl].Trim() is not ("```" or "```json"))) return null;
+            if (nl < 3) return null;
+            var header = s[..nl].Trim();
+            if (!header.Equals("```", StringComparison.Ordinal)
+                && !header.Equals("```json", StringComparison.OrdinalIgnoreCase)) return null;
             s = s[(nl + 1)..^3].Trim();
         }
 

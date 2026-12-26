@@ -15,7 +15,7 @@ using MUnique.OpenMU.Network;
 public class PipelinedXor32Encryptor : PacketPipeReaderBase, IPipelinedEncryptor
 {
     private readonly PipeWriter _target;
-    private readonly Pipe _pipe = new();
+    private readonly Pipe _pipe = new(InternalPipeOptions);
     private readonly byte[] _xor32Key;
 
     /// <summary>
@@ -43,16 +43,18 @@ public class PipelinedXor32Encryptor : PacketPipeReaderBase, IPipelinedEncryptor
         this._target = target;
         // Clone the key so external mutation of the passed array (or the shared default) doesn't affect us. (Code5#14)
         this._xor32Key = (byte[])xor32Key.Clone();
-        _ = this.ReadSourceAsync().ConfigureAwait(false);
+        this.RegisterDownstreamCompletion(this._target);
+        this.StartReading();
     }
 
     /// <inheritdoc/>
     public PipeWriter Writer => this._pipe.Writer;
 
     /// <inheritdoc />
-    protected override ValueTask OnCompleteAsync(Exception? exception)
+    protected override async ValueTask OnCompleteAsync(Exception? exception)
     {
-        return this._target.CompleteAsync(exception);
+        await TryCompleteWriterAsync(this._target, exception).ConfigureAwait(false);
+        await this.TryCompleteSourceAsync(exception).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -61,10 +63,16 @@ public class PipelinedXor32Encryptor : PacketPipeReaderBase, IPipelinedEncryptor
     /// </summary>
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         this.EncryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this._target);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this._target);
     }
 
     private void EncryptAndWrite(ReadOnlySequence<byte> packet)

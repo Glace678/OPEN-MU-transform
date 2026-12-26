@@ -1,4 +1,4 @@
-﻿// <copyright file="IConnection.cs" company="MUnique">
+// <copyright file="IConnection.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -7,6 +7,7 @@ namespace MUnique.OpenMU.Network;
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Net;
+using System.Threading;
 using MUnique.OpenMU.PlugIns;
 using Nito.AsyncEx;
 
@@ -64,6 +65,11 @@ public interface IConnection : IDisposable
     /// Gets an <see cref="AsyncLock"/> to synchronize writes to the <see cref="Output"/>.
     /// </summary>
     AsyncLock OutputLock { get; }
+
+    /// <summary>
+    /// Gets a <see cref="CancellationToken"/> that is canceled when the connection begins disconnecting.
+    /// </summary>
+    CancellationToken DisconnectToken => CancellationToken.None;
 
     /// <summary>
     /// Begins receiving from the client.
