@@ -1,4 +1,4 @@
-﻿// <copyright file="GuildDisconnectChatCommandPlugIn.cs" company="MUnique">
+// <copyright file="GuildDisconnectChatCommandPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
     Description = nameof(PlugInResources.GuildDisconnectChatCommandPlugIn_Description),
     ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(GuildDisconnectChatCommandArgs), CharacterStatus.GameMaster)]
-public class GuildDisconnectChatCommandPlugIn : ChatCommandPlugInBase<GuildDisconnectChatCommandArgs>
+public class GuildDisconnectChatCommandPlugIn
+    : ChatCommandPlugInBase<GuildDisconnectChatCommandArgs>, ICoordinatesCommandParticipants
 {
     private const string Command = "/guilddisconnect";
 

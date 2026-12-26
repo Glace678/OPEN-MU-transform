@@ -1,4 +1,4 @@
-﻿// <copyright file="SimpleItemCraftingHandler.cs" company="MUnique">
+// <copyright file="SimpleItemCraftingHandler.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -290,6 +290,9 @@ public class SimpleItemCraftingHandler : BaseItemCraftingHandler
 
         return resultList;
     }
+
+    /// <inheritdoc />
+    protected override bool IsBatchCrafting => this._settings.MultipleAllowed;
 
     /// <inheritdoc />
     protected override int GetBatchCount(IList<CraftingRequiredItemLink> requiredItems) => this.GetCraftingCount(requiredItems);

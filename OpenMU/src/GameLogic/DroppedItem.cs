@@ -35,7 +35,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
 
     private Timer? _removeTimer;
 
-    private bool _availableToPick = true;
+    private volatile bool _availableToPick = true;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DroppedItem" /> class.
@@ -156,7 +156,12 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
     /// <returns><c>true</c> if the player is an owner; otherwise, <c>false</c>.</returns>
     public bool IsPlayerAnOwner(Player player)
     {
-        return this._owners?.Contains(player) ?? true;
+        if (this.IsDisposed || this.IsDisposing)
+        {
+            return false;
+        }
+
+        return Volatile.Read(ref this._owners)?.Contains(player) ?? true;
     }
 
     /// <inheritdoc/>
@@ -174,9 +179,14 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             await timer.DisposeAsync().ConfigureAwait(false);
         }
 
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+        {
+            this._availableToPick = false;
+            this._dropper = null;
+            Volatile.Write(ref this._owners, Array.Empty<object>());
+        }
+
         await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
-        this._dropper = null;
-        this._owners = null;
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
@@ -185,7 +195,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
         Justification = "Catching all Exceptions.")]
     private async void DisposeAndDelete(object? state)
     {
-        var player = this._dropper;
+        Player? player = null;
         try
         {
             // Serialize expiry with pickup through the same lock: a pickup that is already in
@@ -193,14 +203,16 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             // deleted (otherwise the picked-up item would vanish from the database).
             using (await this._pickupLock.LockAsync().ConfigureAwait(false))
             {
-                if (!this._availableToPick)
+                if (!this._availableToPick || this.IsDisposing || this.IsDisposed)
                 {
                     return;
                 }
 
                 this._availableToPick = false;
-                await this.DisposeAsync().ConfigureAwait(false);
+                player = this._dropper;
             }
+
+            await this.DisposeAsync().ConfigureAwait(false);
 
             if (player != null)
             {
@@ -218,16 +230,16 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
     {
         player.Logger.LogDebug("Player {0} tries to pick up {1}", player, this);
         var slot = player.Inventory?.CheckInvSpace(this.Item);
-        if (!slot.HasValue || slot < InventoryConstants.LastEquippableItemSlotIndex)
+        if (!slot.HasValue || slot < InventoryConstants.EquippableSlotsCount)
         {
             player.Logger.LogDebug("Inventory full, Player {0}, Item {1}", player, this);
             return false;
         }
 
         var itemWasTemporary = this.Item is TemporaryItem;
-        using (await this._pickupLock.LockAsync())
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
         {
-            if (!this._availableToPick)
+            if (!this._availableToPick || this.IsDisposing || this.IsDisposed)
             {
                 player.Logger.LogDebug("Picked up by another player in the mean time, Player {0}, Item {1}", player, this);
                 return false;
@@ -236,25 +248,44 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             // Claim before any persistence work so a concurrent expiry timer cannot delete the
             // row we are about to attach/save.
             this._availableToPick = false;
-
-            if (!itemWasTemporary)
+            var attached = false;
+            try
             {
-                // We already attach it here so that the next changes are in the context.
-                player.PersistenceContext.Attach(this.Item);
-            }
-
-            if (!await player.Inventory!.AddItemAsync((byte)slot, this.Item).ConfigureAwait(false))
-            {
-                player.Logger.LogDebug("Item could not be added to the inventory, Player {0}, Item {1}", player, this);
-
                 if (!itemWasTemporary)
+                {
+                    // We already attach it here so that the next changes are in the context.
+                    player.PersistenceContext.Attach(this.Item);
+                    attached = true;
+                }
+
+                if (!await player.Inventory!.AddItemAsync((byte)slot, this.Item).ConfigureAwait(false))
+                {
+                    player.Logger.LogDebug(
+                        "Item could not be added to the inventory, Player {0}, Item {1}",
+                        player,
+                        this);
+
+                    if (attached)
+                    {
+                        player.PersistenceContext.Detach(this.Item);
+                    }
+
+                    // Release the claim so the item can still expire or be picked by another player.
+                    this._availableToPick = !this.IsDisposing && !this.IsDisposed;
+                    return false;
+                }
+            }
+            catch
+            {
+                if (attached)
                 {
                     player.PersistenceContext.Detach(this.Item);
                 }
 
-                // Release the claim so the item can still expire or be picked by another player.
-                this._availableToPick = true;
-                return false;
+                // Release the claim only after detaching so a failing detach cannot leave a
+                // still-attached item pickable by another player.
+                this._availableToPick = !this.IsDisposing && !this.IsDisposed;
+                throw;
             }
 
             if (itemWasTemporary)
@@ -279,7 +310,10 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
         Player? dropper;
         using (await this._pickupLock.LockAsync().ConfigureAwait(false))
         {
-            if (!this._availableToPick || !stackTarget.CanCompletelyStackOn(this.Item))
+            if (!this._availableToPick
+                || this.IsDisposing
+                || this.IsDisposed
+                || !stackTarget.CanCompletelyStackOn(this.Item))
             {
                 player.Logger.LogDebug(
                     "Picked up by another player or stack target full in the mean time, Player {0}, Item {1}", player,
@@ -292,7 +326,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             dropper = this._dropper;
             if (dropper != null && !await this.DeleteItemAsync(dropper).ConfigureAwait(false))
             {
-                this._availableToPick = true;
+                this._availableToPick = !this.IsDisposing && !this.IsDisposed;
                 stackTarget.Durability = originalDurability;
                 return false;
             }

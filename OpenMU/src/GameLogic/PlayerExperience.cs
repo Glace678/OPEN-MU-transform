@@ -102,22 +102,22 @@ internal sealed class PlayerExperience
         if (usesCampaignReward)
         {
             // Keep deterministic campaign yields rather than relying on favorable legacy random XP.
-            return double.IsFinite(experience) ? (int)Math.Clamp(experience, 0, int.MaxValue) : 0;
+            return ClampExperienceToInt(experience);
         }
 
         var minMultiplier = attributes[Stats.RandomExperienceMinMultiplier];
         var maxMultiplier = attributes[Stats.RandomExperienceMaxMultiplier];
         if (minMultiplier > 0 && maxMultiplier > 0)
         {
-            var minimumExperience = (int)(experience * minMultiplier);
-            var maximumExperience = (int)(experience * maxMultiplier);
+            var minimumExperience = ClampExperienceToInt(experience * minMultiplier);
+            var maximumExperience = ClampExperienceToInt(experience * maxMultiplier);
             if (minimumExperience < maximumExperience)
             {
                 return Rand.NextInt(minimumExperience, maximumExperience);
             }
         }
 
-        return (int)experience;
+        return ClampExperienceToInt(experience);
     }
 
     /// <summary>
@@ -140,6 +140,11 @@ internal sealed class PlayerExperience
     {
         using var d = await this._lock.LockAsync().ConfigureAwait(false);
         await this.AddExperienceCoreAsync(experience, killedObject).ConfigureAwait(false);
+    }
+
+    private static int ClampExperienceToInt(double experience)
+    {
+        return double.IsFinite(experience) ? (int)Math.Clamp(experience, 0, int.MaxValue) : 0;
     }
 
     /// <summary>
@@ -184,8 +189,17 @@ internal sealed class PlayerExperience
             }
 
             var expTable = player.GameContext.MasterExperienceTable;
-            var expForNextLevel = expTable[(int)player.Attributes[Stats.MasterLevel] + 1];
-            var requiredExperience = expForNextLevel - player.SelectedCharacter!.MasterExperience;
+            var nextLevelIndex = (int)player.Attributes[Stats.MasterLevel] + 1;
+            if (nextLevelIndex < 0 || nextLevelIndex >= expTable.Length)
+            {
+                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(
+                    p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxMasterLevelReached))
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            var expForNextLevel = expTable[nextLevelIndex];
+            var requiredExperience = Math.Max(0L, expForNextLevel - player.SelectedCharacter!.MasterExperience);
             var gainedExperience = Math.Min(remainingExperience, requiredExperience);
             var isLevelUp = requiredExperience <= remainingExperience;
 
@@ -216,6 +230,7 @@ internal sealed class PlayerExperience
             remainingExperience -= gainedExperience;
             if (remainingExperience <= 0
                 || player.Attributes[Stats.MasterLevel] >= player.GameContext.Configuration.MaximumMasterLevel
+                || (int)player.Attributes[Stats.MasterLevel] + 1 >= expTable.Length
                 || player.GameContext.Configuration.PreventExperienceOverflow)
             {
                 return;
@@ -226,7 +241,7 @@ internal sealed class PlayerExperience
     private async ValueTask AddExperienceCoreAsync(int experience, IAttackable? killedObject)
     {
         var player = this._player;
-        var remainingExperience = experience;
+        long remainingExperience = experience;
         while (remainingExperience > 0)
         {
             if (player.Attributes![Stats.Level] >= player.GameContext.Configuration.MaximumLevel)
@@ -236,15 +251,19 @@ internal sealed class PlayerExperience
                 return;
             }
 
-            long gainedExperience = remainingExperience;
-            bool isLevelUp = false;
             var expTable = player.GameContext.ExperienceTable;
-            var expForNextLevel = expTable[(int)player.Attributes[Stats.Level] + 1];
-            if (expForNextLevel - player.SelectedCharacter!.Experience <= gainedExperience)
+            var nextLevelIndex = (int)player.Attributes[Stats.Level] + 1;
+            if (nextLevelIndex < 0 || nextLevelIndex >= expTable.Length)
             {
-                gainedExperience = expForNextLevel - player.SelectedCharacter.Experience;
-                isLevelUp = true;
+                await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(
+                    p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxLevelReached)).ConfigureAwait(false);
+                return;
             }
+
+            var expForNextLevel = expTable[nextLevelIndex];
+            var requiredExperience = Math.Max(0L, expForNextLevel - player.SelectedCharacter!.Experience);
+            var gainedExperience = Math.Min(remainingExperience, requiredExperience);
+            var isLevelUp = requiredExperience <= remainingExperience;
 
             player.SelectedCharacter.Experience += gainedExperience;
 
@@ -269,9 +288,10 @@ internal sealed class PlayerExperience
             await player.ForEachWorldObserverAsync<IShowEffectPlugIn>(p => p.ShowEffectAsync(player,
                 IShowEffectPlugIn.EffectType.LevelUp), true).ConfigureAwait(false);
 
-            remainingExperience -= (int)gainedExperience;
+            remainingExperience -= gainedExperience;
             if (remainingExperience <= 0
                 || player.Attributes[Stats.Level] >= player.GameContext.Configuration.MaximumLevel
+                || (int)player.Attributes[Stats.Level] + 1 >= expTable.Length
                 || player.GameContext.Configuration.PreventExperienceOverflow)
             {
                 return;

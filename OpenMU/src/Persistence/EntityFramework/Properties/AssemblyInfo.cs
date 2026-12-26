@@ -1,4 +1,4 @@
-﻿// <copyright file="AssemblyInfo.cs" company="MUnique">
+// <copyright file="AssemblyInfo.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -10,3 +10,4 @@ using System.Runtime.CompilerServices;
 // associated with an assembly.
 [assembly: AssemblyTitle("MUnique.OpenMU.Persistence.EntityFramework")]
 [assembly: InternalsVisibleTo("MUnique.OpenMU.Persistence.Initialization.Tests")]
+[assembly: InternalsVisibleTo("MUnique.OpenMU.Tests")]

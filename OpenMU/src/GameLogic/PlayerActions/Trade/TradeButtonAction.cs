@@ -62,8 +62,7 @@ public class TradeButtonAction : BaseTradeAction
                     return;
                 }
 
-                await this.CancelTradeAsync(tradingPartner, false).ConfigureAwait(false);
-                await this.CancelTradeAsync(trader, false).ConfigureAwait(false);
+                await this.CancelTradePairAsync(trader, tradingPartner).ConfigureAwait(false);
                 (trader as Player)?.Logger.LogDebug(
                     $"Cancelled the trade because of unfinished state. trader: {trader.Name}, partner:{tradingPartner.Name}");
             }

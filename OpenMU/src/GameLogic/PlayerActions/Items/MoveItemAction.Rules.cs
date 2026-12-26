@@ -19,6 +19,9 @@ public partial class MoveItemAction
     private static bool IsPlainQuiver(Item item) =>
         !item.HasSkill && item.SocketCount == 0 && item.ItemOptions.Count == 0 && item.ItemSetGroups.Count == 0;
 
+    private static bool IsStackingBlocked(Player player) =>
+        player.BackupInventory is not null || player.PlayerState.CurrentState == PlayerState.TradeOpened;
+
     private async ValueTask<Movement> CanMoveAsync(Player player, Item item, byte toSlot, byte fromSlot,
         StorageInfo? toStorage, StorageInfo? fromStorage)
     {
@@ -56,7 +59,7 @@ public partial class MoveItemAction
         {
             var insidePlayerInventory = toStorage.Storage == player.Inventory
                 && fromStorage.Storage == player.Inventory;
-            if (!insidePlayerInventory)
+            if (!insidePlayerInventory || IsStackingBlocked(player))
             {
                 return Movement.None;
             }
@@ -170,7 +173,8 @@ public partial class MoveItemAction
     {
         var storage = player.Inventory!;
         var itemDefinition = item.Definition!;
-        if (source.Storage == storage && fromSlot > LastEquippableItemSlotIndex
+        if (!IsStackingBlocked(player)
+            && source.Storage == storage && fromSlot > LastEquippableItemSlotIndex
             && itemDefinition is { IsAmmunition: true, Group: 4, Number: 7 or 15 }
             && SoloTides.IsEnabled(player.GameContext.Configuration)
             && storage.GetItem(toSlot) is { } ammo && ReferenceEquals(ammo, storage.EquippedAmmunitionItem)

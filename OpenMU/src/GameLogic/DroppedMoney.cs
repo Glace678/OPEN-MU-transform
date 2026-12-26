@@ -23,6 +23,8 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
 
     private Timer? _removeTimer;
 
+    private int _removedFromMap;
+
     private bool _availableToPick = true;
 
     /// <summary>
@@ -80,7 +82,9 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
             if (!this._availableToPick || this.IsDisposing || this.IsDisposed)
             {
                 player.Logger.LogDebug(
-                    "Picked up by another player in the mean time, Player {0}, Money {1}", player, this);
+                    "Picked up by another player in the mean time, Player {0}, Money {1}",
+                    player,
+                    this);
                 return false;
             }
 
@@ -130,13 +134,23 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
             this._availableToPick = false;
         }
 
-        var timer = Interlocked.Exchange(ref this._removeTimer, null);
-        if (timer is not null)
+        try
         {
-            await timer.DisposeAsync().ConfigureAwait(false);
+            if (Interlocked.Exchange(ref this._removeTimer, null) is { } timer)
+            {
+                await timer.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (Interlocked.Exchange(ref this._removedFromMap, 1) == 0)
+            {
+                await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.Fail(e.Message, e.StackTrace);
         }
 
-        await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 

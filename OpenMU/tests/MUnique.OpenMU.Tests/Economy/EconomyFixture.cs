@@ -24,7 +24,9 @@ internal sealed class EconomyFixture
 
     internal bool ThrowTradeSave { get; set; }
 
-    internal async Task<Player[]> CreateAsync(int count)
+    internal Func<Task>? NextTradeBeforeSaveAsync { get; set; }
+
+    internal async Task<Player[]> CreateAsync(int count, Action<int, Character>? configureCharacter = null)
     {
         var original = new InMemoryPersistenceContextProvider();
         var observed = EconomyProxy.Wrap<IPersistenceContextProvider>((method, args) =>
@@ -40,20 +42,30 @@ internal sealed class EconomyFixture
             if (method.Name == nameof(IPersistenceContextProvider.CreateNewTradeContext))
             {
                 var meter = new ContextMeter((IContext)value!, this)
-                    { FailSave = this.FailNextTradeSave, ThrowOnSave = this.ThrowTradeSave };
+                {
+                    FailSave = this.FailNextTradeSave,
+                    ThrowOnSave = this.ThrowTradeSave,
+                    BeforeSaveAsync = this.NextTradeBeforeSaveAsync,
+                };
                 this.Trades.Add(meter);
                 this.FailNextTradeSave = false;
                 this.ThrowTradeSave = false;
+                this.NextTradeBeforeSaveAsync = null;
                 return EconomyProxy.Wrap<IContext>(meter.Invoke);
             }
 
             return value;
         });
         var players = new Player[count];
-        players[0] = await PlayerTestHelper.CreatePlayerWithProviderAsync(observed).ConfigureAwait(false);
+        players[0] = await PlayerTestHelper.CreatePlayerWithProviderAsync(
+            observed,
+            c => configureCharacter?.Invoke(0, c)).ConfigureAwait(false);
         for (var i = 1; i < players.Length; i++)
         {
-            players[i] = await PlayerTestHelper.CreatePlayerAsync(players[0].GameContext).ConfigureAwait(false);
+            var index = i;
+            players[i] = await PlayerTestHelper.CreatePlayerAsync(
+                players[0].GameContext,
+                c => configureCharacter?.Invoke(index, c)).ConfigureAwait(false);
         }
 
         return players;
@@ -71,9 +83,14 @@ internal sealed class EconomyFixture
     {
         private int _active;
         internal int Calls;
+        internal int SaveCalls;
         internal int Overlaps;
+        internal int DisposeCalls;
         internal bool FailSave { get; set; }
         internal bool ThrowOnSave { get; set; }
+        internal bool FailDelete { get; set; }
+        internal bool ThrowOnDelete { get; set; }
+        internal Func<Task>? BeforeSaveAsync { get; set; }
         internal HashSet<object> Attached { get; } = new(ReferenceEqualityComparer.Instance);
 
         internal object? Invoke(MethodInfo method, object?[]? args)
@@ -88,7 +105,7 @@ internal sealed class EconomyFixture
                 });
             }
 
-            if (method.Name is not ("SaveChangesAsync" or "DeleteAsync" or "Attach" or "Detach"))
+            if (method.Name is not ("SaveChangesAsync" or "DeleteAsync" or "Attach" or "Detach" or "Dispose"))
             {
                 var value = EconomyProxy.Forward(original, method, args);
                 if (method.Name == "CreateNew" && value is Item)
@@ -117,9 +134,13 @@ internal sealed class EconomyFixture
                 {
                     this.Attached.Add(args![0]!);
                 }
-                else
+                else if (method.Name == "Detach")
                 {
                     this.Attached.Remove(args![0]!);
+                }
+                else if (method.Name == "Dispose")
+                {
+                    Interlocked.Increment(ref this.DisposeCalls);
                 }
 
                 return result;
@@ -134,6 +155,16 @@ internal sealed class EconomyFixture
         {
             try
             {
+                if (method.Name == "SaveChangesAsync")
+                {
+                    Interlocked.Increment(ref this.SaveCalls);
+                }
+
+                if (method.Name == "SaveChangesAsync" && this.BeforeSaveAsync is { } beforeSave)
+                {
+                    await beforeSave().ConfigureAwait(false);
+                }
+
                 if (fixture.YieldOnSave)
                 {
                     await Task.Yield();
@@ -145,6 +176,16 @@ internal sealed class EconomyFixture
                 }
 
                 if (method.Name == "SaveChangesAsync" && this.FailSave)
+                {
+                    return false;
+                }
+
+                if (method.Name == "DeleteAsync" && this.ThrowOnDelete)
+                {
+                    throw new InvalidOperationException("Injected delete failure.");
+                }
+
+                if (method.Name == "DeleteAsync" && this.FailDelete)
                 {
                     return false;
                 }

@@ -453,6 +453,24 @@ public partial class Player
 
     private async ValueTask OnDeathAsync(IAttacker? killer)
     {
+        if (this.PlayerState.CurrentState == GameLogic.PlayerState.Dead
+            || this.PlayerState.CurrentState.IsDisconnectedOrFinished()
+            || Volatile.Read(ref this._detachedTradeDeathPending) != 0)
+        {
+            return;
+        }
+
+        if (this.TryScheduleDetachedTradeDeath(killer))
+        {
+            return;
+        }
+
+        await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
+        await this.CompleteDeathAsync(killer).ConfigureAwait(false);
+    }
+
+    private async ValueTask CompleteDeathAsync(IAttacker? killer)
+    {
         if (!await this.PlayerState.TryAdvanceToAsync(GameLogic.PlayerState.Dead).ConfigureAwait(false))
         {
             return;

@@ -1,4 +1,4 @@
-﻿// <copyright file="CloseNpcDialogAction.cs" company="MUnique">
+// <copyright file="CloseNpcDialogAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,13 +17,17 @@ public class CloseNpcDialogAction
     /// Closes the currently opened npc dialog.
     /// </summary>
     /// <param name="player">The player who wants to close the dialog.</param>
-    public async ValueTask CloseNpcDialogAsync(Player player)
+    public ValueTask CloseNpcDialogAsync(Player player)
+        => player.RunPersistenceExclusiveAsync(() => this.CloseNpcDialogLockedAsync(player));
+
+    private async ValueTask CloseNpcDialogLockedAsync(Player player)
     {
         using var loggerScope = player.Logger.BeginScope(this.GetType());
         var npc = player.OpenedNpc;
-        if (npc is not null && npc.Definition.ItemCraftings.Any()
+        if (npc is not null
             && player.PlayerState.CurrentState == PlayerState.NpcDialogOpened
             && player.TemporaryStorage is { } craftingStorage
+            && craftingStorage.Items.Any()
             && player.Inventory is { } inventory
             && !await inventory.TryTakeAllAsync(craftingStorage).ConfigureAwait(false))
         {

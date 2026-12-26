@@ -19,6 +19,24 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
 {
     private readonly CastleSiegeTaxProvider _castleSiegeTaxProvider = new();
 
+    /// <summary>
+    /// Gets the randomizer used for crafting success checks.
+    /// </summary>
+    internal IRandomizer Randomizer { get; init; } = Rand.GetRandomizer();
+
+    /// <summary>
+    /// Gets a value indicating whether this handler executes batch crafting where consumption
+    /// is capped by minimum amount per batch.
+    /// </summary>
+    protected virtual bool IsBatchCrafting => false;
+
+    /// <summary>
+    /// Gets a value indicating whether an empty result list from
+    /// <see cref="CreateOrModifyResultItemsAsync"/> represents a committed crafting failure
+    /// rather than an uncommitted recipe error.
+    /// </summary>
+    protected virtual bool AllowEmptyResultAsFailure => false;
+
     /// <inheritdoc/>
     public ValueTask<(CraftingResult Result, Item? Item)> DoMixAsync(Player player, byte socketSlot)
         => player.RunPersistenceExclusiveAsync(() => this.MixLockedAsync(player, socketSlot));
@@ -61,17 +79,19 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
         var committed = false;
         try
         {
-            var success = Rand.NextRandomBool(successRate);
-            var result = await this.ApplyRecipeAsync(player, items, socketSlot, successRate, success, rollback)
+            var success = this.Randomizer.NextRandomBool(successRate);
+            var outcome = await this.ApplyRecipeAsync(player, items, socketSlot, successRate, success, rollback)
                 .ConfigureAwait(false);
-            if ((success && result is null) || !await player.SaveProgressAsync().ConfigureAwait(false))
+            if (!outcome.Valid || !await player.SaveProgressAsync().ConfigureAwait(false))
             {
                 return (CraftingResult.Failed, null);
             }
 
             committed = true;
             player.BackupInventory = null;
-            return success ? (CraftingResult.Success, result) : (CraftingResult.Failed, null);
+            return outcome.Succeeded
+                ? (CraftingResult.Success, outcome.OutputItem)
+                : (CraftingResult.Failed, null);
         }
         catch (Exception errorDuringMix)
         {
@@ -87,30 +107,41 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
         }
     }
 
-    private async ValueTask<Item?> ApplyRecipeAsync(Player player, IList<CraftingRequiredItemLink> inputs,
+    private async ValueTask<RecipeOutcome> ApplyRecipeAsync(Player player, IList<CraftingRequiredItemLink> inputs,
         byte slot, byte rate, bool success, CraftRollback rollback)
     {
         List<Item> results = [];
+        var effectiveSuccess = success;
         if (success)
         {
             results = await this.CreateOrModifyResultItemsAsync(inputs, player, slot, rate).ConfigureAwait(false);
             if (results is not { Count: > 0 })
             {
-                return null;
-            }
+                if (!this.AllowEmptyResultAsFailure)
+                {
+                    return new RecipeOutcome(false, false, null);
+                }
 
-            rollback.RecordOutputs(results);
+                effectiveSuccess = false;
+            }
+            else
+            {
+                rollback.RecordOutputs(results);
+            }
         }
 
         var batches = this.GetBatchCount(inputs);
         foreach (var input in inputs)
         {
-            await this.RequiredItemChangeAsync(player, input, success, batches, rollback).ConfigureAwait(false);
+            await this.RequiredItemChangeAsync(player, input, effectiveSuccess, batches, rollback)
+                .ConfigureAwait(false);
         }
 
         await rollback.PlaceOutputsAsync().ConfigureAwait(false);
-        return results.LastOrDefault();
+        return new RecipeOutcome(true, effectiveSuccess, results.LastOrDefault());
     }
+
+    private readonly record struct RecipeOutcome(bool Valid, bool Succeeded, Item? OutputItem);
 
     /// <summary>Tracks allocations even if a custom recipe throws before returning its outputs.</summary>
     protected static T CreateMixEntity<T>(Player player)
@@ -196,12 +227,15 @@ public abstract class BaseItemCraftingHandler : IItemCraftingHandler
     {
         var point = player.GameContext.PlugInManager.GetPlugInPoint<IItemDestroyedPlugIn>();
 
-        // Consume exactly what the material plan promises: the minimum amount per batch, once
-        // for every produced batch. Without a minimum amount the requirement means "all given
-        // items", which keeps the previous behaviour for such recipes.
-        var hasDefinedAmount = itemLink.ItemRequirement.MinimumAmount > 0;
-        var remainingToConsume = hasDefinedAmount
-            ? (long)itemLink.ItemRequirement.MinimumAmount * Math.Max(1, batchCount)
+        // Cap consumption only for batch recipes or fixed exact-count requirements without
+        // per-item rate bonuses; variable-amount and boost requirements consume all linked items.
+        var requirement = itemLink.ItemRequirement;
+        var hasCappedAmount = (this.IsBatchCrafting && requirement.MinimumAmount > 0)
+            || (requirement.MinimumAmount > 0
+                && requirement.MaximumAmount == requirement.MinimumAmount
+                && requirement.AddPercentage == 0);
+        var remainingToConsume = hasCappedAmount
+            ? (long)requirement.MinimumAmount * Math.Max(1, batchCount)
             : long.MaxValue;
         foreach (var item in itemLink.Items.ToList())
         {

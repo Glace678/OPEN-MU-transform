@@ -1,4 +1,4 @@
-﻿// <copyright file="BaseTradeAction.cs" company="MUnique">
+// <copyright file="BaseTradeAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -31,6 +31,27 @@ public class BaseTradeAction
     private static Counter<int> CancelledTrades { get; } = TradeMeter.CreateCounter<int>("CancelledTradesCount");
 
     /// <summary>
+    /// Cancels the trade for both participants by clearing both inventories before restoring either backup.
+    /// </summary>
+    /// <param name="trader">The trader.</param>
+    /// <param name="tradingPartner">The trading partner.</param>
+    protected async ValueTask CancelTradePairAsync(ITrader trader, ITrader tradingPartner)
+    {
+        if (trader.BackupInventory is not null)
+        {
+            trader.Inventory?.Clear();
+        }
+
+        if (tradingPartner.BackupInventory is not null)
+        {
+            tradingPartner.Inventory?.Clear();
+        }
+
+        await this.CancelTradeAsync(tradingPartner, false).ConfigureAwait(false);
+        await this.CancelTradeAsync(trader, false).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Cancels the trade.
     /// </summary>
     /// <param name="trader">The trader.</param>
@@ -40,7 +61,9 @@ public class BaseTradeAction
         CancelledTrades.Add(1);
         await using (var context = await trader.PlayerState.TryBeginAdvanceToAsync(PlayerState.EnteredWorld).ConfigureAwait(false))
         {
-            if (checkState && !context.Allowed)
+            var hasStrandedTradeState = trader.PlayerState.CurrentState == PlayerState.EnteredWorld
+                && (trader.BackupInventory is not null || trader.TradingPartner is not null);
+            if (checkState && !context.Allowed && !hasStrandedTradeState)
             {
                 return;
             }

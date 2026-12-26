@@ -87,9 +87,22 @@ public partial class Player
             await party.LeaveTemporarilyAsync(this).ConfigureAwait(false);
         }
 
+        await this.RunPersistenceExclusiveAsync(this.RemoveSinglePlayerStateFromGameAsync).ConfigureAwait(false);
+    }
+
+    private async ValueTask RemoveSinglePlayerStateFromGameAsync()
+    {
         await this.HandleMoveToNextSafezoneAsync().ConfigureAwait(false);
 
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
+
+        if (this.ShopStorage is { } shopStorage)
+        {
+            using (await shopStorage.StoreLock.LockAsync().ConfigureAwait(false))
+            {
+                shopStorage.StoreOpen = false;
+            }
+        }
 
         await this._storages.RestoreTemporaryStorageItemsAsync().ConfigureAwait(false);
 
@@ -137,7 +150,11 @@ public partial class Player
         this._petCommandManager = null;
         this.LastAttackedTarget.SetTarget(null);
 
-        this.PersistenceContext.Dispose();
+        await this.RunPersistenceExclusiveAsync(() =>
+        {
+            this.PersistenceContext.Dispose();
+            return ValueTask.CompletedTask;
+        }).ConfigureAwait(false);
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
         await this._observerToWorldViewAdapter.ClearObservingObjectsListAsync().ConfigureAwait(false);
         this._observerToWorldViewAdapter.Dispose();

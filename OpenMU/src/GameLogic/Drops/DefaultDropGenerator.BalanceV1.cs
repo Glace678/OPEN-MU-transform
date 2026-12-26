@@ -78,7 +78,7 @@ public partial class DefaultDropGenerator
         }
 
         if (roll.Jewel
-            && this.SelectBalanceV1JewelGroup(monster, player) is { } jewelGroup
+            && this.SelectBalanceV1JewelGroup(monster, player, map) is { } jewelGroup
             && this.GenerateItemFromGroup(monster, jewelGroup) is { } jewel)
         {
             (items ??= new List<Item>(3)).Add(jewel);
@@ -107,14 +107,14 @@ public partial class DefaultDropGenerator
         return possible is { Length: > 0 } ? this.GenerateRandomExcellentItem(originalDropLevel, possible) : null;
     }
 
-    private DropItemGroup? SelectBalanceV1JewelGroup(MonsterDefinition monster, Player player)
+    private DropItemGroup? SelectBalanceV1JewelGroup(MonsterDefinition monster, Player player, GameMapDefinition map)
     {
         DropGroupBuffer candidates = default;
         try
         {
             AddJewelGroups(ref candidates, monster, monster.DropItemGroups ?? []);
             AddJewelGroups(ref candidates, monster, player.SelectedCharacter?.DropItemGroups ?? []);
-            AddJewelGroups(ref candidates, monster, player.CurrentMap?.Definition.DropItemGroups ?? []);
+            AddJewelGroups(ref candidates, monster, map.DropItemGroups ?? []);
             return this.DrawJewelGroup(candidates.Items);
         }
         finally
@@ -131,26 +131,39 @@ public partial class DefaultDropGenerator
         }
 
         var totalWeight = 0.0;
+        DropItemGroup? lastPositiveGroup = null;
         foreach (var group in groups)
         {
-            totalWeight += Math.Max(0, group.Chance);
+            var weight = group.Chance;
+            if (double.IsFinite(weight) && weight > 0)
+            {
+                totalWeight += weight;
+                lastPositiveGroup = group;
+            }
         }
 
-        if (totalWeight <= 0)
+        if (lastPositiveGroup is null || !double.IsFinite(totalWeight) || totalWeight <= 0)
         {
-            return groups[this._randomizer.NextInt(0, groups.Length)];
+            return null;
         }
 
         var threshold = this._randomizer.NextDouble() * totalWeight;
         foreach (var group in groups)
         {
-            threshold -= Math.Max(0, group.Chance);
-            if (threshold <= 0)
+            var weight = group.Chance;
+            if (!double.IsFinite(weight) || weight <= 0)
+            {
+                continue;
+            }
+
+            if (threshold < weight)
             {
                 return group;
             }
+
+            threshold -= weight;
         }
 
-        return groups[^1];
+        return lastPositiveGroup;
     }
 }

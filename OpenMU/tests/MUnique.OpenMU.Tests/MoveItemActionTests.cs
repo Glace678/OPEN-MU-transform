@@ -239,6 +239,87 @@ public class MoveItemActionTests
         Assert.That(vaultStorage.Items.Count(i => ReferenceEquals(i, movedItem)), Is.EqualTo(1));
     }
 
+    /// <summary>
+    /// Verifies that complete stacking inside inventory is rejected during an open trade and canceling restores intact items.
+    /// </summary>
+    [Test]
+    public async ValueTask CompleteStackDuringOpenTradeIsRejectedAndCancelDoesNotDuplicateAsync()
+    {
+        var trader1 = await CreateTestPlayerAsync().ConfigureAwait(false);
+        var trader2 = await CreateTestPlayerAsync().ConfigureAwait(false);
+        var definition = CreateDefinition(1, 1, 10);
+        var source = CreateItem(definition, 3);
+        var target = CreateItem(definition, 2);
+
+        await trader1.Inventory!.AddItemAsync(20, source).ConfigureAwait(false);
+        await trader1.Inventory.AddItemAsync(21, target).ConfigureAwait(false);
+
+        var tradeRequestAction = new TradeRequestAction();
+        var tradeAcceptAction = new TradeAcceptAction();
+        await tradeRequestAction.RequestTradeAsync(trader1, trader2).ConfigureAwait(false);
+        await tradeAcceptAction.HandleTradeAcceptAsync(trader2, true).ConfigureAwait(false);
+
+        Assert.That(trader1.PlayerState.CurrentState, Is.EqualTo(PlayerState.TradeOpened));
+        Assert.That(trader1.BackupInventory, Is.Not.Null);
+
+        var moveAction = new MoveItemAction();
+        await moveAction.MoveItemAsync(trader1, 20, Storages.Inventory, 21, Storages.Inventory).ConfigureAwait(false);
+
+        Assert.That(trader1.Inventory.GetItem(20), Is.SameAs(source));
+        Assert.That(trader1.Inventory.GetItem(21), Is.SameAs(target));
+        Assert.That(source.Durability, Is.EqualTo(3));
+        Assert.That(target.Durability, Is.EqualTo(2));
+
+        var cancelAction = new TradeCancelAction();
+        await cancelAction.CancelTradeAsync(trader1).ConfigureAwait(false);
+
+        Assert.That(trader1.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+        Assert.That(trader1.BackupInventory, Is.Null);
+        Assert.That(trader1.Inventory.GetItem(20), Is.SameAs(source));
+        Assert.That(trader1.Inventory.GetItem(21), Is.SameAs(target));
+        Assert.That(source.Durability, Is.EqualTo(3));
+        Assert.That(target.Durability, Is.EqualTo(2));
+        Assert.That(trader1.Inventory.Items.Count(i => i.Definition == definition), Is.EqualTo(2));
+        Assert.That(trader1.Inventory.Items.Sum(i => i.Durability), Is.EqualTo(5));
+    }
+
+    /// <summary>
+    /// Verifies that partial stacking is rejected during an open trade while empty-slot and trade moves still succeed.
+    /// </summary>
+    [Test]
+    public async ValueTask PartialStackDuringOpenTradeIsRejectedWhileNormalAndTradeMovesSucceedAsync()
+    {
+        var trader1 = await CreateTestPlayerAsync().ConfigureAwait(false);
+        var trader2 = await CreateTestPlayerAsync().ConfigureAwait(false);
+        var definition = CreateDefinition(1, 1, 10);
+        var source = CreateItem(definition, 7);
+        var target = CreateItem(definition, 6);
+
+        await trader1.Inventory!.AddItemAsync(20, source).ConfigureAwait(false);
+        await trader1.Inventory.AddItemAsync(21, target).ConfigureAwait(false);
+
+        var tradeRequestAction = new TradeRequestAction();
+        var tradeAcceptAction = new TradeAcceptAction();
+        await tradeRequestAction.RequestTradeAsync(trader1, trader2).ConfigureAwait(false);
+        await tradeAcceptAction.HandleTradeAcceptAsync(trader2, true).ConfigureAwait(false);
+
+        var moveAction = new MoveItemAction();
+        await moveAction.MoveItemAsync(trader1, 20, Storages.Inventory, 21, Storages.Inventory).ConfigureAwait(false);
+
+        Assert.That(trader1.Inventory.GetItem(20), Is.SameAs(source));
+        Assert.That(trader1.Inventory.GetItem(21), Is.SameAs(target));
+        Assert.That(source.Durability, Is.EqualTo(7));
+        Assert.That(target.Durability, Is.EqualTo(6));
+
+        await moveAction.MoveItemAsync(trader1, 20, Storages.Inventory, 22, Storages.Inventory).ConfigureAwait(false);
+        Assert.That(trader1.Inventory.GetItem(20), Is.Null);
+        Assert.That(trader1.Inventory.GetItem(22), Is.SameAs(source));
+
+        await moveAction.MoveItemAsync(trader1, 22, Storages.Inventory, 0, Storages.Trade).ConfigureAwait(false);
+        Assert.That(trader1.Inventory.GetItem(22), Is.Null);
+        Assert.That(trader1.TemporaryStorage!.GetItem(0), Is.SameAs(source));
+    }
+
     private static Storage CreateVaultStorage()
     {
         var itemStorage = new Mock<ItemStorage>();

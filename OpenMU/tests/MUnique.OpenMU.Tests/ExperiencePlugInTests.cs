@@ -12,6 +12,7 @@ using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.PlugIns;
+using MUnique.OpenMU.GameLogic.Views.Character;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 
@@ -114,6 +115,155 @@ public class ExperiencePlugInTests
         Assert.That(plugIn.LevelUpCount, Is.EqualTo(1));
     }
 
+    /// <summary>
+    /// Tests that pre-overflow normal experience levels up without subtracting XP or sending negative packets.
+    /// </summary>
+    /// <param name="preventOverflow">Whether excess experience should stop further leveling.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async ValueTask PreOverflowExperienceDoesNotSubtractOrSendNegativePacketAsync(bool preventOverflow)
+    {
+        var player = await this.CreatePlayerAsync(maximumLevel: 100, level: 1).ConfigureAwait(false);
+        player.GameContext.Configuration.PreventExperienceOverflow = preventOverflow;
+        var initialExperience = player.GameContext.ExperienceTable[2] + 500;
+        player.SelectedCharacter!.Experience = initialExperience;
+        var reportedGains = RecordExperienceNotifications(player);
+
+        await player.AddExperienceAsync(100, null).ConfigureAwait(false);
+
+        Assert.That(reportedGains, Is.Not.Empty);
+        Assert.That(reportedGains.All(g => g.Exp >= 0), Is.True);
+        if (preventOverflow)
+        {
+            Assert.That((int)player.Attributes![Stats.Level], Is.EqualTo(2));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(initialExperience));
+        }
+        else
+        {
+            Assert.That((int)player.Attributes![Stats.Level], Is.GreaterThanOrEqualTo(2));
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(initialExperience + 100));
+        }
+    }
+
+    /// <summary>
+    /// Tests that pre-overflow master experience levels up without subtracting XP or sending negative packets.
+    /// </summary>
+    /// <param name="preventOverflow">Whether excess experience should stop further leveling.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async ValueTask PreOverflowMasterExperienceDoesNotSubtractOrSendNegativePacketAsync(bool preventOverflow)
+    {
+        var player = await this.CreatePlayerAsync(maximumLevel: 10, isMasterClass: true, level: 10).ConfigureAwait(false);
+        player.GameContext.Configuration.PreventExperienceOverflow = preventOverflow;
+        var initialExperience = player.GameContext.MasterExperienceTable[1] + 500;
+        player.SelectedCharacter!.MasterExperience = initialExperience;
+        var reportedGains = RecordExperienceNotifications(player);
+
+        await player.AddMasterExperienceAsync(100, null).ConfigureAwait(false);
+
+        Assert.That(reportedGains, Is.Not.Empty);
+        Assert.That(reportedGains.All(g => g.Exp >= 0), Is.True);
+        if (preventOverflow)
+        {
+            Assert.That((int)player.Attributes![Stats.MasterLevel], Is.EqualTo(1));
+            Assert.That(player.SelectedCharacter.MasterExperience, Is.EqualTo(initialExperience));
+        }
+        else
+        {
+            Assert.That((int)player.Attributes![Stats.MasterLevel], Is.GreaterThanOrEqualTo(1));
+            Assert.That(player.SelectedCharacter.MasterExperience, Is.EqualTo(initialExperience + 100));
+        }
+    }
+
+    /// <summary>
+    /// Tests that normal experience stops cleanly when MaximumLevel exceeds the experience table length.
+    /// </summary>
+    [Test]
+    public async ValueTask AddExperienceAtExperienceTableUpperBoundReturnsMaxLevelReachedAsync()
+    {
+        var player = await this.CreatePlayerAsync(maximumLevel: 100, level: 1).ConfigureAwait(false);
+        var maxTableLevel = (short)(player.GameContext.ExperienceTable.Length - 1);
+        player.GameContext.Configuration.MaximumLevel = (short)(maxTableLevel + 5);
+        player.Attributes![Stats.Level] = maxTableLevel;
+        var initialExperience = player.GameContext.ExperienceTable[maxTableLevel];
+        player.SelectedCharacter!.Experience = initialExperience;
+        var reportedGains = RecordExperienceNotifications(player);
+
+        await player.AddExperienceAsync(100, null).ConfigureAwait(false);
+
+        Assert.That((int)player.Attributes[Stats.Level], Is.EqualTo(maxTableLevel));
+        Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(initialExperience));
+        Assert.That(reportedGains, Is.EqualTo(new[] { (0, ExperienceType.MaxLevelReached) }));
+    }
+
+    /// <summary>
+    /// Tests that master experience stops cleanly when MaximumMasterLevel exceeds the master table length.
+    /// </summary>
+    [Test]
+    public async ValueTask AddMasterExperienceAtExperienceTableUpperBoundReturnsMaxMasterLevelReachedAsync()
+    {
+        var player = await this.CreatePlayerAsync(maximumLevel: 10, isMasterClass: true, level: 10).ConfigureAwait(false);
+        var maxTableMasterLevel = (short)(player.GameContext.MasterExperienceTable.Length - 1);
+        player.GameContext.Configuration.MaximumMasterLevel = (short)(maxTableMasterLevel + 5);
+        player.Attributes![Stats.MasterLevel] = maxTableMasterLevel;
+        var initialExperience = player.GameContext.MasterExperienceTable[maxTableMasterLevel];
+        player.SelectedCharacter!.MasterExperience = initialExperience;
+        var reportedGains = RecordExperienceNotifications(player);
+
+        await player.AddMasterExperienceAsync(100, null).ConfigureAwait(false);
+
+        Assert.That((int)player.Attributes[Stats.MasterLevel], Is.EqualTo(maxTableMasterLevel));
+        Assert.That(player.SelectedCharacter.MasterExperience, Is.EqualTo(initialExperience));
+        Assert.That(reportedGains, Is.EqualTo(new[] { (0, ExperienceType.MaxMasterLevelReached) }));
+    }
+
+    /// <summary>
+    /// Tests that non-finite or out-of-range plugin experience values are clamped to a finite non-negative integer.
+    /// </summary>
+    /// <param name="pluginExperience">The experience value returned by the plugin.</param>
+    /// <param name="useRandomRange">Whether random experience multipliers are configured.</param>
+    /// <param name="expected">The expected clamped experience result.</param>
+    [TestCase(double.NaN, false, 0)]
+    [TestCase(double.PositiveInfinity, false, 0)]
+    [TestCase(double.NegativeInfinity, false, 0)]
+    [TestCase(-500.0, false, 0)]
+    [TestCase(double.MaxValue, false, int.MaxValue)]
+    [TestCase(double.NaN, true, 0)]
+    [TestCase(double.PositiveInfinity, true, 0)]
+    [TestCase(double.NegativeInfinity, true, 0)]
+    [TestCase(-500.0, true, 0)]
+    [TestCase(double.MaxValue, true, int.MaxValue)]
+    public async ValueTask CalculateAfterKillGuardsNonFiniteAndOutOfRangePluginExperienceAsync(
+        double pluginExperience,
+        bool useRandomRange,
+        int expected)
+    {
+        var player = await this.CreatePlayerAsync().ConfigureAwait(false);
+        if (useRandomRange)
+        {
+            player.Attributes!.AddElement(new SimpleElement(0.8f, AggregateType.AddRaw), Stats.RandomExperienceMinMultiplier);
+            player.Attributes.AddElement(new SimpleElement(1.2f, AggregateType.AddRaw), Stats.RandomExperienceMaxMultiplier);
+        }
+
+        player.GameContext.PlugInManager.RegisterPlugInAtPlugInPoint<IExperienceCalculationPlugIn>(
+            new FixedExperiencePlugIn(pluginExperience));
+
+        var calculated = await player.CalculateExpAfterKillAsync(CreateKilledObject(level: 100)).ConfigureAwait(false);
+
+        Assert.That(calculated, Is.EqualTo(expected));
+    }
+
+    private static List<(int Exp, ExperienceType Type)> RecordExperienceNotifications(Player player)
+    {
+        var recorded = new List<(int Exp, ExperienceType Type)>();
+        var plugIn = player.ViewPlugIns.GetPlugIn<IAddExperiencePlugIn>()!;
+        Mock.Get(plugIn)
+            .Setup(p => p.AddExperienceAsync(It.IsAny<int>(), It.IsAny<IAttackable?>(), It.IsAny<ExperienceType>()))
+            .Callback<int, IAttackable?, ExperienceType>((exp, _, type) => recorded.Add((exp, type)))
+            .Returns(ValueTask.CompletedTask);
+        return recorded;
+    }
+
     private static Mock<IAttackable> CreateKilledObjectMock(float level)
     {
         var attributes = new Mock<IAttributeSystem>();
@@ -173,6 +323,23 @@ public class ExperiencePlugInTests
         public ValueTask CalculateExperienceAsync(Player player, ExperienceCalculationArgs args)
         {
             args.Experience *= 2;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Guid("D7E8A4C1-3F5B-4D2E-9A1C-6B8F2E4D9A35")]
+    private sealed class FixedExperiencePlugIn : IExperienceCalculationPlugIn
+    {
+        private readonly double _experience;
+
+        public FixedExperiencePlugIn(double experience)
+        {
+            this._experience = experience;
+        }
+
+        public ValueTask CalculateExperienceAsync(Player player, ExperienceCalculationArgs args)
+        {
+            args.Experience = this._experience;
             return ValueTask.CompletedTask;
         }
     }

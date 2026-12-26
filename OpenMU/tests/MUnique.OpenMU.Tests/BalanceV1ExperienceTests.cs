@@ -11,6 +11,7 @@ using MUnique.OpenMU.DataModel.Configuration;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.NPC;
+using MUnique.OpenMU.GameLogic.Views.Character;
 using MUnique.OpenMU.Persistence.InMemory;
 using MUnique.OpenMU.PlugIns;
 using MonsterAttribute = MUnique.OpenMU.Persistence.BasicModel.MonsterAttribute;
@@ -158,6 +159,154 @@ public class BalanceV1ExperienceTests
         Assert.That(masterShare, Is.EqualTo(normalShare * 4.35).Within(5));
     }
 
+    /// <summary>Verifies classic party settlement guards zero total level instead of awarding int.MaxValue.</summary>
+    /// <param name="level">The member level stat paired with a zero TotalLevel stat.</param>
+    [TestCase((short)0)]
+    [TestCase((short)1)]
+    public async ValueTask PartyClassicZeroTotalLevelReturnsZeroExperienceAsync(short level)
+    {
+        var context = CreateContext(false);
+        var player = await CreatePlayerAsync(context, level, 0, false).ConfigureAwait(false);
+        if (level != 0)
+        {
+            player.Attributes!.AddElement(new SimpleElement(-level, AggregateType.AddRaw), Stats.TotalLevel);
+        }
+
+        Assert.That(player.Attributes![Stats.TotalLevel], Is.Zero);
+        var before = player.SelectedCharacter!.Experience;
+        await using var party = new Party(new PartyManager(5, NullLogger<Party>.Instance), 5, NullLogger<Party>.Instance);
+        await party.AddAsync(player).ConfigureAwait(false);
+
+        var shares = await party.DistributeExperienceAfterKillAsync(CreateTarget(100), player).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shares, Has.Count.EqualTo(1));
+            Assert.That(shares[0].Experience, Is.Zero);
+            Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(before));
+        });
+    }
+
+    /// <summary>Verifies balance-v1 party settlement stays bounded for zero combat rank and non-finite rates.</summary>
+    /// <param name="rate">The configured experience rate.</param>
+    /// <param name="expectZero">Whether the non-finite rate should clamp to zero.</param>
+    [TestCase(1.0f, false)]
+    [TestCase(float.PositiveInfinity, true)]
+    [TestCase(float.NaN, true)]
+    public async ValueTask PartyBalanceV1ZeroCombatRankAndNonFiniteRateStayBoundedAsync(float rate, bool expectZero)
+    {
+        var context = CreateContext(true, rate);
+        var zeroRankPlayer = await CreatePlayerAsync(context, 0, 0, false).ConfigureAwait(false);
+        var before = zeroRankPlayer.SelectedCharacter!.Experience;
+
+        await using var party = new Party(new PartyManager(5, NullLogger<Party>.Instance), 5, NullLogger<Party>.Instance);
+        await party.AddAsync(zeroRankPlayer).ConfigureAwait(false);
+
+        var shares = await party.DistributeExperienceAfterKillAsync(CreateTarget(100), zeroRankPlayer)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shares, Has.Count.EqualTo(1));
+            if (expectZero)
+            {
+                Assert.That(shares[0].Experience, Is.Zero);
+                Assert.That(zeroRankPlayer.SelectedCharacter.Experience, Is.EqualTo(before));
+            }
+            else
+            {
+                Assert.That(shares[0].Experience, Is.InRange(0, int.MaxValue - 1));
+            }
+        });
+    }
+
+    /// <summary>Verifies campaign party settlement tracks active eligible members after a mid-loop departure.</summary>
+    [Test]
+    public async ValueTask PartyCampaignMidLoopDepartureUsesAccurateEligibleCountAsync()
+    {
+        var context = CreateCampaignContext();
+        var first = await CreatePlayerAsync(context, 400, 10, true).ConfigureAwait(false);
+        var departing = await CreatePlayerAsync(context, 400, 10, true).ConfigureAwait(false);
+        var remaining = await CreatePlayerAsync(context, 400, 10, true).ConfigureAwait(false);
+        using var monster = await CreateCampaignMonsterAsync(context, 100, 100).ConfigureAwait(false);
+
+        await using var party = new Party(new PartyManager(5, NullLogger<Party>.Instance), 5, NullLogger<Party>.Instance);
+        await party.AddAsync(first).ConfigureAwait(false);
+        await party.AddAsync(departing).ConfigureAwait(false);
+        await party.AddAsync(remaining).ConfigureAwait(false);
+        await first.AddObserverAsync(departing).ConfigureAwait(false);
+        await first.AddObserverAsync(remaining).ConfigureAwait(false);
+
+        Mock.Get(first.ViewPlugIns.GetPlugIn<IAddExperiencePlugIn>()!)
+            .Setup(p => p.AddExperienceAsync(It.IsAny<int>(), It.IsAny<IAttackable?>(), It.IsAny<ExperienceType>()))
+            .Callback(() => departing.IsAlive = false)
+            .Returns(ValueTask.CompletedTask);
+
+        var shares = await party.DistributeExperienceAfterKillAsync(monster, first).ConfigureAwait(false);
+        Assert.That(
+            SoloTidesStarterExperience.TryGetMasterReward(monster, 10, context, out var baseReward),
+            Is.True);
+        var expectedForTwo = (int)(baseReward * SoloTidesStarterExperience.GetPartyPoolMultiplier(2, 0) / 2);
+        var staleForThree = (int)(baseReward * SoloTidesStarterExperience.GetPartyPoolMultiplier(3, 0) / 3);
+
+        first.IsAlive = false;
+        remaining.IsAlive = false;
+        var emptyShares = await party.DistributeExperienceAfterKillAsync(monster, first).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shares, Has.Count.EqualTo(2));
+            Assert.That(shares.Any(s => s.Player == departing), Is.False);
+            Assert.That(shares.Single(s => s.Player == remaining).Experience, Is.EqualTo(expectedForTwo));
+            Assert.That(shares.Single(s => s.Player == remaining).Experience, Is.GreaterThan(staleForThree));
+            Assert.That(emptyShares, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Verifies classic party experience guards non-finite and overflowing map multipliers
+    /// instead of wrapping <see cref="int"/> totals negative.
+    /// </summary>
+    /// <param name="mapMultiplier">The configured map experience multiplier.</param>
+    /// <param name="expectZero">Whether non-finite multipliers should clamp to zero.</param>
+    [TestCase(double.NaN, true)]
+    [TestCase(double.PositiveInfinity, true)]
+    [TestCase(1e12, false)]
+    public async ValueTask PartyClassicExtremeAndNonFiniteMapMultiplierStayBoundedAsync(
+        double mapMultiplier, bool expectZero)
+    {
+        var context = CreateContext(false);
+        var map = await context.GetMapAsync(0).ConfigureAwait(false);
+        map!.Definition.ExpMultiplier = mapMultiplier;
+
+        var player = await CreatePlayerAsync(context, 10, 0, false).ConfigureAwait(false);
+        var before = player.SelectedCharacter!.Experience;
+        var attributes = new Mock<IAttributeSystem>();
+        attributes.Setup(system => system[Stats.Level]).Returns(100);
+        var target = new Mock<IAttackable>();
+        target.Setup(value => value.Attributes).Returns(attributes.Object);
+        target.Setup(value => value.CurrentMap).Returns(map!);
+
+        await using var party = new Party(new PartyManager(5, NullLogger<Party>.Instance), 5, NullLogger<Party>.Instance);
+        await party.AddAsync(player).ConfigureAwait(false);
+
+        var shares = await party.DistributeExperienceAfterKillAsync(target.Object, player).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shares, Has.Count.EqualTo(1));
+            if (expectZero)
+            {
+                Assert.That(shares[0].Experience, Is.Zero);
+                Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(before));
+            }
+            else
+            {
+                Assert.That(shares[0].Experience, Is.GreaterThan(0));
+            }
+        });
+    }
+
     private static IAttackable CreateTarget(float rank)
     {
         var attributes = new Mock<IAttributeSystem>();
@@ -214,6 +363,45 @@ public class BalanceV1ExperienceTests
         player.SelectedCharacter.Experience = context.ExperienceTable[level];
         player.SelectedCharacter.MasterExperience = context.MasterExperienceTable[masterLevel];
         return player;
+    }
+
+    private static GameContext CreateCampaignContext()
+    {
+        var context = CreateContext(false);
+        using var configurationContext = context.PersistenceContextProvider.CreateNewContext();
+        var soloMarker = configurationContext.CreateNew<AttributeDefinition>(
+            SoloBalance.ProfileAttributeId, "solo-balance", string.Empty);
+        var tidesMarker = configurationContext.CreateNew<AttributeDefinition>(
+            SoloTides.ProfileAttributeId, "solo-tides", string.Empty);
+        context.Configuration.GlobalBaseAttributeValues.Add(
+            configurationContext.CreateNew<ConstValueAttribute>(1, soloMarker, AggregateType.AddRaw));
+        context.Configuration.GlobalBaseAttributeValues.Add(
+            configurationContext.CreateNew<ConstValueAttribute>(1, tidesMarker, AggregateType.AddRaw));
+        return context;
+    }
+
+    private static async ValueTask<Monster> CreateCampaignMonsterAsync(GameContext context, short number, float level)
+    {
+        var definition = new MonsterDefinition { Number = number, ObjectKind = NpcObjectKind.Monster };
+        definition.Attributes.Add(new MonsterAttribute { AttributeDefinition = Stats.Level, Value = level });
+        definition.Attributes.Add(new MonsterAttribute { AttributeDefinition = Stats.MaximumHealth, Value = 1000 });
+        var map = await context.GetMapAsync(0).ConfigureAwait(false);
+        var spawn = new MonsterSpawnArea
+        {
+            MonsterDefinition = definition,
+            GameMap = map!.Definition,
+            SpawnTrigger = SpawnTrigger.Automatic,
+            Quantity = 1,
+        };
+        return new Monster(
+            spawn,
+            definition,
+            map,
+            NullDropGenerator.Instance,
+            new Mock<INpcIntelligence>().Object,
+            context.PlugInManager,
+            context.PathFinderPool,
+            balanceConfiguration: context.Configuration);
     }
 
     private static async ValueTask<Monster> CreateMonsterAsync(GameContext context, short number, INpcIntelligence? intelligence = null)

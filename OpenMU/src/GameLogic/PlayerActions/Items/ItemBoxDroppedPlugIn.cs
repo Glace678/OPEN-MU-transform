@@ -42,7 +42,7 @@ public sealed class ItemBoxDroppedPlugIn : IItemDropPlugIn
 
         cancelArgs.Success = true;
         var (item, droppedMoneyAmount, dropEffect) = player.GameContext.DropGenerator.GenerateItemDrop(itemDropGroups);
-        if (droppedMoneyAmount is not null)
+        if (droppedMoneyAmount is > 0)
         {
             var droppedMoney = new DroppedMoney(droppedMoneyAmount.Value, player.Position, player.CurrentMap!);
             await player.CurrentMap!.AddAsync(droppedMoney).ConfigureAwait(false);
@@ -50,7 +50,8 @@ public sealed class ItemBoxDroppedPlugIn : IItemDropPlugIn
 
         if (item is not null)
         {
-            var droppedItem = new DroppedItem(item, player.Position, player.CurrentMap!, player);
+            var droppedItem = new DroppedItem(item, player.Position, player.CurrentMap!, player,
+                player.GetAsEnumerable());
             await player.CurrentMap!.AddAsync(droppedItem).ConfigureAwait(false);
         }
 

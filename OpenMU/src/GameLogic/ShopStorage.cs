@@ -1,4 +1,4 @@
-﻿// <copyright file="ShopStorage.cs" company="MUnique">
+// <copyright file="ShopStorage.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -45,6 +45,27 @@ public class ShopStorage : Storage, IShopStorage
         }
 
         return await base.AddItemAsync(slot, item).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public override async ValueTask RemoveItemAsync(Item item)
+    {
+        if (this.StoreOpen)
+        {
+            throw new InvalidOperationException("Cannot remove an item from an open personal store.");
+        }
+
+        await base.RemoveItemAsync(item).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Removes an item from the shop during an internal purchase settlement,
+    /// bypassing the customer-facing <see cref="StoreOpen"/> guard while holding <see cref="StoreLock"/>.
+    /// </summary>
+    /// <param name="item">The item to remove.</param>
+    internal ValueTask RemoveItemInternalAsync(Item item)
+    {
+        return base.RemoveItemAsync(item);
     }
 
     /// <summary>

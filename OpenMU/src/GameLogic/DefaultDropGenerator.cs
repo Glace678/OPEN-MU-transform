@@ -50,13 +50,23 @@ public partial class DefaultDropGenerator : IDropGenerator
     }
 
     /// <inheritdoc/>
-    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(
+    public ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(
         MonsterDefinition monster,
         int gainedExperience,
         Player player)
     {
+        return this.GenerateItemDropsAsync(monster, gainedExperience, player, null);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<(IEnumerable<Item> Items, uint? Money)> GenerateItemDropsAsync(
+        MonsterDefinition monster,
+        int gainedExperience,
+        Player player,
+        GameMapDefinition? mapDefinition)
+    {
         var character = player.SelectedCharacter;
-        var map = player.CurrentMap?.Definition;
+        var map = mapDefinition ?? player.CurrentMap?.Definition;
         if (map is null || character is null)
         {
             return ([], null);
@@ -128,6 +138,11 @@ public partial class DefaultDropGenerator : IDropGenerator
 
             if (group.ItemType == SpecialItemType.Money)
             {
+                if (itemDropItemGroup.MoneyAmount <= 0)
+                {
+                    return (null, null, dropEffect);
+                }
+
                 return (null, (uint)itemDropItemGroup.MoneyAmount, dropEffect);
             }
         }

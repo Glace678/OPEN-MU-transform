@@ -1,4 +1,4 @@
-﻿// <copyright file="FenrirUpgradeCrafting.cs" company="MUnique">
+// <copyright file="FenrirUpgradeCrafting.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -95,7 +95,7 @@ public class FenrirUpgradeCrafting : BaseItemCraftingHandler
         if (randomWeapons.Any())
         {
             items.Add(new CraftingRequiredItemLink(randomWeapons,
-                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 1, Reference = 2 }));
+                new TransientItemCraftingRequiredItem { MinimumAmount = 1, MaximumAmount = 0, Reference = 2 }));
             successRateByItems = (byte)Math.Min(79, randomWeapons.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);
@@ -103,7 +103,7 @@ public class FenrirUpgradeCrafting : BaseItemCraftingHandler
         else
         {
             items.Add(new CraftingRequiredItemLink(randomArmors, new TransientItemCraftingRequiredItem { MinimumAmount =
-                1, MaximumAmount = 1, Reference = 3 }));
+                1, MaximumAmount = 0, Reference = 3 }));
             successRateByItems = (byte)Math.Min(79, randomArmors.Sum(
                 item => this._priceCalculator.CalculateSellingPrice(item,
                 player.GameContext.Configuration)) * 100 / 1_000_000);

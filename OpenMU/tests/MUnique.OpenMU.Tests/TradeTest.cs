@@ -1,9 +1,11 @@
-﻿// <copyright file="TradeTest.cs" company="MUnique">
+// <copyright file="TradeTest.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MUnique.OpenMU.DataModel;
@@ -251,6 +253,163 @@ public class TradeTest
         Assert.That(trader2.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
         inventoryMock.Verify(i => i.AddItemAsync(21, validItem.Object), Times.Once);
         Assert.That(trader1.BackupInventory, Is.Null);
+    }
+
+    /// <summary>
+    /// Tests that failed trade settlement clears both inventories before restoring either backup so
+    /// normal-slot items preserve their owning storage reference and storage identifier.
+    /// </summary>
+    [Test]
+    public async ValueTask TradeFailedSettlementPreservesNormalSlotStorageOwnershipAsync()
+    {
+        var traderStorage = new TrackingItemStorage();
+        var partnerStorage = new TrackingItemStorage();
+        var trader = await PlayerTestHelper.CreatePlayerAsync(c => c.Inventory = traderStorage).ConfigureAwait(false);
+        var partner = await PlayerTestHelper.CreatePlayerAsync(c => c.Inventory = partnerStorage).ConfigureAwait(false);
+
+        var partnerItem = this.GetTrackedItem();
+        Assert.That(await partner.Inventory!.AddItemAsync(20, partnerItem).ConfigureAwait(false), Is.True);
+        for (byte slot = (byte)(InventoryConstants.LastEquippableItemSlotIndex + 1); slot < partner.InventorySize; slot++)
+        {
+            if (slot != 20)
+            {
+                await partner.Inventory.AddItemAsync(slot, this.GetItem()).ConfigureAwait(false);
+            }
+        }
+
+        var traderItem = this.GetTrackedItem(width: 2, height: 2);
+        Assert.That(await trader.Inventory!.AddItemAsync(20, traderItem).ConfigureAwait(false), Is.True);
+
+        await new TradeRequestAction().RequestTradeAsync(partner, trader).ConfigureAwait(false);
+        await new TradeAcceptAction().HandleTradeAcceptAsync(trader, true).ConfigureAwait(false);
+        var moveAction = new MoveItemAction();
+        await moveAction.MoveItemAsync(partner, 20, Storages.Inventory, 0, Storages.Trade).ConfigureAwait(false);
+        await moveAction.MoveItemAsync(trader, 20, Storages.Inventory, 0, Storages.Trade).ConfigureAwait(false);
+
+        var tradeButtonHandler = new TradeButtonAction();
+        await tradeButtonHandler.TradeButtonChangedAsync(partner, TradeButtonState.Checked).ConfigureAwait(false);
+        await tradeButtonHandler.TradeButtonChangedAsync(trader, TradeButtonState.Checked).ConfigureAwait(false);
+
+        Assert.That(partnerItem.RawItemStorage, Is.SameAs(partnerStorage));
+        Assert.That(partnerItem.ItemStorageId, Is.EqualTo(partnerStorage.Id));
+        Assert.That(partnerStorage.Items, Has.Some.SameAs(partnerItem));
+        Assert.That(traderStorage.Items, Has.None.SameAs(partnerItem));
+
+        Assert.That(traderItem.RawItemStorage, Is.SameAs(traderStorage));
+        Assert.That(traderItem.ItemStorageId, Is.EqualTo(traderStorage.Id));
+        Assert.That(traderStorage.Items, Has.Some.SameAs(traderItem));
+        Assert.That(partnerStorage.Items, Has.None.SameAs(traderItem));
+    }
+
+    /// <summary>
+    /// Verifies that backup restore reverts both item slot and durability on trade cancel and disconnect restore.
+    /// </summary>
+    [Test]
+    public async ValueTask TradeCancelAndDisconnectRestoreItemSlotAndDurabilityAsync()
+    {
+        var trader1 = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var trader2 = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var tradedItem = this.GetItem();
+        tradedItem.Definition!.Durability = 10;
+        tradedItem.Durability = 4;
+        await trader1.Inventory!.AddItemAsync(20, tradedItem).ConfigureAwait(false);
+
+        var tradeRequestAction = new TradeRequestAction();
+        var tradeAcceptAction = new TradeAcceptAction();
+        await tradeRequestAction.RequestTradeAsync(trader1, trader2).ConfigureAwait(false);
+        await tradeAcceptAction.HandleTradeAcceptAsync(trader2, true).ConfigureAwait(false);
+
+        await trader1.Inventory.RemoveItemAsync(tradedItem).ConfigureAwait(false);
+        await trader1.Inventory.AddItemAsync(22, tradedItem).ConfigureAwait(false);
+        tradedItem.Durability = 9;
+
+        var cancelAction = new TradeCancelAction();
+        await cancelAction.CancelTradeAsync(trader1).ConfigureAwait(false);
+
+        Assert.That(trader1.BackupInventory, Is.Null);
+        Assert.That(trader1.Inventory.GetItem(20), Is.SameAs(tradedItem));
+        Assert.That(tradedItem.ItemSlot, Is.EqualTo(20));
+        Assert.That(tradedItem.Durability, Is.EqualTo(4));
+
+        var disconnectingPlayer = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var selectedCharacter = disconnectingPlayer.SelectedCharacter!;
+        var disconnectItem = this.GetItem();
+        disconnectItem.Definition!.Durability = 10;
+        disconnectItem.Durability = 4;
+        await disconnectingPlayer.Inventory!.AddItemAsync(20, disconnectItem).ConfigureAwait(false);
+        disconnectingPlayer.BackupInventory = new BackupItemStorage(disconnectingPlayer.Inventory.ItemStorage);
+
+        await disconnectingPlayer.Inventory.RemoveItemAsync(disconnectItem).ConfigureAwait(false);
+        await disconnectingPlayer.Inventory.AddItemAsync(22, disconnectItem).ConfigureAwait(false);
+        disconnectItem.Durability = 9;
+
+        await disconnectingPlayer.RemoveFromGameAsync().ConfigureAwait(false);
+
+        Assert.That(disconnectingPlayer.BackupInventory, Is.Null);
+        Assert.That(disconnectItem.ItemSlot, Is.EqualTo(20));
+        Assert.That(disconnectItem.Durability, Is.EqualTo(4));
+        Assert.That(selectedCharacter.Inventory!.Items, Has.One.SameAs(disconnectItem));
+    }
+
+    private TrackedItem GetTrackedItem(byte width = 1, byte height = 1)
+    {
+        return new TrackedItem
+        {
+            Definition = new ItemDefinition { Width = width, Height = height },
+        };
+    }
+
+    private sealed class TrackedItem : Item
+    {
+        private readonly ICollection<ItemOptionLink> _itemOptions = new List<ItemOptionLink>();
+        private TrackingItemStorage? _rawItemStorage;
+
+        public Guid? ItemStorageId { get; private set; }
+
+        public TrackingItemStorage? RawItemStorage
+        {
+            get => this._rawItemStorage;
+            set
+            {
+                this._rawItemStorage = value;
+                this.ItemStorageId = value?.Id;
+            }
+        }
+
+        public override ICollection<ItemOptionLink> ItemOptions => this._itemOptions;
+    }
+
+    private sealed class TrackingItemStorage : ItemStorage
+    {
+        private readonly ObservableCollection<Item> _items = new();
+
+        public TrackingItemStorage()
+        {
+            this._items.CollectionChanged += this.OnItemsChanged;
+        }
+
+        public Guid Id { get; } = Guid.NewGuid();
+
+        public override ICollection<Item> Items => this._items;
+
+        private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems is not null)
+            {
+                foreach (var item in e.NewItems.OfType<TrackedItem>())
+                {
+                    item.RawItemStorage = this;
+                }
+            }
+            else if ((e.Action == NotifyCollectionChangedAction.Remove || e.Action == NotifyCollectionChangedAction.Reset)
+                && e.OldItems is not null)
+            {
+                foreach (var item in e.OldItems.OfType<TrackedItem>())
+                {
+                    item.RawItemStorage = null;
+                }
+            }
+        }
     }
 
     private Item GetItem()

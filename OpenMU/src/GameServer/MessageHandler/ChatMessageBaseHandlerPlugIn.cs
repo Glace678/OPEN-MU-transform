@@ -1,4 +1,4 @@
-﻿// <copyright file="ChatMessageBaseHandlerPlugIn.cs" company="MUnique">
+// <copyright file="ChatMessageBaseHandlerPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -12,7 +12,7 @@ using MUnique.OpenMU.Network.Packets.ClientToServer;
 /// <summary>
 /// Base class for a chat message handler.
 /// </summary>
-internal abstract class ChatMessageBaseHandlerPlugIn : IPacketHandlerPlugIn
+internal abstract class ChatMessageBaseHandlerPlugIn : IPacketHandlerPlugIn, ICoordinatesParticipants
 {
     private readonly ChatMessageAction _messageAction = new();
 

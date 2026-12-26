@@ -1,4 +1,4 @@
-﻿// <copyright file="RefineStoneCrafting.cs" company="MUnique">
+// <copyright file="RefineStoneCrafting.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -125,6 +125,9 @@ public class RefineStoneCrafting : SimpleItemCraftingHandler
     public static byte HigherRefineStoneReference { get; } = 0x22;
 
     /// <inheritdoc />
+    protected override bool AllowEmptyResultAsFailure => true;
+
+    /// <inheritdoc />
     protected override bool RequiredItemMatches(Item item, ItemCraftingRequiredItem requiredItem)
     {
         return base.RequiredItemMatches(item, requiredItem)
@@ -163,7 +166,7 @@ public class RefineStoneCrafting : SimpleItemCraftingHandler
         var createdItems = new List<Item>();
         for (int i = 0; i < count; i++)
         {
-            if (Rand.NextRandomBool(chance))
+            if (this.Randomizer.NextRandomBool(chance))
             {
                 var refineStone = CreateMixEntity<Item>(player);
                 refineStone.Definition = player.GameContext.Configuration.Items.First(item => item.Group == 14

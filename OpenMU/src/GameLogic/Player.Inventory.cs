@@ -40,6 +40,8 @@ using Nito.AsyncEx;
 
 public partial class Player
 {
+    private int _detachedTradeDeathPending;
+
     /// <inheritdoc/>
     public int Money
     {
@@ -197,7 +199,12 @@ public partial class Player
         var changed = false;
         lock (this._moneyLock)
         {
-            var currentMoney = this.SelectedCharacter?.Inventory?.Money ?? 0;
+            if (this.SelectedCharacter is null)
+            {
+                return false;
+            }
+
+            var currentMoney = this.SelectedCharacter.Inventory?.Money ?? 0;
             var maxMoney = this.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
             var newTotal = (long)currentMoney + value;
             if (newTotal < 0 || newTotal > maxMoney)
@@ -208,11 +215,6 @@ public partial class Player
             if (value == 0)
             {
                 return true;
-            }
-
-            if (this.SelectedCharacter is null)
-            {
-                return false;
             }
 
             this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
@@ -247,7 +249,12 @@ public partial class Player
         var changed = false;
         lock (this._moneyLock)
         {
-            var currentMoney = this.SelectedCharacter?.Inventory?.Money ?? 0;
+            if (this.SelectedCharacter is null)
+            {
+                return false;
+            }
+
+            var currentMoney = this.SelectedCharacter.Inventory?.Money ?? 0;
             var newTotal = (long)currentMoney - value;
             if (newTotal < 0)
             {
@@ -257,11 +264,6 @@ public partial class Player
             if (value == 0)
             {
                 return true;
-            }
-
-            if (this.SelectedCharacter is null)
-            {
-                return false;
             }
 
             this.SelectedCharacter.ThrowNotInitializedProperty(this.SelectedCharacter.Inventory is null, nameof(
@@ -343,10 +345,97 @@ public partial class Player
         return true;
     }
 
+    private static Player? ResolveKillerPlayer(IAttacker? killer) => killer switch
+    {
+        Player player => player,
+        IPlayerSurrogate surrogate => surrogate.Owner,
+        Monster { SummonedBy: { } owner } => owner,
+        _ => null,
+    };
+
+    private bool HasActiveTradeState()
+    {
+        var currentState = this.PlayerState.CurrentState;
+        return currentState == GameLogic.PlayerState.TradeRequested
+            || currentState == GameLogic.PlayerState.TradeButtonPressed
+            || currentState == GameLogic.PlayerState.TradeOpened
+            || this.BackupInventory is not null
+            || this.TradingPartner is not null;
+    }
+
+    private bool TryScheduleDetachedTradeDeath(IAttacker? killer)
+    {
+        if (!this.HasActiveTradeState())
+        {
+            return false;
+        }
+
+        var killerPlayer = ResolveKillerPlayer(killer);
+        if (killerPlayer is null || ReferenceEquals(killerPlayer, this))
+        {
+            return false;
+        }
+
+        if (Interlocked.Exchange(ref this._detachedTradeDeathPending, 1) != 0)
+        {
+            return true;
+        }
+
+        // Decouple trade cancellation + death completion from a foreign player's persistence scope
+        // so we never block a held persistence lock awaiting another player's lock.
+        using (ExecutionContext.SuppressFlow())
+        {
+            _ = Task.Run(() => this.RunDetachedTradeDeathAsync(killer));
+        }
+
+        return true;
+    }
+
+    private async Task RunDetachedTradeDeathAsync(IAttacker? killer)
+    {
+        try
+        {
+            if (!this.IsAlive
+                || this.IsDisposing
+                || this.IsDisposed
+                || this.PlayerState.CurrentState == GameLogic.PlayerState.Dead
+                || this.PlayerState.CurrentState.IsDisconnectedOrFinished())
+            {
+                return;
+            }
+
+            await this.CloseTradeIfNeededAsync().ConfigureAwait(false);
+            await this.CompleteDeathAsync(killer).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.Logger.LogError(ex, "Error cancelling trade and completing death for player {Player}.", this);
+        }
+        finally
+        {
+            Volatile.Write(ref this._detachedTradeDeathPending, 0);
+        }
+    }
+
     private async ValueTask CloseTradeIfNeededAsync()
     {
-        if (this.PlayerState.CurrentState == GameLogic.PlayerState.TradeButtonPressed
-            || this.PlayerState.CurrentState == GameLogic.PlayerState.TradeOpened)
+        var currentState = this.PlayerState.CurrentState;
+        if (currentState == GameLogic.PlayerState.Dead)
+        {
+            return;
+        }
+
+        if (currentState == GameLogic.PlayerState.TradeRequested)
+        {
+            var acceptAction = new TradeAcceptAction();
+            await acceptAction.HandleTradeAcceptAsync(this, false).ConfigureAwait(false);
+            return;
+        }
+
+        if (currentState == GameLogic.PlayerState.TradeButtonPressed
+            || currentState == GameLogic.PlayerState.TradeOpened
+            || this.BackupInventory is not null
+            || this.TradingPartner is not null)
         {
             var cancelAction = new TradeCancelAction();
             await cancelAction.CancelTradeAsync(this).ConfigureAwait(false);

@@ -1,4 +1,4 @@
-﻿// <copyright file="ChatCommandPlugInBase.cs" company="MUnique">
+// <copyright file="ChatCommandPlugInBase.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -189,14 +189,24 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
     /// <param name="chatBanUntil">Date and time until which the chat ban is in effect.</param>
     protected async ValueTask<bool> ChangeAccountChatBanUntilAsync(Player player, DateTime? chatBanUntil)
     {
-        if (player.Account == null)
+        var updated = await player.RunPersistenceExclusiveAsync(async () =>
+        {
+            if (player.Account is null)
+            {
+                return false;
+            }
+
+            player.Account.ChatBanUntil = chatBanUntil;
+            await player.SaveProgressAsync().ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
+
+        if (!updated)
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.AccountNotFound)).ConfigureAwait(false);
             return false;
         }
 
-        player.Account.ChatBanUntil = chatBanUntil;
-        await player.SaveProgressAsync().ConfigureAwait(false);
         return true;
     }
 
@@ -255,35 +265,36 @@ public abstract class ChatCommandPlugInBase<T> : IChatCommandPlugIn
             return false;
         }
 
-        if (accountState != AccountState.Normal)
-        {
-            foreach (var character in account.Characters)
-            {
-                var player = gameMaster.GameContext.GetPlayerByCharacterName(character.Name ?? string.Empty);
-
-                // Sync in-memory state before disconnecting so session save cannot overwrite the persisted ban.
-                if (player != null)
-                {
-                    if (player.Account is not null)
-                    {
-                        player.Account.State = accountState;
-                    }
-
-                    await player.DisconnectAsync().ConfigureAwait(false);
-                }
-            }
-        }
-        else
-        {
-            foreach (var character in account.Characters)
-            {
-                if (gameMaster.GameContext.GetPlayerByCharacterName(character.Name ?? string.Empty) is { Account: { } onlineAccount })
-                {
-                    onlineAccount.State = accountState;
-                }
-            }
-        }
-
+        await SyncOnlineCharactersStateAsync(gameMaster, account, accountState).ConfigureAwait(false);
         return true;
+    }
+
+    private static async ValueTask SyncOnlineCharactersStateAsync(
+        Player gameMaster, Account account, AccountState accountState)
+    {
+        foreach (var character in account.Characters)
+        {
+            var player = gameMaster.GameContext.GetPlayerByCharacterName(character.Name ?? string.Empty);
+            if (player is null)
+            {
+                continue;
+            }
+
+            // Sync in-memory state under target persistence lock so periodic or disconnect save cannot overwrite it.
+            await player.RunPersistenceExclusiveAsync(() =>
+            {
+                if (player.Account is not null)
+                {
+                    player.Account.State = accountState;
+                }
+
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+
+            if (accountState != AccountState.Normal)
+            {
+                await player.DisconnectAsync().ConfigureAwait(false);
+            }
+        }
     }
 }
