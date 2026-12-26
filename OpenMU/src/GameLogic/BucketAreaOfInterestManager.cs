@@ -29,10 +29,12 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
     /// <summary>Initializes a new instance of the <see cref="BucketAreaOfInterestManager"/> class.</summary>
     /// <param name="chunkSize">The edge length of a spatial bucket.</param>
     internal BucketAreaOfInterestManager(int chunkSize) =>
-        this._map = new(0x100, true, chunkSize / 2, chunkSize);
+        this._map = new(0x100, false, chunkSize / 2, chunkSize);
 
     /// <summary>Gets the lock shared by topology mutations and map membership.</summary>
     internal object Gate { get; } = new();
+
+    internal int AllocatedBucketCount => this._map.AllocatedBucketCount;
 
     /// <inheritdoc/>
     public ValueTask AddObjectAsync(ILocateable obj) => this.ApplyAsync(obj, obj.Position, null, remove: false);
@@ -177,8 +179,13 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
 
         if (obj is IBucketMapObserver viewer)
         {
-            var subscriptions = remove ? [] : this._map.GetBucketsInRange(target, viewer.InfoRange).ToArray();
+            var subscriptions = remove ? [] : this._map.GetOrCreateBucketsInRange(target, viewer.InfoRange);
             this.UpdateSubscriptions(viewer, subscriptions, previous is null, resetPrior, ref batch);
+        }
+
+        if (previous is not null)
+        {
+            this.TryReclaimBucket(previous);
         }
 
         return new(batch, previous, next, next is not null, notifyPosition, teleportArrivals);
@@ -310,12 +317,27 @@ internal sealed class BucketAreaOfInterestManager : IAreaOfInterestManager
             }
 
             viewer.ObservingBuckets.Remove(bucket);
-            if (this._watchers.TryGetValue(bucket, out var watchers) && watchers.Remove(viewer) && watchers.Count == 0)
+            bool lastWatcher = this._watchers.TryGetValue(bucket, out var watchers)
+                && watchers.Remove(viewer)
+                && watchers.Count == 0;
+            if (lastWatcher)
             {
                 this._watchers.Remove(bucket);
             }
 
             departures.Add(bucket.Snapshot());
+            if (lastWatcher)
+            {
+                this._map.TryReclaim(bucket);
+            }
+        }
+    }
+
+    private void TryReclaimBucket(Bucket<ILocateable> bucket)
+    {
+        if (!this._watchers.ContainsKey(bucket))
+        {
+            this._map.TryReclaim(bucket);
         }
     }
 
