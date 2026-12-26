@@ -1,4 +1,4 @@
-﻿// <copyright file="AttributeSystemExtensions.cs" company="MUnique">
+// <copyright file="AttributeSystemExtensions.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -109,5 +109,87 @@ public static class AttributeSystemExtensions
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Evaluates the aggregated value of a <see cref="PowerUpDefinition"/> without subscribing to the attribute graph.
+    /// </summary>
+    /// <param name="attributeSystem">The attribute system.</param>
+    /// <param name="powerUpDefinition">The power up definition.</param>
+    /// <returns>The evaluated value.</returns>
+    public static float EvaluateValue(this IAttributeSystem attributeSystem, PowerUpDefinition powerUpDefinition)
+    {
+        var value = powerUpDefinition.Boost
+            ?? throw Error.NotInitializedProperty(powerUpDefinition, nameof(powerUpDefinition.Boost));
+        var targetDefinition = powerUpDefinition.TargetAttribute ?? throw Error.NotInitializedProperty(
+            powerUpDefinition, nameof(powerUpDefinition.TargetAttribute));
+        return attributeSystem.EvaluateValue(value, targetDefinition);
+    }
+
+    /// <summary>
+    /// Evaluates the aggregated value of a <see cref="PowerUpDefinitionValue"/> without subscribing to the attribute graph.
+    /// </summary>
+    /// <param name="attributeSystem">The attribute system.</param>
+    /// <param name="value">The power up definition value.</param>
+    /// <param name="targetDefinition">The optional target attribute definition whose maximum cap is applied.</param>
+    /// <returns>The evaluated value.</returns>
+    public static float EvaluateValue(
+        this IAttributeSystem attributeSystem,
+        PowerUpDefinitionValue value,
+        AttributeDefinition? targetDefinition = null)
+    {
+        var relations = value.RelatedValues;
+        var result = value.ConstantValue;
+        if (relations is { Count: > 0 })
+        {
+            var aggregateType = result?.AggregateType ?? AggregateType.AddRaw;
+            var sum = new AttributeAggregate();
+            if (relations is IList<AttributeRelationship> list)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    IncludeRelation(attributeSystem, list[i], aggregateType, ref sum);
+                }
+            }
+            else
+            {
+                foreach (var relation in relations)
+                {
+                    IncludeRelation(attributeSystem, relation, aggregateType, ref sum);
+                }
+            }
+
+            if (result is not null)
+            {
+                sum.Include(result.AggregateType, result.Value);
+            }
+
+            return sum.Finish(value.MaximumValue, targetDefinition?.MaximumValue);
+        }
+
+        if (result is null)
+        {
+            throw new ArgumentException(
+                $"The passed {nameof(PowerUpDefinitionValue)} doesn't have a constant value or related values.",
+                nameof(value));
+        }
+
+        return result.Value;
+    }
+
+    private static void IncludeRelation(
+        IAttributeSystem attributeSystem,
+        AttributeRelationship relation,
+        AggregateType aggregateType,
+        ref AttributeAggregate sum)
+    {
+        var definition = relation.InputAttribute ?? throw new InvalidOperationException(
+            $"InputAttribute value not set for AttributeRelationship {relation.GetId()}.");
+        var inputSum = (float)(0d + attributeSystem.GetValueOfAttribute(definition));
+        var operand = relation.OperandAttribute is { } operandAttribute
+            ? attributeSystem.GetValueOfAttribute(operandAttribute)
+            : relation.InputOperand;
+        var relatedValue = AttributeRelationshipElement.ApplyOperator(inputSum, operand, relation.InputOperator);
+        sum.Include(aggregateType, relatedValue);
     }
 }
