@@ -1,4 +1,4 @@
-﻿// <copyright file="CloneableGenerator.cs" company="MUnique">
+// <copyright file="CloneableGenerator.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -243,7 +243,7 @@ public class CloneableGenerator : IIncrementalGenerator
                     sb.AppendLine($"        this.{property.Name}.AssignCollection(other.{property.Name}, gameConfiguration);");
                 }
             }
-            else if (property.IsVirtual)
+            else if (property.IsVirtual && !property.Type.IsValueType && property.Type is not IArrayTypeSymbol)
             {
                 sb.AppendLine($"        this.{property.Name} = gameConfiguration.GetObjectOfConfig(other.{property.Name});");
             }
