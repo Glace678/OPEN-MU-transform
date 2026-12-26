@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Persistence.EntityFramework;
 
+using System.Data.Common;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Xml;
@@ -22,6 +24,9 @@ using Npgsql;
 /// <c>OPENMU_DB_GUILD_PASSWORD</c> inject the password for every database role.
 /// If a required variable is unset, startup fails fast (no plaintext fallback).</item>
 /// <item><c>DB_ADMIN_USER</c> overrides the admin username. <c>DB_ADMIN_PW</c> is a legacy fallback for <c>OPENMU_DB_ADMIN_PASSWORD</c> (admin role only); if both are unset, startup throws.</item>
+/// <item><c>OPENMU_DB_*_MAX_POOL_SIZE</c>, <c>OPENMU_DB_MAX_AUTO_PREPARE</c>, and
+/// <c>OPENMU_DB_OLTP_COMMAND_TIMEOUT</c> optionally override pool budgets, auto-prepare limit,
+/// and OLTP command timeout (positive integers only).</item>
 /// </list>
 /// </summary>
 public class ConfigFileDatabaseConnectionStringProvider : IDatabaseConnectionSettingProvider
@@ -31,9 +36,59 @@ public class ConfigFileDatabaseConnectionStringProvider : IDatabaseConnectionSet
     /// </summary>
     public const string ConnectionSettingsFileVariableName = "OPENMU_CONNECTION_SETTINGS_FILE";
 
+    /// <summary>
+    /// The environment variable which overrides the admin role maximum pool size.
+    /// </summary>
+    public const string AdminMaxPoolSizeVariableName = "OPENMU_DB_ADMIN_MAX_POOL_SIZE";
+
+    /// <summary>
+    /// The environment variable which overrides the config role maximum pool size.
+    /// </summary>
+    public const string ConfigMaxPoolSizeVariableName = "OPENMU_DB_CONFIG_MAX_POOL_SIZE";
+
+    /// <summary>
+    /// The environment variable which overrides the account role maximum pool size.
+    /// </summary>
+    public const string AccountMaxPoolSizeVariableName = "OPENMU_DB_ACCOUNT_MAX_POOL_SIZE";
+
+    /// <summary>
+    /// The environment variable which overrides the friend role maximum pool size.
+    /// </summary>
+    public const string FriendMaxPoolSizeVariableName = "OPENMU_DB_FRIEND_MAX_POOL_SIZE";
+
+    /// <summary>
+    /// The environment variable which overrides the guild role maximum pool size.
+    /// </summary>
+    public const string GuildMaxPoolSizeVariableName = "OPENMU_DB_GUILD_MAX_POOL_SIZE";
+
+    /// <summary>
+    /// The environment variable which overrides the Npgsql <c>Max Auto Prepare</c> limit.
+    /// </summary>
+    public const string MaxAutoPrepareVariableName = "OPENMU_DB_MAX_AUTO_PREPARE";
+
+    /// <summary>
+    /// The environment variable which overrides the OLTP <c>Command Timeout</c> in seconds.
+    /// </summary>
+    public const string OltpCommandTimeoutVariableName = "OPENMU_DB_OLTP_COMMAND_TIMEOUT";
+
     private const string DbHostVariableName = "DB_HOST";
     private const string DbAdminUserVariableName = "DB_ADMIN_USER";
     private const string DbAdminPasswordVariableName = "DB_ADMIN_PW";
+
+    private const int DefaultAdminMaxPoolSize = 15;
+    private const int DefaultConfigMaxPoolSize = 15;
+    private const int DefaultAccountMaxPoolSize = 35;
+    private const int DefaultFriendMaxPoolSize = 10;
+    private const int DefaultGuildMaxPoolSize = 10;
+    private const int DefaultMaxAutoPrepare = 64;
+    private const int DefaultAutoPrepareMinUsages = 2;
+    private const int DefaultOltpCommandTimeoutSeconds = 30;
+    private const int DefaultAdminCommandTimeoutSeconds = 120;
+
+    private static readonly string[] MaxPoolSizeKeys = ["Maximum Pool Size", "MaxPoolSize", "Max Pool Size"];
+    private static readonly string[] MaxAutoPrepareKeys = ["Max Auto Prepare", "MaxAutoPrepare"];
+    private static readonly string[] AutoPrepareMinUsagesKeys = ["Auto Prepare Min Usages", "AutoPrepareMinUsages"];
+    private static readonly string[] CommandTimeoutKeys = ["Command Timeout", "CommandTimeout"];
 
     private readonly string _fileName;
 
@@ -212,8 +267,119 @@ public class ConfigFileDatabaseConnectionStringProvider : IDatabaseConnectionSet
             csb.Username = legacyAdminUser;
         }
 
+        ApplyConnectionTuning(csb, setting.ConnectionString!, role);
         setting.ConnectionString = csb.ConnectionString;
     }
+
+    private static void ApplyConnectionTuning(
+        NpgsqlConnectionStringBuilder csb,
+        string rawConnectionString,
+        DbRole role)
+    {
+        var rawKeys = new DbConnectionStringBuilder { ConnectionString = rawConnectionString };
+
+        var poolSizeOverride = TryReadPositiveIntEnvironmentVariable(GetPoolSizeVariableName(role));
+        if (poolSizeOverride.HasValue)
+        {
+            csb.MaxPoolSize = poolSizeOverride.Value;
+        }
+        else if (!HasAnyKey(rawKeys, MaxPoolSizeKeys))
+        {
+            csb.MaxPoolSize = GetDefaultMaxPoolSize(role);
+        }
+
+        var maxAutoPrepareOverride = TryReadPositiveIntEnvironmentVariable(MaxAutoPrepareVariableName);
+        if (UsesAutoPrepare(role))
+        {
+            if (maxAutoPrepareOverride.HasValue)
+            {
+                csb.MaxAutoPrepare = maxAutoPrepareOverride.Value;
+            }
+            else if (!HasAnyKey(rawKeys, MaxAutoPrepareKeys))
+            {
+                csb.MaxAutoPrepare = DefaultMaxAutoPrepare;
+            }
+
+            if (!HasAnyKey(rawKeys, AutoPrepareMinUsagesKeys))
+            {
+                csb.AutoPrepareMinUsages = DefaultAutoPrepareMinUsages;
+            }
+        }
+
+        var oltpTimeoutOverride = TryReadPositiveIntEnvironmentVariable(OltpCommandTimeoutVariableName);
+        if (IsOltpRole(role))
+        {
+            if (oltpTimeoutOverride.HasValue)
+            {
+                csb.CommandTimeout = oltpTimeoutOverride.Value;
+            }
+            else if (!HasAnyKey(rawKeys, CommandTimeoutKeys))
+            {
+                csb.CommandTimeout = DefaultOltpCommandTimeoutSeconds;
+            }
+        }
+        else if (!HasAnyKey(rawKeys, CommandTimeoutKeys))
+        {
+            csb.CommandTimeout = DefaultAdminCommandTimeoutSeconds;
+        }
+    }
+
+    private static int? TryReadPositiveIntEnvironmentVariable(string variableName)
+    {
+        var rawValue = Environment.GetEnvironmentVariable(variableName);
+        if (string.IsNullOrEmpty(rawValue))
+        {
+            return null;
+        }
+
+        if (int.TryParse(rawValue.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            && parsed > 0)
+        {
+            return parsed;
+        }
+
+        throw new InvalidOperationException(
+            $"Environment variable {variableName} must be a positive integer, got '{rawValue}'.");
+    }
+
+    private static bool HasAnyKey(DbConnectionStringBuilder rawBuilder, string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (rawBuilder.ContainsKey(key))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string GetPoolSizeVariableName(DbRole role) => role switch
+    {
+        DbRole.Admin => AdminMaxPoolSizeVariableName,
+        DbRole.Config => ConfigMaxPoolSizeVariableName,
+        DbRole.Account => AccountMaxPoolSizeVariableName,
+        DbRole.Friend => FriendMaxPoolSizeVariableName,
+        DbRole.Guild => GuildMaxPoolSizeVariableName,
+        _ => throw new InvalidDataException($"Unknown database role '{role}'."),
+    };
+
+    private static int GetDefaultMaxPoolSize(DbRole role) => role switch
+    {
+        DbRole.Admin => DefaultAdminMaxPoolSize,
+        DbRole.Config => DefaultConfigMaxPoolSize,
+        DbRole.Account => DefaultAccountMaxPoolSize,
+        DbRole.Friend => DefaultFriendMaxPoolSize,
+        DbRole.Guild => DefaultGuildMaxPoolSize,
+        _ => throw new InvalidDataException($"Unknown database role '{role}'."),
+    };
+
+    private static bool UsesAutoPrepare(DbRole role) =>
+        role is DbRole.Config or DbRole.Account or DbRole.Friend or DbRole.Guild;
+
+    private static bool IsOltpRole(DbRole role) =>
+        role is DbRole.Account or DbRole.Friend or DbRole.Guild;
 
     private static DbRole DetermineRole(string? username) => (username?.Trim().ToLowerInvariant()) switch
     {
