@@ -17,6 +17,8 @@ using MUnique.OpenMU.Network.Xor;
 /// </summary>
 public unsafe partial class ConnectionManager
 {
+    private const int MaximumChatMessageBytes = byte.MaxValue - 14;
+
     private static readonly Xor3Encryptor Xor3Encryptor = new(0);
 
     /// <summary>
@@ -66,42 +68,49 @@ public unsafe partial class ConnectionManager
             ValidateLoginField(usernameStr, nameof(username), MaximumUsernameBytes);
             ValidateLoginField(passwordStr, nameof(password), MaximumPasswordBytes);
 
-            connection.CreateAndSend(pipeWriter =>
-            {
-                // PLAT-4 / credential hygiene: zero the fixed stack buffers before
-                // filling them. GetBytes writes exactly the UTF-8 bytes for the string
-                // and leaves the tail untouched; without Clear() the tail would carry
-                // stale stack bytes into the encrypted login packet.
-                Span<byte> usernameBytes = stackalloc byte[MaximumUsernameBytes];
-                Span<byte> passwordBytes = stackalloc byte[MaximumPasswordBytes];
-                usernameBytes.Clear();
-                passwordBytes.Clear();
-                Encoding.UTF8.GetBytes(usernameStr, usernameBytes);
-                Encoding.UTF8.GetBytes(passwordStr, passwordBytes);
-                Xor3Encryptor.Encrypt(usernameBytes);
-                Xor3Encryptor.Encrypt(passwordBytes);
-
-                var length = LoginLongPasswordRef.Length;
-                var packet = new LoginLongPasswordRef(pipeWriter.GetSpan(length)[..length]);
-                usernameBytes.CopyTo(packet.Username);
-                passwordBytes.CopyTo(packet.Password);
-                packet.TickCount = @tickCount;
-
-                // clientVersion / clientSerial are raw native byte pointers. Guard the
-                // null pointer and the length: building a Span from a null pointer or a
-                // shorter-than-declared field would otherwise throw (and get swallowed).
-                if (@clientVersion == null || @clientSerial == null)
+            connection.CreateAndSend(
+                (
+                    usernameStr,
+                    passwordStr,
+                    tickCount: @tickCount,
+                    clientVersion: (nint)@clientVersion,
+                    clientSerial: (nint)@clientSerial),
+                static (pipeWriter, state) =>
                 {
-                    throw new ArgumentNullException("clientVersion/clientSerial must not be null.");
-                }
+                    // PLAT-4 / credential hygiene: zero the fixed stack buffers before
+                    // filling them. GetBytes writes exactly the UTF-8 bytes for the string
+                    // and leaves the tail untouched; without Clear() the tail would carry
+                    // stale stack bytes into the encrypted login packet.
+                    Span<byte> usernameBytes = stackalloc byte[MaximumUsernameBytes];
+                    Span<byte> passwordBytes = stackalloc byte[MaximumPasswordBytes];
+                    usernameBytes.Clear();
+                    passwordBytes.Clear();
+                    Encoding.UTF8.GetBytes(state.usernameStr, usernameBytes);
+                    Encoding.UTF8.GetBytes(state.passwordStr, passwordBytes);
+                    Xor3Encryptor.Encrypt(usernameBytes);
+                    Xor3Encryptor.Encrypt(passwordBytes);
 
-                packet.ClientVersion.Clear();
-                new Span<byte>(@clientVersion, packet.ClientVersion.Length).CopyTo(packet.ClientVersion);
-                packet.ClientSerial.Clear();
-                new Span<byte>(@clientSerial, packet.ClientSerial.Length).CopyTo(packet.ClientSerial);
+                    var length = LoginLongPasswordRef.Length;
+                    var packet = new LoginLongPasswordRef(pipeWriter.GetSpan(length)[..length]);
+                    usernameBytes.CopyTo(packet.Username);
+                    passwordBytes.CopyTo(packet.Password);
+                    packet.TickCount = state.tickCount;
 
-                return length;
-            });
+                    // clientVersion / clientSerial are raw native byte pointers. Guard the
+                    // null pointer and the length: building a Span from a null pointer or a
+                    // shorter-than-declared field would otherwise throw (and get swallowed).
+                    if (state.clientVersion == 0 || state.clientSerial == 0)
+                    {
+                        throw new ArgumentNullException("clientVersion/clientSerial must not be null.");
+                    }
+
+                    packet.ClientVersion.Clear();
+                    new Span<byte>((byte*)state.clientVersion, packet.ClientVersion.Length).CopyTo(packet.ClientVersion);
+                    packet.ClientSerial.Clear();
+                    new Span<byte>((byte*)state.clientSerial, packet.ClientSerial.Length).CopyTo(packet.ClientSerial);
+
+                    return length;
+                });
         }
         catch (Exception ex)
         {
@@ -121,5 +130,42 @@ public unsafe partial class ConnectionManager
                     $"The login {argumentName} must contain 1 to {maximumBytes} UTF-8 bytes.");
             }
         }
+    }
+
+    /// <summary>
+    /// Cuts a chat message at a complete UTF-16 character boundary so the encoded packet stays
+    /// within what a single C1 packet can carry. The input box limits wide characters, but a
+    /// multi-byte character consumes several bytes of the wire budget.
+    /// </summary>
+    private static string LimitChatMessage(string message)
+    {
+        if (string.IsNullOrEmpty(message))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(message.Length);
+        var usedBytes = 0;
+        for (var i = 0; i < message.Length; i++)
+        {
+            var isSurrogatePair = char.IsHighSurrogate(message[i])
+                && i + 1 < message.Length
+                && char.IsLowSurrogate(message[i + 1]);
+            var codePoint = isSurrogatePair ? message.Substring(i, 2) : message[i].ToString();
+            var byteCount = Encoding.UTF8.GetByteCount(codePoint);
+            if (usedBytes + byteCount > MaximumChatMessageBytes)
+            {
+                break;
+            }
+
+            builder.Append(codePoint);
+            usedBytes += byteCount;
+            if (isSurrogatePair)
+            {
+                i++;
+            }
+        }
+
+        return builder.ToString();
     }
 }

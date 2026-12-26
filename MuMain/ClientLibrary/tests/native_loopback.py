@@ -19,6 +19,7 @@ TIMEOUT = 12
 class Bridge:
     def __init__(self, path):
         lib = ct.CDLL(str(Path(path).resolve()))
+        self.lib = lib
         self.connect = lib.ConnectionManager_Connect
         self.connect.argtypes = [ct.c_wchar_p, ct.c_int, ct.c_ubyte, PACKET, CLOSED]
         self.connect.restype = ct.c_int
@@ -234,6 +235,76 @@ def expired_connection(bridge):
     return elapsed
 
 
+def recv_framed_packet(stream):
+    header = bytearray()
+    while len(header) < 2:
+        chunk = stream.recv(2 - len(header))
+        assert chunk, "unexpected EOF reading packet header"
+        header.extend(chunk)
+    if header[0] in (0xC1, 0xC3):
+        size = header[1]
+    else:
+        third = stream.recv(1)
+        assert third, "unexpected EOF reading extended header"
+        header.extend(third)
+        size = (header[1] << 8) | header[2]
+    while len(header) < size:
+        chunk = stream.recv(size - len(header))
+        assert chunk, "unexpected EOF reading packet payload"
+        header.extend(chunk)
+    return bytes(header)
+
+
+def typed_exports_wire_format(bridge):
+    lib = bridge.lib
+    send_keep_alive = lib.SendKeepAlive
+    send_keep_alive.argtypes = [ct.c_int]
+    send_checksum = lib.SendChecksumResponse
+    send_checksum.argtypes = [ct.c_int, ct.c_uint32]
+    send_ping = lib.SendPing
+    send_ping.argtypes = [ct.c_int, ct.c_uint32, ct.c_uint16]
+    send_walk = lib.SendWalkRequest
+    send_walk.argtypes = [ct.c_int, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_ubyte, ct.c_void_p, ct.c_uint32]
+    send_login = lib.ConnectionManager_SendLogin
+    send_login.argtypes = [ct.c_int, ct.c_wchar_p, ct.c_wchar_p, ct.c_uint32, ct.c_void_p, ct.c_void_p]
+    send_auth_ext = lib.ConnectionManager_SendAuthenticateExt
+    send_auth_ext.argtypes = [ct.c_int, ct.c_uint16, ct.c_uint32]
+    send_chat_ext = lib.ConnectionManager_SendChatMessageExt
+    send_chat_ext.argtypes = [ct.c_int, ct.c_ubyte, ct.c_wchar_p]
+
+    with peer(bridge, lambda *_: None, lambda *_: None) as (handle, stream):
+        send_keep_alive(handle)
+        keep_alive = recv_framed_packet(stream)
+        assert len(keep_alive) == 3 and keep_alive[0] == 0xC1, keep_alive.hex()
+
+        send_checksum(handle, 0x12345678)
+        checksum = recv_framed_packet(stream)
+        assert len(checksum) == 8 and checksum[0] == 0xC3, checksum.hex()
+
+        send_ping(handle, 0xCAFEBABE, 420)
+        ping = recv_framed_packet(stream)
+        assert len(ping) == 12 and ping[0] == 0xC3, ping.hex()
+
+        steps = (ct.c_ubyte * 4)(0x12, 0x34, 0x56, 0x78)
+        send_walk(handle, 120, 130, 5, 3, ct.addressof(steps), 4)
+        walk = recv_framed_packet(stream)
+        assert len(walk) == 10 and walk[0] == 0xC1 and walk[-4:] == bytes(steps), walk.hex()
+
+        ver = (ct.c_ubyte * 5)(*b"10404")
+        ser = (ct.c_ubyte * 16)(*b"0123456789abcdef")
+        send_login(handle, "player1", "secret99", 987654, ct.addressof(ver), ct.addressof(ser))
+        login = recv_framed_packet(stream)
+        assert len(login) == 60 and login[0] == 0xC3 and b"104040123456789abcdef" in login, login.hex()
+
+        send_auth_ext(handle, 1234, 567890)
+        auth = recv_framed_packet(stream)
+        assert len(auth) == 16 and auth[0] == 0xC1, auth.hex()
+
+        send_chat_ext(handle, 3, "Party up!")
+        chat = recv_framed_packet(stream)
+        assert len(chat) == 14 and chat[0] == 0xC1, chat.hex()
+
+
 if __name__ == "__main__":
     bridge = Bridge(sys.argv[1])
     fragment_reassembly(bridge)
@@ -242,5 +313,6 @@ if __name__ == "__main__":
     transport_send_failure_notifies_once(bridge)
     size = ordered_backpressure(bridge)
     elapsed = expired_connection(bridge)
+    typed_exports_wire_format(bridge)
     print(f"PASS: four frame kinds; callback fences; local/transport send failures notify once; "
-          f"{size} ordered bytes; deadline {elapsed:.2f}s")
+          f"{size} ordered bytes; deadline {elapsed:.2f}s; typed exports")

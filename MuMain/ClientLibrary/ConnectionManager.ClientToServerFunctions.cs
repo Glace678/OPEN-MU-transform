@@ -54,12 +54,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@tickCount, @attackSpeed), static (pipeWriter, state) =>
             {
                 var length = PingRef.Length;
                 var packet = new PingRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TickCount = @tickCount;
-                packet.AttackSpeed = @attackSpeed;
+                packet.TickCount = state.@tickCount;
+                packet.AttackSpeed = state.@attackSpeed;
 
                 return length;
             });
@@ -89,11 +89,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@checksum), static (pipeWriter, state) =>
             {
                 var length = ChecksumResponseRef.Length;
                 var packet = new ChecksumResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Checksum = @checksum;
+                packet.Checksum = state.Item1;
 
                 return length;
             });
@@ -102,49 +102,6 @@ public unsafe partial class ConnectionManager
         {
             Debug.WriteLine(ex);
         }
-    }
-
-    /// <summary>
-    /// Upper bound for the UTF-8 encoded message body: the C1 length byte allows 255 bytes, the
-    /// three byte header and ten byte name field take 13, and the trailing terminator takes one more.
-    /// </summary>
-    private const int MaxChatMessageBytes = byte.MaxValue - 14;
-
-    /// <summary>
-    /// Cuts a chat message at a complete UTF-16 character boundary so the encoded packet stays
-    /// within what a single C1 packet can carry. The input box limits wide characters, but a
-    /// multi byte character consumes several bytes of the wire budget.
-    /// </summary>
-    private static string LimitChatMessage(string message)
-    {
-        if (string.IsNullOrEmpty(message))
-        {
-            return string.Empty;
-        }
-
-        var builder = new System.Text.StringBuilder(message.Length);
-        var usedBytes = 0;
-        for (var i = 0; i < message.Length; i++)
-        {
-            var isSurrogatePair = char.IsHighSurrogate(message[i])
-                && i + 1 < message.Length
-                && char.IsLowSurrogate(message[i + 1]);
-            var codePoint = isSurrogatePair ? message.Substring(i, 2) : message[i].ToString();
-            var byteCount = Encoding.UTF8.GetByteCount(codePoint);
-            if (usedBytes + byteCount > MaxChatMessageBytes)
-            {
-                break;
-            }
-
-            builder.Append(codePoint);
-            usedBytes += byteCount;
-            if (isSurrogatePair)
-            {
-                i++;
-            }
-        }
-
-        return builder.ToString();
     }
 
     /// <summary>
@@ -167,12 +124,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@character, @message), static (pipeWriter, state) =>
             {
-                var messageText = LimitChatMessage(NativeInterop.PtrToWideString(@message)!);
+                var messageText = LimitChatMessage(NativeInterop.PtrToWideString(state.@message)!);
                 var length = PublicChatMessageRef.GetRequiredSize(Encoding.UTF8.GetByteCount(messageText));
                 var packet = new PublicChatMessageRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Character = NativeInterop.PtrToWideString(@character);
+                packet.Character = NativeInterop.PtrToWideString(state.@character);
                 packet.Message = messageText;
 
                 return length;
@@ -204,12 +161,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@receiverName, @message), static (pipeWriter, state) =>
             {
-                var messageText = LimitChatMessage(NativeInterop.PtrToWideString(@message)!);
+                var messageText = LimitChatMessage(NativeInterop.PtrToWideString(state.@message)!);
                 var length = WhisperMessageRef.GetRequiredSize(Encoding.UTF8.GetByteCount(messageText));
                 var packet = new WhisperMessageRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ReceiverName = NativeInterop.PtrToWideString(@receiverName);
+                packet.ReceiverName = NativeInterop.PtrToWideString(state.@receiverName);
                 packet.Message = messageText;
 
                 return length;
@@ -248,15 +205,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@username: (nint)@username, usernameByteLength, @password: (nint)@password, passwordByteLength, @tickCount, @clientVersion: (nint)@clientVersion, clientVersionByteLength, @clientSerial: (nint)@clientSerial, clientSerialByteLength), static (pipeWriter, state) =>
             {
                 var length = LoginLongPasswordRef.Length;
                 var packet = new LoginLongPasswordRef(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@username, usernameByteLength, packet.Username);
-                CopyBinaryField(@password, passwordByteLength, packet.Password);
-                packet.TickCount = @tickCount;
-                CopyBinaryField(@clientVersion, clientVersionByteLength, packet.ClientVersion);
-                CopyBinaryField(@clientSerial, clientSerialByteLength, packet.ClientSerial);
+                CopyBinaryField((byte*)state.@username, state.usernameByteLength, packet.Username);
+                CopyBinaryField((byte*)state.@password, state.passwordByteLength, packet.Password);
+                packet.TickCount = state.@tickCount;
+                CopyBinaryField((byte*)state.@clientVersion, state.clientVersionByteLength, packet.ClientVersion);
+                CopyBinaryField((byte*)state.@clientSerial, state.clientSerialByteLength, packet.ClientSerial);
 
                 return length;
             });
@@ -294,15 +251,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@username: (nint)@username, usernameByteLength, @password: (nint)@password, passwordByteLength, @tickCount, @clientVersion: (nint)@clientVersion, clientVersionByteLength, @clientSerial: (nint)@clientSerial, clientSerialByteLength), static (pipeWriter, state) =>
             {
                 var length = LoginShortPasswordRef.Length;
                 var packet = new LoginShortPasswordRef(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@username, usernameByteLength, packet.Username);
-                CopyBinaryField(@password, passwordByteLength, packet.Password);
-                packet.TickCount = @tickCount;
-                CopyBinaryField(@clientVersion, clientVersionByteLength, packet.ClientVersion);
-                CopyBinaryField(@clientSerial, clientSerialByteLength, packet.ClientSerial);
+                CopyBinaryField((byte*)state.@username, state.usernameByteLength, packet.Username);
+                CopyBinaryField((byte*)state.@password, state.passwordByteLength, packet.Password);
+                packet.TickCount = state.@tickCount;
+                CopyBinaryField((byte*)state.@clientVersion, state.clientVersionByteLength, packet.ClientVersion);
+                CopyBinaryField((byte*)state.@clientSerial, state.clientSerialByteLength, packet.ClientSerial);
 
                 return length;
             });
@@ -340,15 +297,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@username: (nint)@username, usernameByteLength, @password: (nint)@password, passwordByteLength, @tickCount, @clientVersion: (nint)@clientVersion, clientVersionByteLength, @clientSerial: (nint)@clientSerial, clientSerialByteLength), static (pipeWriter, state) =>
             {
                 var length = Login075Ref.Length;
                 var packet = new Login075Ref(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@username, usernameByteLength, packet.Username);
-                CopyBinaryField(@password, passwordByteLength, packet.Password);
-                packet.TickCount = @tickCount;
-                CopyBinaryField(@clientVersion, clientVersionByteLength, packet.ClientVersion);
-                CopyBinaryField(@clientSerial, clientSerialByteLength, packet.ClientSerial);
+                CopyBinaryField((byte*)state.@username, state.usernameByteLength, packet.Username);
+                CopyBinaryField((byte*)state.@password, state.passwordByteLength, packet.Password);
+                packet.TickCount = state.@tickCount;
+                CopyBinaryField((byte*)state.@clientVersion, state.clientVersionByteLength, packet.ClientVersion);
+                CopyBinaryField((byte*)state.@clientSerial, state.clientSerialByteLength, packet.ClientSerial);
 
                 return length;
             });
@@ -378,11 +335,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@type), static (pipeWriter, state) =>
             {
                 var length = LogOutRef.Length;
                 var packet = new LogOutRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Type = @type;
+                packet.Type = state.Item1;
 
                 return length;
             });
@@ -413,12 +370,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@type, @param), static (pipeWriter, state) =>
             {
                 var length = LogOutByCheatDetectionRef.Length;
                 var packet = new LogOutByCheatDetectionRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Type = @type;
-                packet.Param = @param;
+                packet.Type = state.@type;
+                packet.Param = state.@param;
 
                 return length;
             });
@@ -447,7 +404,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ResetCharacterPointRequestRef.Length;
                 var packet = new ResetCharacterPointRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -480,12 +437,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@itemSlot, @price), static (pipeWriter, state) =>
             {
                 var length = PlayerShopSetItemPriceRef.Length;
                 var packet = new PlayerShopSetItemPriceRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
-                packet.Price = @price;
+                packet.ItemSlot = state.@itemSlot;
+                packet.Price = state.@price;
 
                 return length;
             });
@@ -515,11 +472,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@storeName), static (pipeWriter, state) =>
             {
                 var length = PlayerShopOpenRef.Length;
                 var packet = new PlayerShopOpenRef(pipeWriter.GetSpan(length)[..length]);
-                packet.StoreName = NativeInterop.PtrToWideString(@storeName);
+                packet.StoreName = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -548,7 +505,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = PlayerShopCloseRef.Length;
                 var packet = new PlayerShopCloseRef(pipeWriter.GetSpan(length)[..length]);
@@ -581,12 +538,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@playerId, @playerName), static (pipeWriter, state) =>
             {
                 var length = PlayerShopItemListRequestRef.Length;
                 var packet = new PlayerShopItemListRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerId = @playerId;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
+                packet.PlayerId = state.@playerId;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
 
                 return length;
             });
@@ -618,13 +575,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@playerId, @playerName, @itemSlot), static (pipeWriter, state) =>
             {
                 var length = PlayerShopItemBuyRequestRef.Length;
                 var packet = new PlayerShopItemBuyRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerId = @playerId;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
-                packet.ItemSlot = @itemSlot;
+                packet.PlayerId = state.@playerId;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
+                packet.ItemSlot = state.@itemSlot;
 
                 return length;
             });
@@ -655,12 +612,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@playerId, @playerName), static (pipeWriter, state) =>
             {
                 var length = PlayerShopCloseOtherRef.Length;
                 var packet = new PlayerShopCloseOtherRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerId = @playerId;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
+                packet.PlayerId = state.@playerId;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
 
                 return length;
             });
@@ -690,11 +647,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemId), static (pipeWriter, state) =>
             {
                 var length = PickupItemRequestRef.Length;
                 var packet = new PickupItemRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemId = @itemId;
+                packet.ItemId = state.Item1;
 
                 return length;
             });
@@ -724,11 +681,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemId), static (pipeWriter, state) =>
             {
                 var length = PickupItemRequest075Ref.Length;
                 var packet = new PickupItemRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemId = @itemId;
+                packet.ItemId = state.Item1;
 
                 return length;
             });
@@ -760,13 +717,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@targetX, @targetY, @itemSlot), static (pipeWriter, state) =>
             {
                 var length = DropItemRequestRef.Length;
                 var packet = new DropItemRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TargetX = @targetX;
-                packet.TargetY = @targetY;
-                packet.ItemSlot = @itemSlot;
+                packet.TargetX = state.@targetX;
+                packet.TargetY = state.@targetY;
+                packet.ItemSlot = state.@itemSlot;
 
                 return length;
             });
@@ -801,15 +758,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@fromStorage, @fromSlot, @itemData: (nint)@itemData, itemDataByteLength, @toStorage, @toSlot), static (pipeWriter, state) =>
             {
                 var length = ItemMoveRequestRef.Length;
                 var packet = new ItemMoveRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FromStorage = @fromStorage;
-                packet.FromSlot = @fromSlot;
-                CopyBinaryField(@itemData, itemDataByteLength, packet.ItemData);
-                packet.ToStorage = @toStorage;
-                packet.ToSlot = @toSlot;
+                packet.FromStorage = state.@fromStorage;
+                packet.FromSlot = state.@fromSlot;
+                CopyBinaryField((byte*)state.@itemData, state.itemDataByteLength, packet.ItemData);
+                packet.ToStorage = state.@toStorage;
+                packet.ToSlot = state.@toSlot;
 
                 return length;
             });
@@ -842,14 +799,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@fromStorage, @fromSlot, @toStorage, @toSlot), static (pipeWriter, state) =>
             {
                 var length = ItemMoveRequestExtendedRef.Length;
                 var packet = new ItemMoveRequestExtendedRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FromStorage = @fromStorage;
-                packet.FromSlot = @fromSlot;
-                packet.ToStorage = @toStorage;
-                packet.ToSlot = @toSlot;
+                packet.FromStorage = state.@fromStorage;
+                packet.FromSlot = state.@fromSlot;
+                packet.ToStorage = state.@toStorage;
+                packet.ToSlot = state.@toSlot;
 
                 return length;
             });
@@ -881,13 +838,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@itemSlot, @targetSlot, @fruitConsumption), static (pipeWriter, state) =>
             {
                 var length = ConsumeItemRequestRef.Length;
                 var packet = new ConsumeItemRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
-                packet.TargetSlot = @targetSlot;
-                packet.FruitConsumption = @fruitConsumption;
+                packet.ItemSlot = state.@itemSlot;
+                packet.TargetSlot = state.@targetSlot;
+                packet.FruitConsumption = state.@fruitConsumption;
 
                 return length;
             });
@@ -918,12 +875,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@itemSlot, @targetSlot), static (pipeWriter, state) =>
             {
                 var length = ConsumeItemRequest075Ref.Length;
                 var packet = new ConsumeItemRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
-                packet.TargetSlot = @targetSlot;
+                packet.ItemSlot = state.@itemSlot;
+                packet.TargetSlot = state.@targetSlot;
 
                 return length;
             });
@@ -953,11 +910,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@npcId), static (pipeWriter, state) =>
             {
                 var length = TalkToNpcRequestRef.Length;
                 var packet = new TalkToNpcRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.NpcId = @npcId;
+                packet.NpcId = state.Item1;
 
                 return length;
             });
@@ -986,7 +943,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CloseNpcRequestRef.Length;
                 var packet = new CloseNpcRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1018,11 +975,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemSlot), static (pipeWriter, state) =>
             {
                 var length = BuyItemFromNpcRequestRef.Length;
                 var packet = new BuyItemFromNpcRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
+                packet.ItemSlot = state.Item1;
 
                 return length;
             });
@@ -1052,11 +1009,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemSlot), static (pipeWriter, state) =>
             {
                 var length = SellItemToNpcRequestRef.Length;
                 var packet = new SellItemToNpcRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
+                packet.ItemSlot = state.Item1;
 
                 return length;
             });
@@ -1087,12 +1044,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@itemSlot, @isSelfRepair), static (pipeWriter, state) =>
             {
                 var length = RepairItemRequestRef.Length;
                 var packet = new RepairItemRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
-                packet.IsSelfRepair = @isSelfRepair == 1;
+                packet.ItemSlot = state.@itemSlot;
+                packet.IsSelfRepair = state.@isSelfRepair == 1;
 
                 return length;
             });
@@ -1123,12 +1080,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@commandKey, @warpInfoIndex), static (pipeWriter, state) =>
             {
                 var length = WarpCommandRequestRef.Length;
                 var packet = new WarpCommandRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CommandKey = @commandKey;
-                packet.WarpInfoIndex = @warpInfoIndex;
+                packet.CommandKey = state.@commandKey;
+                packet.WarpInfoIndex = state.@warpInfoIndex;
 
                 return length;
             });
@@ -1160,13 +1117,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@gateNumber, @teleportTargetX, @teleportTargetY), static (pipeWriter, state) =>
             {
                 var length = EnterGateRequestRef.Length;
                 var packet = new EnterGateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GateNumber = @gateNumber;
-                packet.TeleportTargetX = @teleportTargetX;
-                packet.TeleportTargetY = @teleportTargetY;
+                packet.GateNumber = state.@gateNumber;
+                packet.TeleportTargetX = state.@teleportTargetX;
+                packet.TeleportTargetY = state.@teleportTargetY;
 
                 return length;
             });
@@ -1198,13 +1155,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@gateNumber, @teleportTargetX, @teleportTargetY), static (pipeWriter, state) =>
             {
                 var length = EnterGateRequest075Ref.Length;
                 var packet = new EnterGateRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.GateNumber = @gateNumber;
-                packet.TeleportTargetX = @teleportTargetX;
-                packet.TeleportTargetY = @teleportTargetY;
+                packet.GateNumber = state.@gateNumber;
+                packet.TeleportTargetX = state.@teleportTargetX;
+                packet.TeleportTargetY = state.@teleportTargetY;
 
                 return length;
             });
@@ -1236,13 +1193,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@targetId, @teleportTargetX, @teleportTargetY), static (pipeWriter, state) =>
             {
                 var length = TeleportTargetRef.Length;
                 var packet = new TeleportTargetRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TargetId = @targetId;
-                packet.TeleportTargetX = @teleportTargetX;
-                packet.TeleportTargetY = @teleportTargetY;
+                packet.TargetId = state.@targetId;
+                packet.TeleportTargetX = state.@teleportTargetX;
+                packet.TeleportTargetY = state.@teleportTargetY;
 
                 return length;
             });
@@ -1284,19 +1241,19 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@accountXor3: (nint)@accountXor3, accountXor3ByteLength, @characterNameXor3: (nint)@characterNameXor3, characterNameXor3ByteLength, @authCode1, @authCode2, @authCode3, @authCode4, @tickCount, @clientVersion: (nint)@clientVersion, clientVersionByteLength, @clientSerial: (nint)@clientSerial, clientSerialByteLength), static (pipeWriter, state) =>
             {
                 var length = ServerChangeAuthenticationRef.Length;
                 var packet = new ServerChangeAuthenticationRef(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@accountXor3, accountXor3ByteLength, packet.AccountXor3);
-                CopyBinaryField(@characterNameXor3, characterNameXor3ByteLength, packet.CharacterNameXor3);
-                packet.AuthCode1 = @authCode1;
-                packet.AuthCode2 = @authCode2;
-                packet.AuthCode3 = @authCode3;
-                packet.AuthCode4 = @authCode4;
-                packet.TickCount = @tickCount;
-                CopyBinaryField(@clientVersion, clientVersionByteLength, packet.ClientVersion);
-                CopyBinaryField(@clientSerial, clientSerialByteLength, packet.ClientSerial);
+                CopyBinaryField((byte*)state.@accountXor3, state.accountXor3ByteLength, packet.AccountXor3);
+                CopyBinaryField((byte*)state.@characterNameXor3, state.characterNameXor3ByteLength, packet.CharacterNameXor3);
+                packet.AuthCode1 = state.@authCode1;
+                packet.AuthCode2 = state.@authCode2;
+                packet.AuthCode3 = state.@authCode3;
+                packet.AuthCode4 = state.@authCode4;
+                packet.TickCount = state.@tickCount;
+                CopyBinaryField((byte*)state.@clientVersion, state.clientVersionByteLength, packet.ClientVersion);
+                CopyBinaryField((byte*)state.@clientSerial, state.clientSerialByteLength, packet.ClientSerial);
 
                 return length;
             });
@@ -1325,7 +1282,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeStatusRequestRef.Length;
                 var packet = new CastleSiegeStatusRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1356,7 +1313,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeRegistrationRequestRef.Length;
                 var packet = new CastleSiegeRegistrationRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1388,11 +1345,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@isGivingUp), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeUnregisterRequestRef.Length;
                 var packet = new CastleSiegeUnregisterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.IsGivingUp = @isGivingUp == 1;
+                packet.IsGivingUp = state.Item1 == 1;
 
                 return length;
             });
@@ -1421,7 +1378,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeRegistrationStateRequestRef.Length;
                 var packet = new CastleSiegeRegistrationStateRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1453,11 +1410,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemIndex), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeMarkRegistrationRef.Length;
                 var packet = new CastleSiegeMarkRegistrationRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemIndex = @itemIndex;
+                packet.ItemIndex = state.Item1;
 
                 return length;
             });
@@ -1488,12 +1445,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@npcNumber, @npcIndex), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeDefenseBuyRequestRef.Length;
                 var packet = new CastleSiegeDefenseBuyRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.NpcNumber = @npcNumber;
-                packet.NpcIndex = @npcIndex;
+                packet.NpcNumber = state.@npcNumber;
+                packet.NpcIndex = state.@npcIndex;
 
                 return length;
             });
@@ -1524,12 +1481,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@npcNumber, @npcIndex), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeDefenseRepairRequestRef.Length;
                 var packet = new CastleSiegeDefenseRepairRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.NpcNumber = @npcNumber;
-                packet.NpcIndex = @npcIndex;
+                packet.NpcNumber = state.@npcNumber;
+                packet.NpcIndex = state.@npcIndex;
 
                 return length;
             });
@@ -1562,14 +1519,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@npcNumber, @npcIndex, @npcUpgradeType, @npcUpgradeValue), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeDefenseUpgradeRequestRef.Length;
                 var packet = new CastleSiegeDefenseUpgradeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.NpcNumber = @npcNumber;
-                packet.NpcIndex = @npcIndex;
-                packet.NpcUpgradeType = @npcUpgradeType;
-                packet.NpcUpgradeValue = @npcUpgradeValue;
+                packet.NpcNumber = state.@npcNumber;
+                packet.NpcIndex = state.@npcIndex;
+                packet.NpcUpgradeType = state.@npcUpgradeType;
+                packet.NpcUpgradeValue = state.@npcUpgradeValue;
 
                 return length;
             });
@@ -1598,7 +1555,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeTaxInfoRequestRef.Length;
                 var packet = new CastleSiegeTaxInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1631,12 +1588,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@taxType, @taxRate), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeTaxChangeRequestRef.Length;
                 var packet = new CastleSiegeTaxChangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TaxType = @taxType;
-                packet.TaxRate = @taxRate;
+                packet.TaxType = state.@taxType;
+                packet.TaxRate = state.@taxRate;
 
                 return length;
             });
@@ -1666,11 +1623,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@amount), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeTaxMoneyWithdrawRef.Length;
                 var packet = new CastleSiegeTaxMoneyWithdrawRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Amount = @amount;
+                packet.Amount = state.Item1;
 
                 return length;
             });
@@ -1701,12 +1658,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@closeState, @gateId), static (pipeWriter, state) =>
             {
                 var length = ToggleCastleGateRequestRef.Length;
                 var packet = new ToggleCastleGateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CloseState = @closeState == 1;
-                packet.GateId = @gateId;
+                packet.CloseState = state.@closeState == 1;
+                packet.GateId = state.@gateId;
 
                 return length;
             });
@@ -1739,14 +1696,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@team, @positionX, @positionY, @command), static (pipeWriter, state) =>
             {
                 var length = CastleGuildCommandRef.Length;
                 var packet = new CastleGuildCommandRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Team = @team;
-                packet.PositionX = @positionX;
-                packet.PositionY = @positionY;
-                packet.Command = @command;
+                packet.Team = state.@team;
+                packet.PositionX = state.@positionX;
+                packet.PositionY = state.@positionY;
+                packet.Command = state.@command;
 
                 return length;
             });
@@ -1776,11 +1733,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@isPublic), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeHuntingZoneEntranceSettingRef.Length;
                 var packet = new CastleSiegeHuntingZoneEntranceSettingRef(pipeWriter.GetSpan(length)[..length]);
-                packet.IsPublic = @isPublic == 1;
+                packet.IsPublic = state.Item1 == 1;
 
                 return length;
             });
@@ -1809,7 +1766,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeGateListRequestRef.Length;
                 var packet = new CastleSiegeGateListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1840,7 +1797,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeStatueListRequestRef.Length;
                 var packet = new CastleSiegeStatueListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1871,7 +1828,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleSiegeRegisteredGuildsListRequestRef.Length;
                 var packet = new CastleSiegeRegisteredGuildsListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1902,7 +1859,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CastleOwnerListRequestRef.Length;
                 var packet = new CastleOwnerListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -1935,12 +1892,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@catapultId, @targetAreaIndex), static (pipeWriter, state) =>
             {
                 var length = FireCatapultRequestRef.Length;
                 var packet = new FireCatapultRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CatapultId = @catapultId;
-                packet.TargetAreaIndex = @targetAreaIndex;
+                packet.CatapultId = state.@catapultId;
+                packet.TargetAreaIndex = state.@targetAreaIndex;
 
                 return length;
             });
@@ -1970,11 +1927,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@catapultId), static (pipeWriter, state) =>
             {
                 var length = WeaponExplosionRequestRef.Length;
                 var packet = new WeaponExplosionRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CatapultId = @catapultId;
+                packet.CatapultId = state.Item1;
 
                 return length;
             });
@@ -2003,7 +1960,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = GuildLogoOfCastleOwnerRequestRef.Length;
                 var packet = new GuildLogoOfCastleOwnerRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2035,11 +1992,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@money), static (pipeWriter, state) =>
             {
                 var length = CastleSiegeHuntingZoneEnterRequestRef.Length;
                 var packet = new CastleSiegeHuntingZoneEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Money = @money;
+                packet.Money = state.Item1;
 
                 return length;
             });
@@ -2068,7 +2025,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CrywolfInfoRequestRef.Length;
                 var packet = new CrywolfInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2100,11 +2057,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@statueId), static (pipeWriter, state) =>
             {
                 var length = CrywolfContractRequestRef.Length;
                 var packet = new CrywolfContractRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.StatueId = @statueId;
+                packet.StatueId = state.Item1;
 
                 return length;
             });
@@ -2133,7 +2090,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CrywolfChaosRateBenefitRequestRef.Length;
                 var packet = new CrywolfChaosRateBenefitRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2164,7 +2121,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = WhiteAngelItemRequestRef.Length;
                 var packet = new WhiteAngelItemRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2195,7 +2152,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = EnterOnWerewolfRequestRef.Length;
                 var packet = new EnterOnWerewolfRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2226,7 +2183,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = EnterOnGatekeeperRequestRef.Length;
                 var packet = new EnterOnGatekeeperRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2257,7 +2214,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LeoHelperItemRequestRef.Length;
                 var packet = new LeoHelperItemRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2288,7 +2245,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = MoveToDeviasBySnowmanRequestRef.Length;
                 var packet = new MoveToDeviasBySnowmanRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2319,7 +2276,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = SantaClausItemRequestRef.Length;
                 var packet = new SantaClausItemRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2350,7 +2307,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = KanturuInfoRequestRef.Length;
                 var packet = new KanturuInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2381,7 +2338,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = KanturuEnterRequestRef.Length;
                 var packet = new KanturuEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2412,7 +2369,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = RaklionStateInfoRequestRef.Length;
                 var packet = new RaklionStateInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2443,7 +2400,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CashShopPointInfoRequestRef.Length;
                 var packet = new CashShopPointInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2475,11 +2432,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@isClosed), static (pipeWriter, state) =>
             {
                 var length = CashShopOpenStateRef.Length;
                 var packet = new CashShopOpenStateRef(pipeWriter.GetSpan(length)[..length]);
-                packet.IsClosed = @isClosed == 1;
+                packet.IsClosed = state.Item1 == 1;
 
                 return length;
             });
@@ -2514,16 +2471,16 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@packageMainIndex, @category, @productMainIndex, @itemIndex, @coinIndex, @mileageFlag), static (pipeWriter, state) =>
             {
                 var length = CashShopItemBuyRequestRef.Length;
                 var packet = new CashShopItemBuyRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PackageMainIndex = @packageMainIndex;
-                packet.Category = @category;
-                packet.ProductMainIndex = @productMainIndex;
-                packet.ItemIndex = @itemIndex;
-                packet.CoinIndex = @coinIndex;
-                packet.MileageFlag = @mileageFlag;
+                packet.PackageMainIndex = state.@packageMainIndex;
+                packet.Category = state.@category;
+                packet.ProductMainIndex = state.@productMainIndex;
+                packet.ItemIndex = state.@itemIndex;
+                packet.CoinIndex = state.@coinIndex;
+                packet.MileageFlag = state.@mileageFlag;
 
                 return length;
             });
@@ -2560,18 +2517,18 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@packageMainIndex, @category, @productMainIndex, @itemIndex, @coinIndex, @mileageFlag, @giftReceiverName, @giftText), static (pipeWriter, state) =>
             {
                 var length = CashShopItemGiftRequestRef.Length;
                 var packet = new CashShopItemGiftRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PackageMainIndex = @packageMainIndex;
-                packet.Category = @category;
-                packet.ProductMainIndex = @productMainIndex;
-                packet.ItemIndex = @itemIndex;
-                packet.CoinIndex = @coinIndex;
-                packet.MileageFlag = @mileageFlag;
-                packet.GiftReceiverName = NativeInterop.PtrToWideString(@giftReceiverName);
-                packet.GiftText = NativeInterop.PtrToWideString(@giftText);
+                packet.PackageMainIndex = state.@packageMainIndex;
+                packet.Category = state.@category;
+                packet.ProductMainIndex = state.@productMainIndex;
+                packet.ItemIndex = state.@itemIndex;
+                packet.CoinIndex = state.@coinIndex;
+                packet.MileageFlag = state.@mileageFlag;
+                packet.GiftReceiverName = NativeInterop.PtrToWideString(state.@giftReceiverName);
+                packet.GiftText = NativeInterop.PtrToWideString(state.@giftText);
 
                 return length;
             });
@@ -2602,12 +2559,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@pageIndex, @inventoryType), static (pipeWriter, state) =>
             {
                 var length = CashShopStorageListRequestRef.Length;
                 var packet = new CashShopStorageListRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PageIndex = @pageIndex;
-                packet.InventoryType = @inventoryType;
+                packet.PageIndex = state.@pageIndex;
+                packet.InventoryType = state.@inventoryType;
 
                 return length;
             });
@@ -2639,13 +2596,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@baseItemCode, @mainItemCode, @productType), static (pipeWriter, state) =>
             {
                 var length = CashShopDeleteStorageItemRequestRef.Length;
                 var packet = new CashShopDeleteStorageItemRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.BaseItemCode = @baseItemCode;
-                packet.MainItemCode = @mainItemCode;
-                packet.ProductType = @productType;
+                packet.BaseItemCode = state.@baseItemCode;
+                packet.MainItemCode = state.@mainItemCode;
+                packet.ProductType = state.@productType;
 
                 return length;
             });
@@ -2678,14 +2635,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@baseItemCode, @mainItemCode, @itemIndex, @productType), static (pipeWriter, state) =>
             {
                 var length = CashShopStorageItemConsumeRequestRef.Length;
                 var packet = new CashShopStorageItemConsumeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.BaseItemCode = @baseItemCode;
-                packet.MainItemCode = @mainItemCode;
-                packet.ItemIndex = @itemIndex;
-                packet.ProductType = @productType;
+                packet.BaseItemCode = state.@baseItemCode;
+                packet.MainItemCode = state.@mainItemCode;
+                packet.ItemIndex = state.@itemIndex;
+                packet.ProductType = state.@productType;
 
                 return length;
             });
@@ -2715,11 +2672,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@categoryIndex), static (pipeWriter, state) =>
             {
                 var length = CashShopEventItemListRequestRef.Length;
                 var packet = new CashShopEventItemListRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CategoryIndex = @categoryIndex;
+                packet.CategoryIndex = state.Item1;
 
                 return length;
             });
@@ -2749,11 +2706,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@pin), static (pipeWriter, state) =>
             {
                 var length = UnlockVaultRef.Length;
                 var packet = new UnlockVaultRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Pin = @pin;
+                packet.Pin = state.Item1;
 
                 return length;
             });
@@ -2784,12 +2741,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@pin, @password), static (pipeWriter, state) =>
             {
                 var length = SetVaultPinRef.Length;
                 var packet = new SetVaultPinRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Pin = @pin;
-                packet.Password = NativeInterop.PtrToWideString(@password);
+                packet.Pin = state.@pin;
+                packet.Password = NativeInterop.PtrToWideString(state.@password);
 
                 return length;
             });
@@ -2819,11 +2776,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@password), static (pipeWriter, state) =>
             {
                 var length = RemoveVaultPinRef.Length;
                 var packet = new RemoveVaultPinRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Password = NativeInterop.PtrToWideString(@password);
+                packet.Password = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -2852,7 +2809,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = VaultClosedRef.Length;
                 var packet = new VaultClosedRef(pipeWriter.GetSpan(length)[..length]);
@@ -2885,12 +2842,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@direction, @amount), static (pipeWriter, state) =>
             {
                 var length = VaultMoveMoneyRequestRef.Length;
                 var packet = new VaultMoveMoneyRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Direction = @direction;
-                packet.Amount = @amount;
+                packet.Direction = state.@direction;
+                packet.Amount = state.@amount;
 
                 return length;
             });
@@ -2923,14 +2880,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@operation, @item, @mixingStackSize, @unmixingSourceSlot), static (pipeWriter, state) =>
             {
                 var length = LahapJewelMixRequestRef.Length;
                 var packet = new LahapJewelMixRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Operation = @operation;
-                packet.Item = @item;
-                packet.MixingStackSize = @mixingStackSize;
-                packet.UnmixingSourceSlot = @unmixingSourceSlot;
+                packet.Operation = state.@operation;
+                packet.Item = state.@item;
+                packet.MixingStackSize = state.@mixingStackSize;
+                packet.UnmixingSourceSlot = state.@unmixingSourceSlot;
 
                 return length;
             });
@@ -2959,7 +2916,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = PartyListRequestRef.Length;
                 var packet = new PartyListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -2991,11 +2948,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@playerIndex), static (pipeWriter, state) =>
             {
                 var length = PartyPlayerKickRequestRef.Length;
                 var packet = new PartyPlayerKickRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerIndex = @playerIndex;
+                packet.PlayerIndex = state.Item1;
 
                 return length;
             });
@@ -3025,11 +2982,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@targetPlayerId), static (pipeWriter, state) =>
             {
                 var length = PartyInviteRequestRef.Length;
                 var packet = new PartyInviteRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TargetPlayerId = @targetPlayerId;
+                packet.TargetPlayerId = state.Item1;
 
                 return length;
             });
@@ -3060,12 +3017,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@accepted, @requesterId), static (pipeWriter, state) =>
             {
                 var length = PartyInviteResponseRef.Length;
                 var packet = new PartyInviteResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Accepted = @accepted == 1;
-                packet.RequesterId = @requesterId;
+                packet.Accepted = state.@accepted == 1;
+                packet.RequesterId = state.@requesterId;
 
                 return length;
             });
@@ -3100,15 +3057,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@sourceX, @sourceY, @stepCount, @targetRotation, @directions: (nint)@directions, directionsByteLength), static (pipeWriter, state) =>
             {
-                var length = WalkRequestRef.GetRequiredSize((int)directionsByteLength);
+                var length = WalkRequestRef.GetRequiredSize((int)state.directionsByteLength);
                 var packet = new WalkRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SourceX = @sourceX;
-                packet.SourceY = @sourceY;
-                packet.StepCount = @stepCount;
-                packet.TargetRotation = @targetRotation;
-                CopyBinaryField(@directions, directionsByteLength, packet.Directions);
+                packet.SourceX = state.@sourceX;
+                packet.SourceY = state.@sourceY;
+                packet.StepCount = state.@stepCount;
+                packet.TargetRotation = state.@targetRotation;
+                CopyBinaryField((byte*)state.@directions, state.directionsByteLength, packet.Directions);
 
                 return length;
             });
@@ -3143,15 +3100,15 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@sourceX, @sourceY, @stepCount, @targetRotation, @directions: (nint)@directions, directionsByteLength), static (pipeWriter, state) =>
             {
-                var length = WalkRequest075Ref.GetRequiredSize((int)directionsByteLength);
+                var length = WalkRequest075Ref.GetRequiredSize((int)state.directionsByteLength);
                 var packet = new WalkRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.SourceX = @sourceX;
-                packet.SourceY = @sourceY;
-                packet.StepCount = @stepCount;
-                packet.TargetRotation = @targetRotation;
-                CopyBinaryField(@directions, directionsByteLength, packet.Directions);
+                packet.SourceX = state.@sourceX;
+                packet.SourceY = state.@sourceY;
+                packet.StepCount = state.@stepCount;
+                packet.TargetRotation = state.@targetRotation;
+                CopyBinaryField((byte*)state.@directions, state.directionsByteLength, packet.Directions);
 
                 return length;
             });
@@ -3182,12 +3139,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@targetX, @targetY), static (pipeWriter, state) =>
             {
                 var length = InstantMoveRequestRef.Length;
                 var packet = new InstantMoveRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TargetX = @targetX;
-                packet.TargetY = @targetY;
+                packet.TargetX = state.@targetX;
+                packet.TargetY = state.@targetY;
 
                 return length;
             });
@@ -3218,12 +3175,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@rotation, @animationNumber), static (pipeWriter, state) =>
             {
                 var length = AnimationRequestRef.Length;
                 var packet = new AnimationRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Rotation = @rotation;
-                packet.AnimationNumber = @animationNumber;
+                packet.Rotation = state.@rotation;
+                packet.AnimationNumber = state.@animationNumber;
 
                 return length;
             });
@@ -3253,11 +3210,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@language), static (pipeWriter, state) =>
             {
                 var length = RequestCharacterListRef.Length;
                 var packet = new RequestCharacterListRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Language = @language;
+                packet.Language = state.Item1;
 
                 return length;
             });
@@ -3288,12 +3245,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@name, @class_), static (pipeWriter, state) =>
             {
                 var length = CreateCharacterRef.Length;
                 var packet = new CreateCharacterRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Name = NativeInterop.PtrToWideString(@name);
-                packet.Class = @class_;
+                packet.Name = NativeInterop.PtrToWideString(state.@name);
+                packet.Class = state.@class_;
 
                 return length;
             });
@@ -3324,12 +3281,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@name, @securityCode), static (pipeWriter, state) =>
             {
                 var length = DeleteCharacterRef.Length;
                 var packet = new DeleteCharacterRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Name = NativeInterop.PtrToWideString(@name);
-                packet.SecurityCode = NativeInterop.PtrToWideString(@securityCode);
+                packet.Name = NativeInterop.PtrToWideString(state.@name);
+                packet.SecurityCode = NativeInterop.PtrToWideString(state.@securityCode);
 
                 return length;
             });
@@ -3359,11 +3316,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@name), static (pipeWriter, state) =>
             {
                 var length = SelectCharacterRef.Length;
                 var packet = new SelectCharacterRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Name = NativeInterop.PtrToWideString(@name);
+                packet.Name = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -3393,11 +3350,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@name), static (pipeWriter, state) =>
             {
                 var length = FocusCharacterRef.Length;
                 var packet = new FocusCharacterRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Name = NativeInterop.PtrToWideString(@name);
+                packet.Name = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -3427,11 +3384,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@statType), static (pipeWriter, state) =>
             {
                 var length = IncreaseCharacterStatPointRef.Length;
                 var packet = new IncreaseCharacterStatPointRef(pipeWriter.GetSpan(length)[..length]);
-                packet.StatType = @statType;
+                packet.StatType = state.Item1;
 
                 return length;
             });
@@ -3460,7 +3417,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = InventoryRequestRef.Length;
                 var packet = new InventoryRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -3491,7 +3448,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ClientReadyAfterMapChangeRef.Length;
                 var packet = new ClientReadyAfterMapChangeRef(pipeWriter.GetSpan(length)[..length]);
@@ -3524,11 +3481,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@configuration: (nint)@configuration, configurationByteLength), static (pipeWriter, state) =>
             {
-                var length = SaveKeyConfigurationRef.GetRequiredSize((int)configurationByteLength);
+                var length = SaveKeyConfigurationRef.GetRequiredSize((int)state.configurationByteLength);
                 var packet = new SaveKeyConfigurationRef(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@configuration, configurationByteLength, packet.Configuration);
+                CopyBinaryField((byte*)state.@configuration, state.configurationByteLength, packet.Configuration);
 
                 return length;
             });
@@ -3558,11 +3515,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@skillId), static (pipeWriter, state) =>
             {
                 var length = AddMasterSkillPointRef.Length;
                 var packet = new AddMasterSkillPointRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
+                packet.SkillId = state.Item1;
 
                 return length;
             });
@@ -3594,13 +3551,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@targetId, @attackAnimation, @lookingDirection), static (pipeWriter, state) =>
             {
                 var length = HitRequestRef.Length;
                 var packet = new HitRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TargetId = @targetId;
-                packet.AttackAnimation = @attackAnimation;
-                packet.LookingDirection = @lookingDirection;
+                packet.TargetId = state.@targetId;
+                packet.AttackAnimation = state.@attackAnimation;
+                packet.LookingDirection = state.@lookingDirection;
 
                 return length;
             });
@@ -3631,12 +3588,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillId, @targetId), static (pipeWriter, state) =>
             {
                 var length = TargetedSkillRef.Length;
                 var packet = new TargetedSkillRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
-                packet.TargetId = @targetId;
+                packet.SkillId = state.@skillId;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -3667,12 +3624,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillIndex, @targetId), static (pipeWriter, state) =>
             {
                 var length = TargetedSkill075Ref.Length;
                 var packet = new TargetedSkill075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillIndex = @skillIndex;
-                packet.TargetId = @targetId;
+                packet.SkillIndex = state.@skillIndex;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -3703,12 +3660,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillIndex, @targetId), static (pipeWriter, state) =>
             {
                 var length = TargetedSkill095Ref.Length;
                 var packet = new TargetedSkill095Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillIndex = @skillIndex;
-                packet.TargetId = @targetId;
+                packet.SkillIndex = state.@skillIndex;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -3739,12 +3696,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillId, @playerId), static (pipeWriter, state) =>
             {
                 var length = MagicEffectCancelRequestRef.Length;
                 var packet = new MagicEffectCancelRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
-                packet.PlayerId = @playerId;
+                packet.SkillId = state.@skillId;
+                packet.PlayerId = state.@playerId;
 
                 return length;
             });
@@ -3779,16 +3736,16 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillId, @targetX, @targetY, @rotation, @extraTargetId, @animationCounter), static (pipeWriter, state) =>
             {
                 var length = AreaSkillRef.Length;
                 var packet = new AreaSkillRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
-                packet.TargetX = @targetX;
-                packet.TargetY = @targetY;
-                packet.Rotation = @rotation;
-                packet.ExtraTargetId = @extraTargetId;
-                packet.AnimationCounter = @animationCounter;
+                packet.SkillId = state.@skillId;
+                packet.TargetX = state.@targetX;
+                packet.TargetY = state.@targetY;
+                packet.Rotation = state.@rotation;
+                packet.ExtraTargetId = state.@extraTargetId;
+                packet.AnimationCounter = state.@animationCounter;
 
                 return length;
             });
@@ -3822,14 +3779,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillIndex, @targetX, @targetY, @rotation), static (pipeWriter, state) =>
             {
                 var length = AreaSkill075Ref.Length;
                 var packet = new AreaSkill075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillIndex = @skillIndex;
-                packet.TargetX = @targetX;
-                packet.TargetY = @targetY;
-                packet.Rotation = @rotation;
+                packet.SkillIndex = state.@skillIndex;
+                packet.TargetX = state.@targetX;
+                packet.TargetY = state.@targetY;
+                packet.Rotation = state.@rotation;
 
                 return length;
             });
@@ -3863,14 +3820,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillIndex, @targetX, @targetY, @rotation), static (pipeWriter, state) =>
             {
                 var length = AreaSkill095Ref.Length;
                 var packet = new AreaSkill095Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillIndex = @skillIndex;
-                packet.TargetX = @targetX;
-                packet.TargetY = @targetY;
-                packet.Rotation = @rotation;
+                packet.SkillIndex = state.@skillIndex;
+                packet.TargetX = state.@targetX;
+                packet.TargetY = state.@targetY;
+                packet.Rotation = state.@rotation;
 
                 return length;
             });
@@ -3902,12 +3859,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillId, @targetId), static (pipeWriter, state) =>
             {
                 var length = RageAttackRequestRef.Length;
                 var packet = new RageAttackRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
-                packet.TargetId = @targetId;
+                packet.SkillId = state.@skillId;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -3938,12 +3895,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillId, @targetId), static (pipeWriter, state) =>
             {
                 var length = RageAttackRangeRequestRef.Length;
                 var packet = new RageAttackRangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillId = @skillId;
-                packet.TargetId = @targetId;
+                packet.SkillId = state.@skillId;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -3972,7 +3929,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = TradeCancelRef.Length;
                 var packet = new TradeCancelRef(pipeWriter.GetSpan(length)[..length]);
@@ -4004,11 +3961,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@newState), static (pipeWriter, state) =>
             {
                 var length = TradeButtonStateChangeRef.Length;
                 var packet = new TradeButtonStateChangeRef(pipeWriter.GetSpan(length)[..length]);
-                packet.NewState = @newState;
+                packet.NewState = state.Item1;
 
                 return length;
             });
@@ -4038,11 +3995,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@playerId), static (pipeWriter, state) =>
             {
                 var length = TradeRequestRef.Length;
                 var packet = new TradeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerId = @playerId;
+                packet.PlayerId = state.Item1;
 
                 return length;
             });
@@ -4072,11 +4029,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@tradeAccepted), static (pipeWriter, state) =>
             {
                 var length = TradeRequestResponseRef.Length;
                 var packet = new TradeRequestResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TradeAccepted = @tradeAccepted == 1;
+                packet.TradeAccepted = state.Item1 == 1;
 
                 return length;
             });
@@ -4106,11 +4063,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@amount), static (pipeWriter, state) =>
             {
                 var length = SetTradeMoneyRef.Length;
                 var packet = new SetTradeMoneyRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Amount = @amount;
+                packet.Amount = state.Item1;
 
                 return length;
             });
@@ -4140,11 +4097,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@letterIndex), static (pipeWriter, state) =>
             {
                 var length = LetterDeleteRequestRef.Length;
                 var packet = new LetterDeleteRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.LetterIndex = @letterIndex;
+                packet.LetterIndex = state.Item1;
 
                 return length;
             });
@@ -4173,7 +4130,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LetterListRequestRef.Length;
                 var packet = new LetterListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -4211,17 +4168,17 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@letterId, @receiver, @title, @rotation, @animation, @messageLength, @message), static (pipeWriter, state) =>
             {
-                var length = LetterSendRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(@message)!));
+                var length = LetterSendRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(state.@message)!));
                 var packet = new LetterSendRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.LetterId = @letterId;
-                packet.Receiver = NativeInterop.PtrToWideString(@receiver);
-                packet.Title = NativeInterop.PtrToWideString(@title);
-                packet.Rotation = @rotation;
-                packet.Animation = @animation;
-                packet.MessageLength = @messageLength;
-                packet.Message = NativeInterop.PtrToWideString(@message);
+                packet.LetterId = state.@letterId;
+                packet.Receiver = NativeInterop.PtrToWideString(state.@receiver);
+                packet.Title = NativeInterop.PtrToWideString(state.@title);
+                packet.Rotation = state.@rotation;
+                packet.Animation = state.@animation;
+                packet.MessageLength = state.@messageLength;
+                packet.Message = NativeInterop.PtrToWideString(state.@message);
 
                 return length;
             });
@@ -4251,11 +4208,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@letterIndex), static (pipeWriter, state) =>
             {
                 var length = LetterReadRequestRef.Length;
                 var packet = new LetterReadRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.LetterIndex = @letterIndex;
+                packet.LetterIndex = state.Item1;
 
                 return length;
             });
@@ -4286,12 +4243,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@playerName, @securityCode), static (pipeWriter, state) =>
             {
-                var length = GuildKickPlayerRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(@securityCode)!));
+                var length = GuildKickPlayerRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(state.@securityCode)!));
                 var packet = new GuildKickPlayerRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
-                packet.SecurityCode = NativeInterop.PtrToWideString(@securityCode);
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
+                packet.SecurityCode = NativeInterop.PtrToWideString(state.@securityCode);
 
                 return length;
             });
@@ -4321,11 +4278,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@guildMasterPlayerId), static (pipeWriter, state) =>
             {
                 var length = GuildJoinRequestRef.Length;
                 var packet = new GuildJoinRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildMasterPlayerId = @guildMasterPlayerId;
+                packet.GuildMasterPlayerId = state.Item1;
 
                 return length;
             });
@@ -4356,12 +4313,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@accepted, @requesterId), static (pipeWriter, state) =>
             {
                 var length = GuildJoinResponseRef.Length;
                 var packet = new GuildJoinResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Accepted = @accepted == 1;
-                packet.RequesterId = @requesterId;
+                packet.Accepted = state.@accepted == 1;
+                packet.RequesterId = state.@requesterId;
 
                 return length;
             });
@@ -4390,7 +4347,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = GuildListRequestRef.Length;
                 var packet = new GuildListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -4424,12 +4381,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@guildName, @guildEmblem: (nint)@guildEmblem, guildEmblemByteLength), static (pipeWriter, state) =>
             {
                 var length = GuildCreateRequestRef.Length;
                 var packet = new GuildCreateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildName = NativeInterop.PtrToWideString(@guildName);
-                CopyBinaryField(@guildEmblem, guildEmblemByteLength, packet.GuildEmblem);
+                packet.GuildName = NativeInterop.PtrToWideString(state.@guildName);
+                CopyBinaryField((byte*)state.@guildEmblem, state.guildEmblemByteLength, packet.GuildEmblem);
 
                 return length;
             });
@@ -4461,12 +4418,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@guildName, @guildEmblem: (nint)@guildEmblem, guildEmblemByteLength), static (pipeWriter, state) =>
             {
                 var length = GuildCreateRequest075Ref.Length;
                 var packet = new GuildCreateRequest075Ref(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildName = NativeInterop.PtrToWideString(@guildName);
-                CopyBinaryField(@guildEmblem, guildEmblemByteLength, packet.GuildEmblem);
+                packet.GuildName = NativeInterop.PtrToWideString(state.@guildName);
+                CopyBinaryField((byte*)state.@guildEmblem, state.guildEmblemByteLength, packet.GuildEmblem);
 
                 return length;
             });
@@ -4496,11 +4453,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@showCreationDialog), static (pipeWriter, state) =>
             {
                 var length = GuildMasterAnswerRef.Length;
                 var packet = new GuildMasterAnswerRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ShowCreationDialog = @showCreationDialog == 1;
+                packet.ShowCreationDialog = state.Item1 == 1;
 
                 return length;
             });
@@ -4529,7 +4486,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CancelGuildCreationRef.Length;
                 var packet = new CancelGuildCreationRef(pipeWriter.GetSpan(length)[..length]);
@@ -4561,11 +4518,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@accepted), static (pipeWriter, state) =>
             {
                 var length = GuildWarResponseRef.Length;
                 var packet = new GuildWarResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Accepted = @accepted == 1;
+                packet.Accepted = state.Item1 == 1;
 
                 return length;
             });
@@ -4595,11 +4552,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@guildId), static (pipeWriter, state) =>
             {
                 var length = GuildInfoRequestRef.Length;
                 var packet = new GuildInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildId = @guildId;
+                packet.GuildId = state.Item1;
 
                 return length;
             });
@@ -4631,13 +4588,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@type, @role, @playerName), static (pipeWriter, state) =>
             {
                 var length = GuildRoleAssignRequestRef.Length;
                 var packet = new GuildRoleAssignRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Type = @type;
-                packet.Role = @role;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
+                packet.Type = state.@type;
+                packet.Role = state.@role;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
 
                 return length;
             });
@@ -4667,11 +4624,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@guildType), static (pipeWriter, state) =>
             {
                 var length = GuildTypeChangeRequestRef.Length;
                 var packet = new GuildTypeChangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildType = @guildType;
+                packet.GuildType = state.Item1;
 
                 return length;
             });
@@ -4703,13 +4660,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@relationshipType, @requestType, @targetPlayerId), static (pipeWriter, state) =>
             {
                 var length = GuildRelationshipChangeRequestRef.Length;
                 var packet = new GuildRelationshipChangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.RelationshipType = @relationshipType;
-                packet.RequestType = @requestType;
-                packet.TargetPlayerId = @targetPlayerId;
+                packet.RelationshipType = state.@relationshipType;
+                packet.RequestType = state.@requestType;
+                packet.TargetPlayerId = state.@targetPlayerId;
 
                 return length;
             });
@@ -4742,14 +4699,14 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@relationshipType, @requestType, @response, @targetPlayerId), static (pipeWriter, state) =>
             {
                 var length = GuildRelationshipChangeResponseRef.Length;
                 var packet = new GuildRelationshipChangeResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.RelationshipType = @relationshipType;
-                packet.RequestType = @requestType;
-                packet.Response = @response == 1;
-                packet.TargetPlayerId = @targetPlayerId;
+                packet.RelationshipType = state.@relationshipType;
+                packet.RequestType = state.@requestType;
+                packet.Response = state.@response == 1;
+                packet.TargetPlayerId = state.@targetPlayerId;
 
                 return length;
             });
@@ -4778,7 +4735,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = RequestAllianceListRef.Length;
                 var packet = new RequestAllianceListRef(pipeWriter.GetSpan(length)[..length]);
@@ -4810,11 +4767,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@guildName), static (pipeWriter, state) =>
             {
                 var length = RemoveAllianceGuildRequestRef.Length;
                 var packet = new RemoveAllianceGuildRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GuildName = NativeInterop.PtrToWideString(@guildName);
+                packet.GuildName = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -4843,7 +4800,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = PingResponseRef.Length;
                 var packet = new PingResponseRef(pipeWriter.GetSpan(length)[..length]);
@@ -4875,11 +4832,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@inventoryItemSlot), static (pipeWriter, state) =>
             {
                 var length = ItemRepairRef.Length;
                 var packet = new ItemRepairRef(pipeWriter.GetSpan(length)[..length]);
-                packet.InventoryItemSlot = @inventoryItemSlot;
+                packet.InventoryItemSlot = state.Item1;
 
                 return length;
             });
@@ -4910,12 +4867,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@mixType, @socketSlot), static (pipeWriter, state) =>
             {
                 var length = ChaosMachineMixRequestRef.Length;
                 var packet = new ChaosMachineMixRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.MixType = @mixType;
-                packet.SocketSlot = @socketSlot;
+                packet.MixType = state.@mixType;
+                packet.SocketSlot = state.@socketSlot;
 
                 return length;
             });
@@ -4944,7 +4901,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = CraftingDialogCloseRequestRef.Length;
                 var packet = new CraftingDialogCloseRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -4975,7 +4932,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = FriendListRequestRef.Length;
                 var packet = new FriendListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5007,11 +4964,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@friendName), static (pipeWriter, state) =>
             {
                 var length = FriendAddRequestRef.Length;
                 var packet = new FriendAddRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FriendName = NativeInterop.PtrToWideString(@friendName);
+                packet.FriendName = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -5041,11 +4998,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@friendName), static (pipeWriter, state) =>
             {
                 var length = FriendDeleteRef.Length;
                 var packet = new FriendDeleteRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FriendName = NativeInterop.PtrToWideString(@friendName);
+                packet.FriendName = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -5075,11 +5032,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@friendName), static (pipeWriter, state) =>
             {
                 var length = ChatRoomCreateRequestRef.Length;
                 var packet = new ChatRoomCreateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FriendName = NativeInterop.PtrToWideString(@friendName);
+                packet.FriendName = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -5110,12 +5067,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@accepted, @friendRequesterName), static (pipeWriter, state) =>
             {
                 var length = FriendAddResponseRef.Length;
                 var packet = new FriendAddResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Accepted = @accepted == 1;
-                packet.FriendRequesterName = NativeInterop.PtrToWideString(@friendRequesterName);
+                packet.Accepted = state.@accepted == 1;
+                packet.FriendRequesterName = NativeInterop.PtrToWideString(state.@friendRequesterName);
 
                 return length;
             });
@@ -5145,11 +5102,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@onlineState), static (pipeWriter, state) =>
             {
                 var length = SetFriendOnlineStateRef.Length;
                 var packet = new SetFriendOnlineStateRef(pipeWriter.GetSpan(length)[..length]);
-                packet.OnlineState = @onlineState == 1;
+                packet.OnlineState = state.Item1 == 1;
 
                 return length;
             });
@@ -5181,13 +5138,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@friendName, @roomId, @requestId), static (pipeWriter, state) =>
             {
                 var length = ChatRoomInvitationRequestRef.Length;
                 var packet = new ChatRoomInvitationRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.FriendName = NativeInterop.PtrToWideString(@friendName);
-                packet.RoomId = @roomId;
-                packet.RequestId = @requestId;
+                packet.FriendName = NativeInterop.PtrToWideString(state.@friendName);
+                packet.RoomId = state.@roomId;
+                packet.RequestId = state.@requestId;
 
                 return length;
             });
@@ -5216,7 +5173,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LegacyQuestStateRequestRef.Length;
                 var packet = new LegacyQuestStateRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5249,12 +5206,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @newState), static (pipeWriter, state) =>
             {
                 var length = LegacyQuestStateSetRequestRef.Length;
                 var packet = new LegacyQuestStateSetRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.NewState = @newState;
+                packet.QuestNumber = state.@questNumber;
+                packet.NewState = state.@newState;
 
                 return length;
             });
@@ -5286,13 +5243,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@petType, @commandMode, @targetId), static (pipeWriter, state) =>
             {
                 var length = PetCommandRequestRef.Length;
                 var packet = new PetCommandRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PetType = @petType;
-                packet.CommandMode = @commandMode;
-                packet.TargetId = @targetId;
+                packet.PetType = state.@petType;
+                packet.CommandMode = state.@commandMode;
+                packet.TargetId = state.@targetId;
 
                 return length;
             });
@@ -5324,13 +5281,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@pet, @storage, @itemSlot), static (pipeWriter, state) =>
             {
                 var length = PetInfoRequestRef.Length;
                 var packet = new PetInfoRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Pet = @pet;
-                packet.Storage = @storage;
-                packet.ItemSlot = @itemSlot;
+                packet.Pet = state.@pet;
+                packet.Storage = state.@storage;
+                packet.ItemSlot = state.@itemSlot;
 
                 return length;
             });
@@ -5361,12 +5318,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@mapNumber, @itemSlot), static (pipeWriter, state) =>
             {
                 var length = IllusionTempleEnterRequestRef.Length;
                 var packet = new IllusionTempleEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.MapNumber = @mapNumber;
-                packet.ItemSlot = @itemSlot;
+                packet.MapNumber = state.@mapNumber;
+                packet.ItemSlot = state.@itemSlot;
 
                 return length;
             });
@@ -5398,13 +5355,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@skillNumber, @targetObjectIndex, @distance), static (pipeWriter, state) =>
             {
                 var length = IllusionTempleSkillRequestRef.Length;
                 var packet = new IllusionTempleSkillRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SkillNumber = @skillNumber;
-                packet.TargetObjectIndex = @targetObjectIndex;
-                packet.Distance = @distance;
+                packet.SkillNumber = state.@skillNumber;
+                packet.TargetObjectIndex = state.@targetObjectIndex;
+                packet.Distance = state.@distance;
 
                 return length;
             });
@@ -5433,7 +5390,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = IllusionTempleRewardRequestRef.Length;
                 var packet = new IllusionTempleRewardRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5464,7 +5421,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LuckyCoinCountRequestRef.Length;
                 var packet = new LuckyCoinCountRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5495,7 +5452,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = LuckyCoinRegistrationRequestRef.Length;
                 var packet = new LuckyCoinRegistrationRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5527,11 +5484,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@coinCount), static (pipeWriter, state) =>
             {
                 var length = LuckyCoinExchangeRequestRef.Length;
                 var packet = new LuckyCoinExchangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CoinCount = @coinCount;
+                packet.CoinCount = state.Item1;
 
                 return length;
             });
@@ -5561,11 +5518,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@ticketItemSlot), static (pipeWriter, state) =>
             {
                 var length = DoppelgangerEnterRequestRef.Length;
                 var packet = new DoppelgangerEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.TicketItemSlot = @ticketItemSlot;
+                packet.TicketItemSlot = state.Item1;
 
                 return length;
             });
@@ -5594,7 +5551,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = EnterMarketPlaceRequestRef.Length;
                 var packet = new EnterMarketPlaceRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5626,11 +5583,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@pauseStatus), static (pipeWriter, state) =>
             {
                 var length = MuHelperStatusChangeRequestRef.Length;
                 var packet = new MuHelperStatusChangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PauseStatus = @pauseStatus == 1;
+                packet.PauseStatus = state.Item1 == 1;
 
                 return length;
             });
@@ -5661,11 +5618,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@helperData: (nint)@helperData, helperDataByteLength), static (pipeWriter, state) =>
             {
                 var length = MuHelperSaveDataRequestRef.Length;
                 var packet = new MuHelperSaveDataRequestRef(pipeWriter.GetSpan(length)[..length]);
-                CopyBinaryField(@helperData, helperDataByteLength, packet.HelperData);
+                CopyBinaryField((byte*)state.@helperData, state.helperDataByteLength, packet.HelperData);
 
                 return length;
             });
@@ -5697,13 +5654,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup, @selectedTextIndex), static (pipeWriter, state) =>
             {
                 var length = QuestSelectRequestRef.Length;
                 var packet = new QuestSelectRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
-                packet.SelectedTextIndex = @selectedTextIndex;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
+                packet.SelectedTextIndex = state.@selectedTextIndex;
 
                 return length;
             });
@@ -5735,13 +5692,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup, @proceedAction), static (pipeWriter, state) =>
             {
                 var length = QuestProceedRequestRef.Length;
                 var packet = new QuestProceedRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
-                packet.ProceedAction = @proceedAction;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
+                packet.ProceedAction = state.@proceedAction;
 
                 return length;
             });
@@ -5772,12 +5729,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup), static (pipeWriter, state) =>
             {
                 var length = QuestCompletionRequestRef.Length;
                 var packet = new QuestCompletionRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
 
                 return length;
             });
@@ -5808,12 +5765,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup), static (pipeWriter, state) =>
             {
                 var length = QuestCancelRequestRef.Length;
                 var packet = new QuestCancelRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
 
                 return length;
             });
@@ -5844,12 +5801,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup), static (pipeWriter, state) =>
             {
                 var length = QuestClientActionRequestRef.Length;
                 var packet = new QuestClientActionRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
 
                 return length;
             });
@@ -5878,7 +5835,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ActiveQuestListRequestRef.Length;
                 var packet = new ActiveQuestListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5911,12 +5868,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@questNumber, @questGroup), static (pipeWriter, state) =>
             {
                 var length = QuestStateRequestRef.Length;
                 var packet = new QuestStateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.QuestNumber = @questNumber;
-                packet.QuestGroup = @questGroup;
+                packet.QuestNumber = state.@questNumber;
+                packet.QuestGroup = state.@questGroup;
 
                 return length;
             });
@@ -5945,7 +5902,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = EventQuestStateListRequestRef.Length;
                 var packet = new EventQuestStateListRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -5976,7 +5933,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = AvailableQuestsRequestRef.Length;
                 var packet = new AvailableQuestsRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6007,7 +5964,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = NpcBuffRequestRef.Length;
                 var packet = new NpcBuffRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6039,11 +5996,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@itemSlot), static (pipeWriter, state) =>
             {
                 var length = EnterEmpireGuardianEventRef.Length;
                 var packet = new EnterEmpireGuardianEventRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ItemSlot = @itemSlot;
+                packet.ItemSlot = state.Item1;
 
                 return length;
             });
@@ -6073,11 +6030,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@gensType), static (pipeWriter, state) =>
             {
                 var length = GensJoinRequestRef.Length;
                 var packet = new GensJoinRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GensType = @gensType;
+                packet.GensType = state.Item1;
 
                 return length;
             });
@@ -6106,7 +6063,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = GensLeaveRequestRef.Length;
                 var packet = new GensLeaveRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6138,11 +6095,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@gensType), static (pipeWriter, state) =>
             {
                 var length = GensRewardRequestRef.Length;
                 var packet = new GensRewardRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.GensType = @gensType;
+                packet.GensType = state.Item1;
 
                 return length;
             });
@@ -6171,7 +6128,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = GensRankingRequestRef.Length;
                 var packet = new GensRankingRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6204,12 +6161,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@squareLevel, @ticketItemInventoryIndex), static (pipeWriter, state) =>
             {
                 var length = DevilSquareEnterRequestRef.Length;
                 var packet = new DevilSquareEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SquareLevel = @squareLevel;
-                packet.TicketItemInventoryIndex = @ticketItemInventoryIndex;
+                packet.SquareLevel = state.@squareLevel;
+                packet.TicketItemInventoryIndex = state.@ticketItemInventoryIndex;
 
                 return length;
             });
@@ -6240,12 +6197,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@eventType, @eventLevel), static (pipeWriter, state) =>
             {
                 var length = MiniGameOpeningStateRequestRef.Length;
                 var packet = new MiniGameOpeningStateRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.EventType = @eventType;
-                packet.EventLevel = @eventLevel;
+                packet.EventType = state.@eventType;
+                packet.EventLevel = state.@eventLevel;
 
                 return length;
             });
@@ -6276,12 +6233,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@type, @itemIndex), static (pipeWriter, state) =>
             {
                 var length = EventChipRegistrationRequestRef.Length;
                 var packet = new EventChipRegistrationRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Type = @type;
-                packet.ItemIndex = @itemIndex;
+                packet.Type = state.@type;
+                packet.ItemIndex = state.@itemIndex;
 
                 return length;
             });
@@ -6310,7 +6267,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = MutoNumberRequestRef.Length;
                 var packet = new MutoNumberRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6341,7 +6298,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = EventChipExitDialogRef.Length;
                 var packet = new EventChipExitDialogRef(pipeWriter.GetSpan(length)[..length]);
@@ -6373,11 +6330,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@type), static (pipeWriter, state) =>
             {
                 var length = EventChipExchangeRequestRef.Length;
                 var packet = new EventChipExchangeRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Type = @type;
+                packet.Type = state.Item1;
 
                 return length;
             });
@@ -6407,11 +6364,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@securityCode), static (pipeWriter, state) =>
             {
-                var length = ServerImmigrationRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(@securityCode)!));
+                var length = ServerImmigrationRequestRef.GetRequiredSize(Encoding.UTF8.GetByteCount(NativeInterop.PtrToWideString(state.Item1)!));
                 var packet = new ServerImmigrationRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SecurityCode = NativeInterop.PtrToWideString(@securityCode);
+                packet.SecurityCode = NativeInterop.PtrToWideString(state.Item1);
 
                 return length;
             });
@@ -6443,13 +6400,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@serial1, @serial2, @serial3), static (pipeWriter, state) =>
             {
                 var length = LuckyNumberRequestRef.Length;
                 var packet = new LuckyNumberRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Serial1 = NativeInterop.PtrToWideString(@serial1);
-                packet.Serial2 = NativeInterop.PtrToWideString(@serial2);
-                packet.Serial3 = NativeInterop.PtrToWideString(@serial3);
+                packet.Serial1 = NativeInterop.PtrToWideString(state.@serial1);
+                packet.Serial2 = NativeInterop.PtrToWideString(state.@serial2);
+                packet.Serial3 = NativeInterop.PtrToWideString(state.@serial3);
 
                 return length;
             });
@@ -6480,12 +6437,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@castleLevel, @ticketItemInventoryIndex), static (pipeWriter, state) =>
             {
                 var length = BloodCastleEnterRequestRef.Length;
                 var packet = new BloodCastleEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CastleLevel = @castleLevel;
-                packet.TicketItemInventoryIndex = @ticketItemInventoryIndex;
+                packet.CastleLevel = state.@castleLevel;
+                packet.TicketItemInventoryIndex = state.@ticketItemInventoryIndex;
 
                 return length;
             });
@@ -6515,11 +6472,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@miniGame), static (pipeWriter, state) =>
             {
                 var length = MiniGameEventCountRequestRef.Length;
                 var packet = new MiniGameEventCountRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.MiniGame = @miniGame;
+                packet.MiniGame = state.Item1;
 
                 return length;
             });
@@ -6550,12 +6507,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@castleLevel, @ticketItemInventoryIndex), static (pipeWriter, state) =>
             {
                 var length = ChaosCastleEnterRequestRef.Length;
                 var packet = new ChaosCastleEnterRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.CastleLevel = @castleLevel;
-                packet.TicketItemInventoryIndex = @ticketItemInventoryIndex;
+                packet.CastleLevel = state.@castleLevel;
+                packet.TicketItemInventoryIndex = state.@ticketItemInventoryIndex;
 
                 return length;
             });
@@ -6586,12 +6543,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@positionX, @positionY), static (pipeWriter, state) =>
             {
                 var length = ChaosCastlePositionSetRef.Length;
                 var packet = new ChaosCastlePositionSetRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PositionX = @positionX;
-                packet.PositionY = @positionY;
+                packet.PositionX = state.@positionX;
+                packet.PositionY = state.@positionY;
 
                 return length;
             });
@@ -6622,12 +6579,12 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@playerId, @playerName), static (pipeWriter, state) =>
             {
                 var length = DuelStartRequestRef.Length;
                 var packet = new DuelStartRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.PlayerId = @playerId;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
+                packet.PlayerId = state.@playerId;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
 
                 return length;
             });
@@ -6659,13 +6616,13 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend((@response, @playerId, @playerName), static (pipeWriter, state) =>
             {
                 var length = DuelStartResponseRef.Length;
                 var packet = new DuelStartResponseRef(pipeWriter.GetSpan(length)[..length]);
-                packet.Response = @response == 1;
-                packet.PlayerId = @playerId;
-                packet.PlayerName = NativeInterop.PtrToWideString(@playerName);
+                packet.Response = state.@response == 1;
+                packet.PlayerId = state.@playerId;
+                packet.PlayerName = NativeInterop.PtrToWideString(state.@playerName);
 
                 return length;
             });
@@ -6694,7 +6651,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = DuelStopRequestRef.Length;
                 var packet = new DuelStopRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6726,11 +6683,11 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(ValueTuple.Create(@channelId), static (pipeWriter, state) =>
             {
                 var length = DuelChannelJoinRequestRef.Length;
                 var packet = new DuelChannelJoinRequestRef(pipeWriter.GetSpan(length)[..length]);
-                packet.ChannelId = @channelId;
+                packet.ChannelId = state.Item1;
 
                 return length;
             });
@@ -6759,7 +6716,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = DuelChannelQuitRequestRef.Length;
                 var packet = new DuelChannelQuitRequestRef(pipeWriter.GetSpan(length)[..length]);
@@ -6790,7 +6747,7 @@ public unsafe partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
+            connection.CreateAndSend(static pipeWriter =>
             {
                 var length = ChatCommandListRequestRef.Length;
                 var packet = new ChatCommandListRequestRef(pipeWriter.GetSpan(length)[..length]);

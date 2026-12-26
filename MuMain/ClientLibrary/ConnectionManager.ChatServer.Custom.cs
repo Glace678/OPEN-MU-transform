@@ -43,22 +43,24 @@ public partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
-            {
-                var length = AuthenticateRef.Length;
-                var packet = new AuthenticateRef(pipeWriter.GetSpan(length)[..length]);
-                packet.RoomId = @roomId;
+            connection.CreateAndSend(
+                (roomId: @roomId, token),
+                static (pipeWriter, state) =>
+                {
+                    var length = AuthenticateRef.Length;
+                    var packet = new AuthenticateRef(pipeWriter.GetSpan(length)[..length]);
+                    packet.RoomId = state.roomId;
 
-                var tokenString = token.ToString();
+                    var tokenString = state.token.ToString();
 
-                // Token is fixed-width; clear pooled tail before the variable-length decimal
-                // write so a short token cannot leak stale buffer bytes (XOR-encrypted and sent).
-                packet.Token.Clear();
-                Encoding.UTF8.GetBytes(tokenString, packet.Token);
-                TokenEncryptor.Encrypt(packet);
+                    // Token is fixed-width; clear pooled tail before the variable-length decimal
+                    // write so a short token cannot leak stale buffer bytes (XOR-encrypted and sent).
+                    packet.Token.Clear();
+                    Encoding.UTF8.GetBytes(tokenString, packet.Token);
+                    TokenEncryptor.Encrypt(packet);
 
-                return length;
-            });
+                    return length;
+                });
         }
         catch (Exception ex)
         {
@@ -86,28 +88,30 @@ public partial class ConnectionManager
 
         try
         {
-            connection.CreateAndSend(pipeWriter =>
-            {
-                var messageString = NativeInterop.PtrToWideString(@message) ?? string.Empty;
-                var messageLength = Encoding.UTF8.GetByteCount(messageString);
-
-                const int MaximumChatMessageBytes = 250;
-                if (messageLength is <= 0 or > MaximumChatMessageBytes)
+            connection.CreateAndSend(
+                (senderIndex: @senderIndex, message: @message),
+                static (pipeWriter, state) =>
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(message),
-                        $"The chat message must contain 1 to {MaximumChatMessageBytes} UTF-8 bytes.");
-                }
+                    var messageString = NativeInterop.PtrToWideString(state.message) ?? string.Empty;
+                    var messageLength = Encoding.UTF8.GetByteCount(messageString);
 
-                var length = ChatMessageRef.GetRequiredSize(messageLength);
-                var packet = new ChatMessageRef(pipeWriter.GetSpan(length)[..length]);
-                packet.SenderIndex = @senderIndex;
-                packet.MessageLength = (byte)messageLength;
-                Encoding.UTF8.GetBytes(messageString, packet.Message);
-                MessageEncryptor.Encrypt(packet);
+                    const int MaximumChatMessageBytes = 250;
+                    if (messageLength is <= 0 or > MaximumChatMessageBytes)
+                    {
+                        throw new ArgumentOutOfRangeException(
+                            nameof(message),
+                            $"The chat message must contain 1 to {MaximumChatMessageBytes} UTF-8 bytes.");
+                    }
 
-                return length;
-            });
+                    var length = ChatMessageRef.GetRequiredSize(messageLength);
+                    var packet = new ChatMessageRef(pipeWriter.GetSpan(length)[..length]);
+                    packet.SenderIndex = state.senderIndex;
+                    packet.MessageLength = (byte)messageLength;
+                    Encoding.UTF8.GetBytes(messageString, packet.Message);
+                    MessageEncryptor.Encrypt(packet);
+
+                    return length;
+                });
         }
         catch (Exception ex)
         {

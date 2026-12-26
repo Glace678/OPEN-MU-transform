@@ -168,6 +168,25 @@ public sealed class ConnectionWrapper : IDisposable
         this.FlushOutput();
     }
 
+    /// <summary>
+    /// Sends a packet created from caller-supplied state without allocating a capturing closure.
+    /// </summary>
+    /// <typeparam name="TState">The state type forwarded to <paramref name="packetFactory"/>.</typeparam>
+    /// <param name="state">The state value forwarded to <paramref name="packetFactory"/>.</param>
+    /// <param name="packetFactory">The factory which creates the packet and returns the length of it.</param>
+    public void CreateAndSend<TState>(TState state, Func<PipeWriter, TState, int> packetFactory)
+    {
+        using var l = this._connection.OutputLock.Lock();
+        if (Volatile.Read(ref this._closed) != 0)
+        {
+            return;
+        }
+
+        var length = packetFactory(this._connection.Output, state);
+        this._connection.Output.Advance(length);
+        this.FlushOutput();
+    }
+
     /// <summary>Reports a transport failure exactly once before releasing native callback ownership.</summary>
     internal unsafe void DisconnectAfterFailure()
     {
