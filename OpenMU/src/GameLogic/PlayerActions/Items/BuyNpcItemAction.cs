@@ -5,6 +5,7 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Items;
 
 using MUnique.OpenMU.GameLogic.CastleSiege;
+using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.GameLogic.Views.Inventory;
 
@@ -37,13 +38,13 @@ public class BuyNpcItemAction
 
     private async ValueTask BuyItemCoreAsync(Player player, byte slot)
     {
-        if (player.OpenedNpc is null || player.Inventory is null)
+        if (player.OpenedNpc is not { } openedNpc || player.Inventory is null)
         {
             await NotifyBuyFailedAsync(player).ConfigureAwait(false);
             return;
         }
 
-        var npcDefinition = player.OpenedNpc.Definition;
+        var npcDefinition = openedNpc.Definition;
         if (npcDefinition?.MerchantStore is null || npcDefinition.MerchantStore.Items.Count == 0)
         {
             await NotifyBuyFailedAsync(player).ConfigureAwait(false);
@@ -65,7 +66,7 @@ public class BuyNpcItemAction
             return;
         }
 
-        await this.BuyNewItemAsync(player, storeItem).ConfigureAwait(false);
+        await this.BuyNewItemAsync(player, storeItem, openedNpc).ConfigureAwait(false);
     }
 
     private async ValueTask BuyStackableItemAsync(Player player, Item storeItem, Item targetItem)
@@ -84,7 +85,7 @@ public class BuyNpcItemAction
         await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
     }
 
-    private async ValueTask BuyNewItemAsync(Player player, Item storeItem)
+    private async ValueTask BuyNewItemAsync(Player player, Item storeItem, NonPlayerCharacter openedNpc)
     {
         var toSlot = player.Inventory!.CheckInvSpace(storeItem);
         if (toSlot is null)
@@ -117,7 +118,7 @@ public class BuyNpcItemAction
         await player.InvokeViewPlugInAsync<INpcItemBoughtPlugIn>(p => p.NpcItemBoughtAsync(newItem))
             .ConfigureAwait(false);
         player.GameContext.PlugInManager.GetPlugInPoint<IItemBoughtFromMerchantPlugIn>()
-            ?.ItemBought(player, newItem, storeItem, player.OpenedNpc!);
+            ?.ItemBought(player, newItem, storeItem, openedNpc);
         await player.InvokeViewPlugInAsync<IUpdateMoneyPlugIn>(p => p.UpdateMoneyAsync()).ConfigureAwait(false);
     }
 

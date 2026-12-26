@@ -88,22 +88,12 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
                 return false;
             }
 
-            this._availableToPick = false;
-        }
-
-        if (!this.TryGiveMoneyTo(player))
-        {
-            // Nobody got the money, so the drop is released again. Keeping it claimed would leave it
-            // lying on the map, unpickable for everyone until it expires - and then lost.
-            using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+            if (!this.TryGiveMoneyTo(player))
             {
-                if (!this.IsDisposing && !this.IsDisposed)
-                {
-                    this._availableToPick = true;
-                }
+                return false;
             }
 
-            return false;
+            this._availableToPick = false;
         }
 
         await this.DisposeAsync().ConfigureAwait(false);
@@ -120,6 +110,11 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
+        {
+            this._availableToPick = false;
+        }
+
         try
         {
             if (Interlocked.Exchange(ref this._removeTimer, null) is { } timer)

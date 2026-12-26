@@ -94,11 +94,13 @@ public class OpenStoreAction
         }
     }
 
-    private static bool HasValidStoreItems(Player player, DataModel.Entities.Character character, IShopStorage shopStorage)
+    private static bool HasValidStoreItems(
+        Player player, DataModel.Entities.Character character, IShopStorage shopStorage)
     {
         var maxPrice = player.GameContext?.Configuration?.MaximumInventoryMoney ?? int.MaxValue;
-        if (!shopStorage.Items.Any()
-            || shopStorage.Items.Any(i => !i.StorePrice.HasValue || i.StorePrice.Value <= 0 || i.StorePrice.Value > maxPrice))
+        var hasInvalidPrice = shopStorage.Items.Any(
+            i => !i.StorePrice.HasValue || i.StorePrice.Value <= 0 || i.StorePrice.Value > maxPrice);
+        if (!shopStorage.Items.Any() || hasInvalidPrice)
         {
             player.Logger.LogWarning(
                 "OpenStore request failed: Store is empty or not all store items have a valid price assigned. Player: [{0}], StoreName: [{1}]",
@@ -106,7 +108,9 @@ public class OpenStoreAction
             return false;
         }
 
-        if (shopStorage.Items.Any(i => i.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption)))
+        var hasHarmonyOption = shopStorage.Items.Any(
+            i => i.ItemOptions.Any(o => o.ItemOption?.OptionType == ItemOptionTypes.HarmonyOption));
+        if (hasHarmonyOption)
         {
             player.Logger.LogWarning(
                 "OpenStore request failed: Items with an harmony option can't be traded. Player: [{0}], StoreName: [{1}]",

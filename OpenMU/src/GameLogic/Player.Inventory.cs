@@ -343,6 +343,38 @@ public partial class Player
         return true;
     }
 
+    private bool HasActiveTradeState()
+    {
+        var currentState = this.PlayerState.CurrentState;
+        return currentState == GameLogic.PlayerState.TradeRequested
+            || currentState == GameLogic.PlayerState.TradeButtonPressed
+            || currentState == GameLogic.PlayerState.TradeOpened
+            || this.BackupInventory is not null
+            || this.TradingPartner is not null;
+    }
+
+    private ValueTask CloseTradeOnDeathAsync(IAttacker? killer)
+    {
+        if (!this.HasActiveTradeState())
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (killer is Player killerPlayer
+            && !ReferenceEquals(killerPlayer, this)
+            && !ReferenceEquals(killerPlayer, this.TradingPartner))
+        {
+            // A PvP killer's packet flow holds the killer's persistence scope; detach execution
+            // context so cancelling a lower-InstanceId victim/partner trade preserves lock order.
+            using (ExecutionContext.SuppressFlow())
+            {
+                return new ValueTask(Task.Run(() => this.CloseTradeIfNeededAsync().AsTask()));
+            }
+        }
+
+        return this.CloseTradeIfNeededAsync();
+    }
+
     private async ValueTask CloseTradeIfNeededAsync()
     {
         var currentState = this.PlayerState.CurrentState;

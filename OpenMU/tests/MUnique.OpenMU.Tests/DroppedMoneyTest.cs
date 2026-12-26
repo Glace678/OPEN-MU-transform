@@ -328,6 +328,73 @@ public class DroppedMoneyTest
         }
     }
 
+    /// <summary>
+    /// Tests that repeated failing pickups racing with the expiry timer never swallow the expiry
+    /// or leave a ghost money drop on the map.
+    /// </summary>
+    [Test]
+    public async Task RepeatedFailedPickUpsRacingExpiryAlwaysExpireAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        player.Money = int.MaxValue;
+
+        var shortExpiryMap = new GameMap(player.CurrentMap!.Definition, TimeSpan.FromMilliseconds(10), 8);
+
+        for (var iteration = 0; iteration < 15; iteration++)
+        {
+            var removedCount = 0;
+            var removedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            DroppedMoney? money = null;
+
+            AsyncEventHandler<(GameMap Map, ILocateable Object)> handler = args =>
+            {
+                if (ReferenceEquals(args.Object, money))
+                {
+                    Interlocked.Increment(ref removedCount);
+                    removedSignal.TrySetResult();
+                }
+
+                return ValueTask.CompletedTask;
+            };
+
+            shortExpiryMap.ObjectRemoved += handler;
+            try
+            {
+                money = new DroppedMoney(DroppedAmount, new Point(100, 100), shortExpiryMap);
+                await shortExpiryMap.AddAsync(money).ConfigureAwait(false);
+
+                using var stop = new CancellationTokenSource();
+                var retryTask = Task.Run(async () =>
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        var picked = await money.TryPickUpByAsync(player).ConfigureAwait(false);
+                        Assert.That(picked, Is.False);
+                    }
+                });
+
+                try
+                {
+                    await removedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                }
+                finally
+                {
+                    stop.Cancel();
+                    await retryTask.ConfigureAwait(false);
+                }
+
+                Assert.That(removedCount, Is.EqualTo(1));
+                Assert.That(money.IsDisposed, Is.True);
+                Assert.That(player.Money, Is.EqualTo(int.MaxValue));
+            }
+            finally
+            {
+                shortExpiryMap.ObjectRemoved -= handler;
+            }
+        }
+    }
+
     private static Party CreateParty()
     {
         // The party manager of the lightweight test context has a maximum size of zero, which would

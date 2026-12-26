@@ -193,7 +193,8 @@ internal sealed class PlayerExperience
             if (nextLevelIndex < 0 || nextLevelIndex >= expTable.Length)
             {
                 await player.InvokeViewPlugInAsync<IAddExperiencePlugIn>(
-                    p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxMasterLevelReached)).ConfigureAwait(false);
+                    p => p.AddExperienceAsync(0, killedObject, ExperienceType.MaxMasterLevelReached))
+                    .ConfigureAwait(false);
                 return;
             }
 

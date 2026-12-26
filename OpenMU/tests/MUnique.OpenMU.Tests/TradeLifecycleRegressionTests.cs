@@ -8,6 +8,7 @@ using Moq;
 using MUnique.OpenMU.DataModel.Configuration.Items;
 using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
 using MUnique.OpenMU.GameLogic.PlayerActions;
 using MUnique.OpenMU.GameLogic.PlayerActions.Items;
 using MUnique.OpenMU.GameLogic.PlayerActions.Trade;
@@ -185,6 +186,52 @@ public class TradeLifecycleRegressionTests
         Assert.That(trader.Money, Is.EqualTo(2_000));
         Assert.That(trader.TemporaryStorage!.Items, Is.Empty);
         Assert.That(trader.Inventory.ItemStorage.Items, Has.Some.SameAs(offeredItem));
+    }
+
+    /// <summary>
+    /// A PvP kill executed under a higher-<c>InstanceId</c> attacker's persistence scope cancels
+    /// a lower-<c>InstanceId</c> victim's active trade or trade request without violating persistence lock order.
+    /// </summary>
+    /// <param name="tradeOpened">Whether the trade is already opened (<c>true</c>) or pending request (<c>false</c>).</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PvpKillUnderHigherInstanceIdPersistenceLockCancelsLowerIdTradeAsync(bool tradeOpened)
+    {
+        var victim = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var partner = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        var attacker = await PlayerTestHelper.CreatePlayerAsync(victim.GameContext).ConfigureAwait(false);
+        Assert.That(victim.PlayerState.InstanceId, Is.LessThan(attacker.PlayerState.InstanceId));
+        Assert.That(partner.PlayerState.InstanceId, Is.LessThan(attacker.PlayerState.InstanceId));
+
+        victim.Attributes![Stats.CurrentHealth] = 100;
+        victim.Money = 1_000;
+        var victimItem = CreateItem();
+        await victim.Inventory!.AddItemAsync(20, victimItem).ConfigureAwait(false);
+
+        if (tradeOpened)
+        {
+            await OpenTradeAsync(victim, partner).ConfigureAwait(false);
+            await new MoveItemAction().MoveItemAsync(victim, 20, Storages.Inventory, 0, Storages.Trade)
+                .ConfigureAwait(false);
+            await new TradeMoneyAction().TradeMoneyAsync(victim, 400).ConfigureAwait(false);
+        }
+        else
+        {
+            var requested = await new TradeRequestAction().RequestTradeAsync(victim, partner).ConfigureAwait(false);
+            Assert.That(requested, Is.True);
+        }
+
+        await attacker.RunPersistenceExclusiveAsync(
+            () => victim.ApplyPoisonDamageAsync(attacker, 10_000)).ConfigureAwait(false);
+        victim.ClearRespawnAfterDeathToken();
+
+        Assert.That(victim.PlayerState.CurrentState, Is.EqualTo(PlayerState.Dead));
+        Assert.That(partner.PlayerState.CurrentState, Is.EqualTo(PlayerState.EnteredWorld));
+        Assert.That(victim.TradingPartner, Is.Null);
+        Assert.That(partner.TradingPartner, Is.Null);
+        Assert.That(victim.BackupInventory, Is.Null);
+        Assert.That(victim.Money, Is.EqualTo(1_000));
+        Assert.That(victim.Inventory.ItemStorage.Items, Has.Some.SameAs(victimItem));
     }
 
     private static async Task OpenTradeAsync(Player requester, Player partner)

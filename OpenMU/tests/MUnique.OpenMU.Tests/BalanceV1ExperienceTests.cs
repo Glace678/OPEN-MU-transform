@@ -263,6 +263,50 @@ public class BalanceV1ExperienceTests
         });
     }
 
+    /// <summary>
+    /// Verifies classic party experience guards non-finite and overflowing map multipliers
+    /// instead of wrapping <see cref="int"/> totals negative.
+    /// </summary>
+    /// <param name="mapMultiplier">The configured map experience multiplier.</param>
+    /// <param name="expectZero">Whether non-finite multipliers should clamp to zero.</param>
+    [TestCase(double.NaN, true)]
+    [TestCase(double.PositiveInfinity, true)]
+    [TestCase(1e12, false)]
+    public async ValueTask PartyClassicExtremeAndNonFiniteMapMultiplierStayBoundedAsync(
+        double mapMultiplier, bool expectZero)
+    {
+        var context = CreateContext(false);
+        var map = await context.GetMapAsync(0).ConfigureAwait(false);
+        map!.Definition.ExpMultiplier = mapMultiplier;
+
+        var player = await CreatePlayerAsync(context, 10, 0, false).ConfigureAwait(false);
+        var before = player.SelectedCharacter!.Experience;
+        var attributes = new Mock<IAttributeSystem>();
+        attributes.Setup(system => system[Stats.Level]).Returns(100);
+        var target = new Mock<IAttackable>();
+        target.Setup(value => value.Attributes).Returns(attributes.Object);
+        target.Setup(value => value.CurrentMap).Returns(map!);
+
+        await using var party = new Party(new PartyManager(5, NullLogger<Party>.Instance), 5, NullLogger<Party>.Instance);
+        await party.AddAsync(player).ConfigureAwait(false);
+
+        var shares = await party.DistributeExperienceAfterKillAsync(target.Object, player).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(shares, Has.Count.EqualTo(1));
+            if (expectZero)
+            {
+                Assert.That(shares[0].Experience, Is.Zero);
+                Assert.That(player.SelectedCharacter.Experience, Is.EqualTo(before));
+            }
+            else
+            {
+                Assert.That(shares[0].Experience, Is.GreaterThan(0));
+            }
+        });
+    }
+
     private static IAttackable CreateTarget(float rank)
     {
         var attributes = new Mock<IAttributeSystem>();

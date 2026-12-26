@@ -178,7 +178,7 @@ public sealed partial class Party
         var totalExperience = CalculateTotalExperience(totalBaseExperience, randomMinMultiplier, randomMaxMultiplier);
 
         var perLevel = (float)totalExperience / totalLevel;
-        return double.IsFinite(perLevel) ? perLevel : 0f;
+        return float.IsFinite(perLevel) ? perLevel : 0f;
     }
 
     private static int CalculateTotalExperience(
@@ -186,17 +186,22 @@ public sealed partial class Party
     {
         if (randomMinMultiplier <= 0 || randomMaxMultiplier <= 0)
         {
-            return (int)totalBaseExperience;
+            return ClampExperienceToInt(totalBaseExperience);
         }
 
-        var minimumExperience = (int)(totalBaseExperience * randomMinMultiplier);
-        var maximumExperience = (int)(totalBaseExperience * randomMaxMultiplier);
+        var minimumExperience = ClampExperienceToInt(totalBaseExperience * randomMinMultiplier);
+        var maximumExperience = ClampExperienceToInt(totalBaseExperience * randomMaxMultiplier);
         if (minimumExperience < maximumExperience)
         {
             return Rand.NextInt(minimumExperience, maximumExperience);
         }
 
-        return (int)totalBaseExperience;
+        return ClampExperienceToInt(totalBaseExperience);
+    }
+
+    private static int ClampExperienceToInt(double experience)
+    {
+        return double.IsFinite(experience) ? (int)Math.Clamp(experience, 0, int.MaxValue) : 0;
     }
 
     private static async ValueTask<int> AwardExperienceAsync(

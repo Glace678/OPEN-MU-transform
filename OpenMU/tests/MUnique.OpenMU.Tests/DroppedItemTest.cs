@@ -167,6 +167,29 @@ public class DroppedItemTest
         Assert.That(unownedDrop.IsPlayerAnOwner(stranger), Is.False);
     }
 
+    /// <summary>
+    /// Verifies that a directly disposed unowned <see cref="DroppedItem"/> rejects subsequent pickup attempts.
+    /// </summary>
+    [Test]
+    public async Task TryPickUpByAsyncAfterDirectDisposeReturnsFalseAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var droppedItem = new DroppedItem(
+            CreateNonStackableItem(),
+            new Point(100, 100),
+            player.CurrentMap!,
+            null,
+            null);
+
+        await droppedItem.DisposeAsync().ConfigureAwait(false);
+
+        var (success, stackTarget) = await droppedItem.TryPickUpByAsync(player).ConfigureAwait(false);
+
+        Assert.That(success, Is.False);
+        Assert.That(stackTarget, Is.Null);
+        Assert.That(player.Inventory!.Items, Is.Empty);
+    }
+
     private static ItemDefinition CreateNonStackableItemDefinition() => new()
     {
         Group = 0,
