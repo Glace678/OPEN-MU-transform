@@ -6,8 +6,13 @@ namespace MUnique.OpenMU.Tests;
 
 using System.Reflection;
 using System.Threading;
+using MUnique.OpenMU.AttributeSystem;
+using MUnique.OpenMU.DataModel.Attributes;
 using MUnique.OpenMU.DataModel.Configuration;
+using MUnique.OpenMU.DataModel.Entities;
 using MUnique.OpenMU.GameLogic;
+using MUnique.OpenMU.GameLogic.Attributes;
+using BasicModel = MUnique.OpenMU.Persistence.BasicModel;
 
 /// <summary>Drives real effect/list lifetime transitions with the existing deterministic clock.</summary>
 [TestFixture]
@@ -82,6 +87,188 @@ public class MagicEffectLifecycleRegressionTests
         await player.MagicEffectList.ClearAllEffectsAsync().ConfigureAwait(false);
         Assert.That(during, Has.Count.EqualTo(1));
         Assert.That(player.MagicEffectList.ActiveEffects, Is.Empty);
+    }
+
+    /// <summary>A master skill with both PvM and PvP power-up definitions extends both durations only once.</summary>
+    [Test]
+    public async Task MasterSkillDurationExtensionAppliesOnceAcrossPvmAndPvpDefinitionsAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var masterSkill = CreateMasterBuffSkill(
+            skillNumber: 501,
+            pvmDurationSeconds: 60f,
+            pvpDurationSeconds: 30f,
+            pvmPowerUpValue: 10f,
+            pvpPowerUpValue: 5f,
+            extendsDuration: true,
+            valueFormula: "level * 2",
+            targetAttribute: Stats.DefenseBase);
+
+        var skillEntry = new BasicModel.SkillEntry { Skill = masterSkill, Level = 5 };
+        player.CreateMagicEffectPowerUp(skillEntry);
+
+        Assert.That(skillEntry.PowerUpDuration!.Value, Is.EqualTo(70f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpDurationPvp!.Value, Is.EqualTo(40f).Within(0.001f));
+        Assert.That(skillEntry.PowerUps, Has.Length.EqualTo(1));
+        Assert.That(skillEntry.PowerUps![0].BuffPowerUp.Value, Is.EqualTo(20f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpsPvp, Has.Length.EqualTo(1));
+        Assert.That(skillEntry.PowerUpsPvp![0].BuffPowerUp.Value, Is.EqualTo(15f).Within(0.001f));
+    }
+
+    /// <summary>A PvM-only master skill extends duration once and falls back PowerUpsPvp to PowerUps.</summary>
+    [Test]
+    public async Task MasterSkillDurationExtensionWorksForPvmOnlySkillAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var masterSkill = CreateMasterBuffSkill(
+            skillNumber: 502,
+            pvmDurationSeconds: 45f,
+            pvpDurationSeconds: null,
+            pvmPowerUpValue: 12f,
+            pvpPowerUpValue: null,
+            extendsDuration: true,
+            valueFormula: "level * 3",
+            targetAttribute: Stats.DefenseBase);
+
+        var skillEntry = new BasicModel.SkillEntry { Skill = masterSkill, Level = 4 };
+        player.CreateMagicEffectPowerUp(skillEntry);
+
+        Assert.That(skillEntry.PowerUpDuration!.Value, Is.EqualTo(57f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpDurationPvp!.Value, Is.EqualTo(57f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpsPvp, Is.SameAs(skillEntry.PowerUps));
+        Assert.That(skillEntry.PowerUps![0].BuffPowerUp.Value, Is.EqualTo(24f).Within(0.001f));
+    }
+
+    /// <summary>Missing base master skills in SkillList are skipped safely while fractional bonuses scale by 100.</summary>
+    [Test]
+    public async Task MissingBaseMasterSkillIsFilteredSafelyAndFractionalDurationScalesAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var missingBaseMasterSkill = CreateMasterBuffSkill(
+            skillNumber: 503,
+            pvmDurationSeconds: 30f,
+            pvpDurationSeconds: 20f,
+            pvmPowerUpValue: 8f,
+            pvpPowerUpValue: 4f,
+            extendsDuration: true,
+            valueFormula: "level * 5",
+            targetAttribute: Stats.DefenseBase);
+
+        var topMasterSkill = CreateMasterBuffSkill(
+            skillNumber: 504,
+            pvmDurationSeconds: 30f,
+            pvpDurationSeconds: 20f,
+            pvmPowerUpValue: 8f,
+            pvpPowerUpValue: 4f,
+            extendsDuration: true,
+            valueFormula: "level * 0.1",
+            targetAttribute: Stats.DefenseBase,
+            replacedSkill: missingBaseMasterSkill);
+
+        var skillEntry = new BasicModel.SkillEntry { Skill = topMasterSkill, Level = 2 };
+        Assert.DoesNotThrow(() => player.CreateMagicEffectPowerUp(skillEntry));
+
+        // 0.2 < 1 scales by 100 to +20 seconds and is applied once across PvM and PvP durations.
+        Assert.That(skillEntry.PowerUpDuration!.Value, Is.EqualTo(50f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpDurationPvp!.Value, Is.EqualTo(40f).Within(0.001f));
+        Assert.That(skillEntry.PowerUps![0].BuffPowerUp.Value, Is.EqualTo(8.2f).Within(0.001f));
+        Assert.That(skillEntry.PowerUpsPvp![0].BuffPowerUp.Value, Is.EqualTo(4.2f).Within(0.001f));
+    }
+
+    /// <summary>When a base master skill is present in SkillList, both chain entries extend duration once each.</summary>
+    [Test]
+    public async Task ChainedMasterSkillsExtendBothDurationsOncePerEntryAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var baseMasterSkill = CreateMasterBuffSkill(
+            skillNumber: 505,
+            pvmDurationSeconds: 30f,
+            pvpDurationSeconds: 15f,
+            pvmPowerUpValue: 10f,
+            pvpPowerUpValue: 6f,
+            extendsDuration: true,
+            valueFormula: "level * 2",
+            targetAttribute: Stats.DefenseBase);
+
+        var topMasterSkill = CreateMasterBuffSkill(
+            skillNumber: 506,
+            pvmDurationSeconds: 30f,
+            pvpDurationSeconds: 15f,
+            pvmPowerUpValue: 10f,
+            pvpPowerUpValue: 6f,
+            extendsDuration: true,
+            valueFormula: "level * 3",
+            targetAttribute: Stats.DefenseBase,
+            replacedSkill: baseMasterSkill);
+
+        await player.SkillList!.AddLearnedSkillAsync(baseMasterSkill).ConfigureAwait(false);
+        player.SkillList.GetSkill(505)!.Level = 3; // +6s
+        var topSkillEntry = new BasicModel.SkillEntry { Skill = topMasterSkill, Level = 2 }; // +6s
+        player.CreateMagicEffectPowerUp(topSkillEntry);
+
+        // Total extension is +6s (top) + +6s (base) = +12s applied once to PvM and PvP.
+        Assert.That(topSkillEntry.PowerUpDuration!.Value, Is.EqualTo(42f).Within(0.001f));
+        Assert.That(topSkillEntry.PowerUpDurationPvp!.Value, Is.EqualTo(27f).Within(0.001f));
+        Assert.That(topSkillEntry.PowerUps![0].BuffPowerUp.Value, Is.EqualTo(22f).Within(0.001f));
+        Assert.That(topSkillEntry.PowerUpsPvp![0].BuffPowerUp.Value, Is.EqualTo(18f).Within(0.001f));
+    }
+
+    private static BasicModel.Skill CreateMasterBuffSkill(
+        short skillNumber,
+        float pvmDurationSeconds,
+        float? pvpDurationSeconds,
+        float pvmPowerUpValue,
+        float? pvpPowerUpValue,
+        bool extendsDuration,
+        string valueFormula,
+        AttributeDefinition targetAttribute,
+        Skill? replacedSkill = null)
+    {
+        var effectDef = new BasicModel.MagicEffectDefinition
+        {
+            Number = skillNumber,
+            Duration = CreateConstantValue(pvmDurationSeconds),
+            DurationPvp = pvpDurationSeconds is { } pvpSec ? CreateConstantValue(pvpSec) : null,
+        };
+
+        effectDef.PowerUpDefinitions.Add(CreatePowerUpDefinition(targetAttribute, pvmPowerUpValue));
+        if (pvpPowerUpValue is { } pvpValue)
+        {
+            effectDef.PowerUpDefinitionsPvp.Add(CreatePowerUpDefinition(targetAttribute, pvpValue));
+        }
+
+        return new BasicModel.Skill
+        {
+            Number = skillNumber,
+            Name = $"MasterBuff_{skillNumber}",
+            MagicEffectDef = effectDef,
+            MasterDefinition = new BasicModel.MasterSkillDefinition
+            {
+                MaximumLevel = 20,
+                ExtendsDuration = extendsDuration,
+                ValueFormula = valueFormula,
+                TargetAttribute = targetAttribute,
+                Aggregation = AggregateType.AddRaw,
+                ReplacedSkill = replacedSkill,
+            },
+        };
+    }
+
+    private static BasicModel.PowerUpDefinition CreatePowerUpDefinition(AttributeDefinition targetAttribute, float value)
+    {
+        return new BasicModel.PowerUpDefinition
+        {
+            TargetAttribute = targetAttribute,
+            Boost = CreateConstantValue(value),
+        };
+    }
+
+    private static BasicModel.PowerUpDefinitionValue CreateConstantValue(float value)
+    {
+        var definitionValue = new BasicModel.PowerUpDefinitionValue();
+        definitionValue.ConstantValue.Value = value;
+        definitionValue.ConstantValue.AggregateType = AggregateType.AddRaw;
+        return definitionValue;
     }
 
     private sealed class PausedEffect(MagicEffectDefinition definition)
