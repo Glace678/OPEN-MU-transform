@@ -156,6 +156,11 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
     /// <returns><c>true</c> if the player is an owner; otherwise, <c>false</c>.</returns>
     public bool IsPlayerAnOwner(Player player)
     {
+        if (this.IsDisposed || this.IsDisposing)
+        {
+            return false;
+        }
+
         return this._owners?.Contains(player) ?? true;
     }
 
@@ -176,7 +181,7 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
 
         await this.CurrentMap.RemoveAsync(this).ConfigureAwait(false);
         this._dropper = null;
-        this._owners = null;
+        this._owners = Array.Empty<object>();
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
@@ -218,14 +223,14 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
     {
         player.Logger.LogDebug("Player {0} tries to pick up {1}", player, this);
         var slot = player.Inventory?.CheckInvSpace(this.Item);
-        if (!slot.HasValue || slot < InventoryConstants.LastEquippableItemSlotIndex)
+        if (!slot.HasValue || slot < InventoryConstants.EquippableSlotsCount)
         {
             player.Logger.LogDebug("Inventory full, Player {0}, Item {1}", player, this);
             return false;
         }
 
         var itemWasTemporary = this.Item is TemporaryItem;
-        using (await this._pickupLock.LockAsync())
+        using (await this._pickupLock.LockAsync().ConfigureAwait(false))
         {
             if (!this._availableToPick)
             {
@@ -236,25 +241,40 @@ public sealed class DroppedItem : AsyncDisposable, ILocateable
             // Claim before any persistence work so a concurrent expiry timer cannot delete the
             // row we are about to attach/save.
             this._availableToPick = false;
-
-            if (!itemWasTemporary)
+            var attached = false;
+            try
             {
-                // We already attach it here so that the next changes are in the context.
-                player.PersistenceContext.Attach(this.Item);
-            }
-
-            if (!await player.Inventory!.AddItemAsync((byte)slot, this.Item).ConfigureAwait(false))
-            {
-                player.Logger.LogDebug("Item could not be added to the inventory, Player {0}, Item {1}", player, this);
-
                 if (!itemWasTemporary)
+                {
+                    // We already attach it here so that the next changes are in the context.
+                    player.PersistenceContext.Attach(this.Item);
+                    attached = true;
+                }
+
+                if (!await player.Inventory!.AddItemAsync((byte)slot, this.Item).ConfigureAwait(false))
+                {
+                    player.Logger.LogDebug("Item could not be added to the inventory, Player {0}, Item {1}", player, this);
+
+                    if (attached)
+                    {
+                        player.PersistenceContext.Detach(this.Item);
+                    }
+
+                    // Release the claim so the item can still expire or be picked by another player.
+                    this._availableToPick = true;
+                    return false;
+                }
+            }
+            catch
+            {
+                // Release the claim so the item can still expire or be picked by another player.
+                this._availableToPick = true;
+                if (attached)
                 {
                     player.PersistenceContext.Detach(this.Item);
                 }
 
-                // Release the claim so the item can still expire or be picked by another player.
-                this._availableToPick = true;
-                return false;
+                throw;
             }
 
             if (itemWasTemporary)
