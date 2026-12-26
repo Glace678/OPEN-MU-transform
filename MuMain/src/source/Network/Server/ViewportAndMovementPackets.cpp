@@ -2,6 +2,7 @@
 // 契约：只在主线程消费已校验的消息，保持既有处理顺序。
 #include "stdafx.h"
 #include "Network/Server/PacketFeedback.h"
+#include "Network/Server/PacketSpanGuard.h"
 #include "Network/Server/CastleSiegePackets.h"
 #include "Network/Server/PacketText.h"
 #include <algorithm>
@@ -72,24 +73,25 @@ static void UpdateRemoteCharacterMovement(CHARACTER* c, int Key)
 
 void ReceiveMoveCharacter(std::span<const BYTE> ReceiveBuffer)
 {
-    auto fixedSize = sizeof(PMOVE_CHARACTER);
-    auto Data      = safe_cast<PMOVE_CHARACTER>(ReceiveBuffer.subspan(0, fixedSize));
-    if (Data == nullptr)
+    constexpr std::size_t fixedSize = sizeof(PMOVE_CHARACTER);
+    const auto            fixedSpan = Network::Server::SliceMoveCharacterHeader(ReceiveBuffer, fixedSize);
+    if (!fixedSpan.has_value())
     {
-        assert(false);
+        LogSafeCastSizeMismatch("ReceiveMoveCharacter", ReceiveBuffer.size(), fixedSize);
         return;
     }
 
-    auto pathNum = Data->PathMetadata & 0x0F;
-    if (pathNum > MAX_PATH_FIND)
+    auto Data = safe_cast<PMOVE_CHARACTER>(*fixedSpan, "ReceiveMoveCharacter");
+    if (Data == nullptr)
     {
-        pathNum = MAX_PATH_FIND;
+        return;
     }
 
-    auto requiredSize = fixedSize + (pathNum + 1) / 2;
+    const std::size_t requiredSize =
+        Network::Server::MoveCharacterRequiredBytes(fixedSize, Data->PathMetadata, MAX_PATH_FIND);
     if (ReceiveBuffer.size() < requiredSize)
     {
-        assert(false);
+        LogSafeCastSizeMismatch("ReceiveMoveCharacter", ReceiveBuffer.size(), requiredSize);
         return;
     }
 

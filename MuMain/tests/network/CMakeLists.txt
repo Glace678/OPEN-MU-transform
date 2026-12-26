@@ -12,6 +12,25 @@ if(MINGW)
 endif()
 add_test(NAME packet_route_contract COMMAND packet_route_contract)
 
+add_executable(packet_subspan_guard_tests PacketSubspanGuardTests.cpp)
+target_compile_features(packet_subspan_guard_tests PRIVATE cxx_std_20)
+target_include_directories(packet_subspan_guard_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+if(MINGW)
+    target_link_options(packet_subspan_guard_tests PRIVATE -static)
+elseif(NOT WIN32 AND NOT CMAKE_CROSSCOMPILING AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_FLAGS "-fsanitize=address,undefined -fno-omit-frame-pointer")
+    set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address,undefined")
+    check_cxx_source_compiles("int main() { return 0; }" MU_HAS_ASAN_UBSAN)
+    unset(CMAKE_REQUIRED_FLAGS)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if(MU_HAS_ASAN_UBSAN)
+        target_compile_options(packet_subspan_guard_tests PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(packet_subspan_guard_tests PRIVATE -fsanitize=address,undefined)
+    endif()
+endif()
+add_test(NAME packet_subspan_guard_tests COMMAND packet_subspan_guard_tests)
+
 mu_add_test(
     NAME callback_packet_queue_tests
     SOURCES QueuedPacketCallbackTests.cpp
