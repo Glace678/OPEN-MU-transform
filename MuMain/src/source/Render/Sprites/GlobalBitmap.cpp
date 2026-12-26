@@ -461,25 +461,22 @@ GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, G
     BITMAP_t* pBitmap = FindTexture(filename);
     if (pBitmap)
     {
-        if (pBitmap->Ref > 0)
+        if (pBitmap->Ref > 0 && 0 == _wcsicmp(pBitmap->FileName, filename.c_str()))
         {
-            if (0 == _wcsicmp(pBitmap->FileName, filename.c_str()))
-            {
-                pBitmap->Ref++;
+            if (pBitmap->Ref < std::numeric_limits<std::uint32_t>::max())
+                ++pBitmap->Ref;
 
-                return pBitmap->BitmapIndex;
-            }
+            return pBitmap->BitmapIndex;
         }
+        return BITMAP_UNKNOWN;
     }
-    else
-    {
-        GLuint uiNewTextureIndex = GenerateTextureIndex();
-        if (true == LoadImage(uiNewTextureIndex, filename, uiFilter, uiWrapMode))
-        {
-            m_listNonamedIndex.push_back(uiNewTextureIndex);
 
-            return uiNewTextureIndex;
-        }
+    GLuint uiNewTextureIndex = GenerateTextureIndex();
+    if (true == LoadImage(uiNewTextureIndex, filename, uiFilter, uiWrapMode))
+    {
+        m_listNonamedIndex.push_back(uiNewTextureIndex);
+
+        return uiNewTextureIndex;
     }
     return BITMAP_UNKNOWN;
 }
@@ -500,7 +497,8 @@ CGlobalBitmap::SlotState CGlobalBitmap::PrepareSlot(const BitmapLoadRequest& req
     auto& bitmap = *slot->second;
     if (_wcsicmp(bitmap.FileName, request.filename.c_str()) == 0)
     {
-        ++bitmap.Ref;
+        if (bitmap.Ref < std::numeric_limits<std::uint32_t>::max())
+            ++bitmap.Ref;
         return SlotState::Reused;
     }
 
@@ -585,7 +583,7 @@ void CGlobalBitmap::UnloadAllImages()
 #ifdef _DEBUG
         if (pBitmap->Ref > 1)
         {
-            g_ErrorReport.Write(L"Bitmap %ls(RefCount= %d)\r\n", pBitmap->FileName, pBitmap->Ref);
+            g_ErrorReport.Write(L"Bitmap %ls(RefCount= %u)\r\n", pBitmap->FileName, pBitmap->Ref);
         }
 #endif  // _DEBUG
 
