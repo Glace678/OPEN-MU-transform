@@ -14,9 +14,15 @@ using System.Threading;
 public class GateNpc : NonPlayerCharacter, ISummonable
 {
     private const int Range = 2;
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
+
     private readonly ILogger<GateNpc> _logger;
-    private readonly Task _warpTask;
-    private readonly CancellationTokenSource _cts;
+    private readonly long _expiresAtTick;
+    private readonly List<Player> _playersInRange = new();
+    private readonly HashSet<Guid> _enteredCharacterIds = new();
+    private readonly HashSet<Player> _enteredPlayers = new();
+    private MapAiScheduler.Registration? _registration;
+    private int _selfDisposeTriggered;
     private int _enterCount;
 
     /// <summary>
@@ -35,8 +41,8 @@ public class GateNpc : NonPlayerCharacter, ISummonable
         this.SummonedBy = summonedBy;
         this.TargetGate = targetGate;
         this._logger = summonedBy.GameContext.LoggerFactory.CreateLogger<GateNpc>();
-        this._cts = new CancellationTokenSource(lifespan);
-        this._warpTask = Task.Run(this.RunTaskAsync);
+        this._expiresAtTick = Environment.TickCount64 + (long)lifespan.TotalMilliseconds;
+        this._registration = this.CurrentMap.AiScheduler.Schedule(this.Id, CheckInterval, this.TickAsync);
     }
 
     /// <inheritdoc />
@@ -50,125 +56,181 @@ public class GateNpc : NonPlayerCharacter, ISummonable
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
-        this._cts.Cancel();
-        this._cts.Dispose();
+        if (disposing)
+        {
+            this.StopScheduleFireAndForget();
+        }
+
         base.Dispose(disposing);
     }
 
     /// <inheritdoc />
     protected override async ValueTask DisposeAsyncCore()
     {
-        try
+        var registration = Interlocked.Exchange(ref this._registration, null);
+        if (registration is not null)
         {
-            await this._cts.CancelAsync().ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // Already disposed
-        }
-
-        this._cts.Dispose();
-
-        if (this._warpTask is { } warpTask && !warpTask.IsCompleted)
-        {
-            try
-            {
-                await warpTask.ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
-            {
-                // Expected during cancellation
-            }
+            await registration.Stop().ConfigureAwait(false);
         }
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
 
-    private async Task RunTaskAsync()
+    private async ValueTask TickAsync(CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested || this.IsDisposing || this.IsDisposed)
+        {
+            return;
+        }
+
+        if (Environment.TickCount64 >= this._expiresAtTick)
+        {
+            this.TriggerSelfDispose();
+            return;
+        }
+
+        if (!this.SummonedBy.IsAlive)
+        {
+            this._logger.LogInformation("Closing the gate, player is dead or offline");
+            this.TriggerSelfDispose();
+            return;
+        }
+
         try
         {
-            var cancellationToken = this._cts.Token;
-            var playersInRange = new List<Player>();
-            var enteredCharacterIds = new HashSet<Guid>();
-            var enteredPlayers = new HashSet<Player>();
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
-
-                if (!this.SummonedBy.IsAlive)
-                {
-                    this._logger.LogInformation("Closing the gate, player is dead or offline");
-                    return;
-                }
-
-                playersInRange.Clear();
-                if (this.SummonedBy.Party is { } party)
-                {
-                    playersInRange.AddRange(party.PartyList.OfType<Player>().Where(this.IsPlayerInRange));
-                }
-                else if (this.IsPlayerInRange(this.SummonedBy))
-                {
-                    playersInRange.Add(this.SummonedBy);
-                }
-                else
-                {
-                    // do nothing.
-                }
-
-                foreach (var player in playersInRange)
-                {
-                    var characterId = player.SelectedCharacter?.Id;
-                    if ((characterId.HasValue && enteredCharacterIds.Contains(characterId.Value))
-                        || enteredPlayers.Contains(player))
-                    {
-                        continue;
-                    }
-
-                    this._logger.LogInformation("Player {player} passes the gate ({enterCount})", player, this._enterCount);
-                    if (!await player.TryWarpToAsync(this.TargetGate).ConfigureAwait(false))
-                    {
-                        continue;
-                    }
-
-                    if (characterId.HasValue)
-                    {
-                        enteredCharacterIds.Add(characterId.Value);
-                    }
-
-                    enteredPlayers.Add(player);
-                    this._enterCount++;
-                    if (this._enterCount >= this.SummonedBy.GameContext.Configuration.MaximumPartySize)
-                    {
-                        this._logger.LogInformation("Closing the gate, maximum entrances reached ({enterCount})", this._enterCount);
-                        return;
-                    }
-                }
-            }
+            await this.WarpPlayersInRangeAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // ignored
+            // Expected during cancellation or map shutdown.
         }
         catch (Exception ex)
         {
             this._logger.LogError(ex, "Error in GateNpc task.");
+            this.TriggerSelfDispose();
         }
-        finally
+    }
+
+    private async ValueTask WarpPlayersInRangeAsync(CancellationToken cancellationToken)
+    {
+        this.CollectPlayersInRange();
+        foreach (var player in this._playersInRange)
         {
-            _ = Task.Run(async () =>
+            if (cancellationToken.IsCancellationRequested)
             {
-                try
-                {
-                    await this.DisposeAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    this._logger.LogError(ex, "Error disposing GateNpc.");
-                }
-            });
+                return;
+            }
+
+            if (await this.TryWarpPlayerAsync(player).ConfigureAwait(false))
+            {
+                this.TriggerSelfDispose();
+                return;
+            }
+        }
+    }
+
+    private async ValueTask<bool> TryWarpPlayerAsync(Player player)
+    {
+        var characterId = player.SelectedCharacter?.Id;
+        if ((characterId.HasValue && this._enteredCharacterIds.Contains(characterId.Value))
+            || this._enteredPlayers.Contains(player))
+        {
+            return false;
+        }
+
+        this._logger.LogInformation("Player {player} passes the gate ({enterCount})", player, this._enterCount);
+        if (!await player.TryWarpToAsync(this.TargetGate).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (characterId.HasValue)
+        {
+            this._enteredCharacterIds.Add(characterId.Value);
+        }
+
+        this._enteredPlayers.Add(player);
+        this._enterCount++;
+        if (this._enterCount < this.SummonedBy.GameContext.Configuration.MaximumPartySize)
+        {
+            return false;
+        }
+
+        this._logger.LogInformation(
+            "Closing the gate, maximum entrances reached ({enterCount})",
+            this._enterCount);
+        return true;
+    }
+
+    private void CollectPlayersInRange()
+    {
+        this._playersInRange.Clear();
+        if (this.SummonedBy.Party is not { } party)
+        {
+            if (this.IsPlayerInRange(this.SummonedBy))
+            {
+                this._playersInRange.Add(this.SummonedBy);
+            }
+
+            return;
+        }
+
+        if (party.PartyList is IPartyMember[] members)
+        {
+            this.AddPlayersInRange(members);
+            return;
+        }
+
+        var partyList = party.PartyList;
+        for (var i = 0; i < partyList.Count; i++)
+        {
+            if (partyList[i] is Player player && this.IsPlayerInRange(player))
+            {
+                this._playersInRange.Add(player);
+            }
+        }
+    }
+
+    private void AddPlayersInRange(IPartyMember[] members)
+    {
+        foreach (var member in members)
+        {
+            if (member is Player player && this.IsPlayerInRange(player))
+            {
+                this._playersInRange.Add(player);
+            }
+        }
+    }
+
+    private void StopScheduleFireAndForget()
+    {
+        var registration = Interlocked.Exchange(ref this._registration, null);
+        if (registration is not null)
+        {
+            _ = registration.Stop();
+        }
+    }
+
+    private void TriggerSelfDispose()
+    {
+        if (Interlocked.Exchange(ref this._selfDisposeTriggered, 1) != 0)
+        {
+            return;
+        }
+
+        this.StopScheduleFireAndForget();
+        _ = Task.Run(this.DisposeSafelyAsync);
+    }
+
+    private async Task DisposeSafelyAsync()
+    {
+        try
+        {
+            await this.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this._logger.LogError(ex, "Error disposing GateNpc.");
         }
     }
 
