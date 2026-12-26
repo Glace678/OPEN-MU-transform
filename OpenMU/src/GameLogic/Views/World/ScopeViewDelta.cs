@@ -7,6 +7,7 @@ internal sealed class ScopeViewDelta
 {
     private readonly List<IObservable> _subscribe = [];
     private readonly List<IObservable> _unsubscribe = [];
+    private readonly List<ILocateable> _disposedArrivals = [];
     private readonly List<ILocateable> _left = [];
     private readonly List<ushort> _dropIds = [];
     private readonly List<Player> _players = [];
@@ -47,16 +48,33 @@ internal sealed class ScopeViewDelta
         }
     }
 
+    internal IReadOnlyList<ILocateable> DisposedArrivals => this._disposedArrivals;
+
     internal async ValueTask SyncEdgesAsync(IWorldObserver observer)
     {
         foreach (var target in this._unsubscribe)
         {
-            await target.RemoveObserverAsync(observer).ConfigureAwait(false);
+            try
+            {
+                await target.RemoveObserverAsync(observer).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Disposed targets already released their observers.
+            }
         }
 
         foreach (var target in this._subscribe)
         {
-            await target.AddObserverAsync(observer).ConfigureAwait(false);
+            try
+            {
+                await target.AddObserverAsync(observer).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Target was disposed between bucket snapshot and delivery.
+                this.PruneDisposedArrival(target);
+            }
         }
     }
 
@@ -107,12 +125,27 @@ internal sealed class ScopeViewDelta
     {
         this._subscribe.Clear();
         this._unsubscribe.Clear();
+        this._disposedArrivals.Clear();
         this._left.Clear();
         this._dropIds.Clear();
         this._players.Clear();
         this._npcs.Clear();
         this._items.Clear();
         this._money.Clear();
+    }
+
+    private void PruneDisposedArrival(IObservable target)
+    {
+        if (target is ILocateable locateable)
+        {
+            this._disposedArrivals.Add(locateable);
+        }
+
+        switch (target)
+        {
+            case Player player: this._players.Remove(player); break;
+            case NonPlayerCharacter npc: this._npcs.Remove(npc); break;
+        }
     }
 
     private static IReadOnlyList<T> Values<T>(List<T> values) where T : class
