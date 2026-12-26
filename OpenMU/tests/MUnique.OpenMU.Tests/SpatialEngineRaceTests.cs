@@ -392,6 +392,171 @@ public sealed class SpatialEngineRaceTests
         (game as IDisposable)?.Dispose();
     }
 
+    /// <summary>Verifies every respawn CTS is deterministically disposed across kill/cancel and respawn cycles.</summary>
+    [Test]
+    public async Task RespawnCancellationSourcesAreDisposedAcrossKillCancelAndRespawnCyclesAsync()
+    {
+        var ctsField = typeof(AttackableNpcBase).GetField(
+            "_respawnCancellation",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var game = GameContextTestHelper.CreateGameContext();
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var fighter = new SpatialLoadBenchmark.Fighter(map, new(40, 40), 8);
+        var def = new MonsterDefinition
+        {
+            ObjectKind = NpcObjectKind.Monster,
+            AttackDelay = TimeSpan.FromSeconds(5),
+            RespawnDelay = TimeSpan.FromSeconds(30),
+            ViewRange = 12,
+            AttackRange = 1,
+        };
+        var monster = CreateRespawnTestMonster(game, map, def);
+        monster.Initialize();
+        await map.AddAsync(monster).ConfigureAwait(false);
+        await map.AddAsync(fighter).ConfigureAwait(false);
+
+        var captured = new List<CancellationTokenSource>(120);
+        for (int cycle = 0; cycle < 100; cycle++)
+        {
+            await monster.ReflectDamageAsync(fighter, 99).ConfigureAwait(false);
+            Assert.That(monster.IsAlive, Is.False);
+            var cts = (CancellationTokenSource?)ctsField.GetValue(monster);
+            Assert.That(cts, Is.Not.Null);
+            captured.Add(cts!);
+            monster.CancelRespawn();
+            await map.InitRespawnAsync(monster).ConfigureAwait(false);
+            monster.Initialize();
+            await map.AddAsync(monster).ConfigureAwait(false);
+        }
+
+        def.RespawnDelay = TimeSpan.FromMilliseconds(15);
+        for (int cycle = 0; cycle < 20; cycle++)
+        {
+            await monster.ReflectDamageAsync(fighter, 99).ConfigureAwait(false);
+            if (ctsField.GetValue(monster) is CancellationTokenSource cts)
+            {
+                captured.Add(cts);
+            }
+
+            for (int wait = 0; (!monster.IsAlive || ctsField.GetValue(monster) is not null) && wait < 200; wait++)
+            {
+                await Task.Delay(5).ConfigureAwait(false);
+            }
+
+            Assert.That(monster.IsAlive, Is.True);
+            Assert.That(ctsField.GetValue(monster), Is.Null);
+        }
+
+        await Task.Delay(30).ConfigureAwait(false);
+        foreach (var cts in captured)
+        {
+            Assert.Throws<ObjectDisposedException>(() => _ = cts.Token);
+        }
+
+        await map.RemoveAsync(monster).ConfigureAwait(false);
+        await monster.DisposeAsync().ConfigureAwait(false);
+        await map.RemoveAsync(fighter).ConfigureAwait(false);
+        (game as IDisposable)?.Dispose();
+    }
+
+    /// <summary>Races ScheduleRespawn against GameMap.RemoveAsync, CancelRespawn, and Dispose without leaks or ODE.</summary>
+    [Test]
+    public async Task ConcurrentScheduleRespawnRemoveAndDisposeNeverLeaksOrThrowsAsync()
+    {
+        var ctsField = typeof(AttackableNpcBase).GetField(
+            "_respawnCancellation",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var game = GameContextTestHelper.CreateGameContext();
+        var map = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var fighter = new SpatialLoadBenchmark.Fighter(map, new(40, 40), 8);
+        await map.AddAsync(fighter).ConfigureAwait(false);
+
+        var def = new MonsterDefinition
+        {
+            ObjectKind = NpcObjectKind.Monster,
+            AttackDelay = TimeSpan.FromSeconds(5),
+            RespawnDelay = TimeSpan.FromMilliseconds(10),
+            ViewRange = 12,
+            AttackRange = 1,
+        };
+        var captured = new List<CancellationTokenSource>(200);
+        for (int iteration = 0; iteration < 200; iteration++)
+        {
+            var monster = CreateRespawnTestMonster(game, map, def);
+            monster.Initialize();
+            await map.AddAsync(monster).ConfigureAwait(false);
+            var id = monster.Id;
+
+            using var gate = new ManualResetEventSlim(false);
+            var killTask = Task.Run(async () =>
+            {
+                gate.Wait();
+                await monster.ReflectDamageAsync(fighter, 99).ConfigureAwait(false);
+            });
+            var removeTask = Task.Run(async () =>
+            {
+                gate.Wait();
+                await map.RemoveAsync(monster).ConfigureAwait(false);
+                if ((iteration & 1) == 0)
+                {
+                    await monster.DisposeAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    monster.Dispose();
+                }
+            });
+            var cancelTask = Task.Run(() =>
+            {
+                gate.Wait();
+                if (ctsField.GetValue(monster) is CancellationTokenSource cts)
+                {
+                    lock (captured) { captured.Add(cts); }
+                }
+
+                monster.CancelRespawn();
+            });
+
+            gate.Set();
+            await Task.WhenAll(killTask, removeTask, cancelTask).WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            Assert.That(ctsField.GetValue(monster), Is.Null);
+            Assert.That(map.GetObject(id), Is.Null);
+            Assert.That(monster.NewBucket, Is.Null);
+        }
+
+        await Task.Delay(40).ConfigureAwait(false);
+        foreach (var cts in captured)
+        {
+            Assert.Throws<ObjectDisposedException>(() => _ = cts.Token);
+        }
+
+        await map.RemoveAsync(fighter).ConfigureAwait(false);
+        (game as IDisposable)?.Dispose();
+    }
+
+    private static Monster CreateRespawnTestMonster(IGameContext game, GameMap map, MonsterDefinition def)
+    {
+        var spawn = new MonsterSpawnArea
+        {
+            MonsterDefinition = def,
+            GameMap = map.Definition,
+            X1 = 40,
+            X2 = 40,
+            Y1 = 40,
+            Y2 = 40,
+            MaximumHealthOverride = 5,
+            SpawnTrigger = SpawnTrigger.Automatic,
+        };
+        return new Monster(
+            spawn,
+            def,
+            map,
+            NullDropGenerator.Instance,
+            new NullMonsterIntelligence(),
+            game.PlugInManager,
+            game.PathFinderPool);
+    }
+
     private sealed class HeldAi : BasicMonsterIntelligence
     {
         internal bool HasTarget => this.CurrentTarget is not null;
