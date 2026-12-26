@@ -90,6 +90,8 @@ bool SEASON3B::CNewUIChatLogWindow::RenderMessages()
         return false;
 
     const auto viewport = ChatViewport();
+    const auto layoutKey = m_rows.front().LayoutKey();
+    const int pixelHeight = static_cast<int>((SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING) * layoutKey.scaleY);
     EnableAlphaTest();
     for (int i = viewport.FirstRow(); i <= viewport.lastRow && i < static_cast<int>(rows->size()); ++i)
     {
@@ -98,7 +100,15 @@ bool SEASON3B::CNewUIChatLogWindow::RenderMessages()
         if (row.displayText.empty() || !SetRowStyle(row, pointed))
             continue;
         const auto bounds = viewport.RowRect(i, row.width);
-        UI::Chat::DrawCachedChatRow(row, bounds);
+        auto glyphs = row.glyphs;
+        if (!glyphs)
+        {
+            const bool bold = row.style == TYPE_GM_MESSAGE;
+            const Core::Text::LabelFont font{bold ? layoutKey.boldHeight : layoutKey.regularHeight, bold};
+            const int pixelBoxWidth = static_cast<int>(row.width * layoutKey.scaleX);
+            glyphs = m_glyphCache.Acquire(layoutKey, row.displayText, font, row.inkPixels, pixelBoxWidth, pixelHeight);
+        }
+        UI::Chat::DrawCachedChatRow(bounds, glyphs);
     }
     DisableAlphaBlend();
     return true;
@@ -286,12 +296,7 @@ std::vector<UI::Chat::ChatRow> SEASON3B::CNewUIChatLogWindow::LayoutMessage(cons
     const auto measure = [font](const wchar_t* text, std::size_t size) {
         return Core::Text::MeasureLabel({text, size}, font);
     };
-    auto rows = UI::Chat::ChatRowLayoutCache::Prepare(source.sender, source.text, source.style, key, measure);
-    const int pixelHeight = static_cast<int>((SCROLL_MIDDLE_PART_HEIGHT - FONT_LEADING) * key.scaleY);
-    for (auto& row : rows)
-        row.glyphs = UI::Chat::BuildChatGlyphRun(row.displayText, font, row.inkPixels,
-                                               static_cast<int>(row.width * key.scaleX), pixelHeight);
-    return rows;
+    return UI::Chat::ChatRowLayoutCache::Prepare(source.sender, source.text, source.style, key, measure);
 }
 
 void SEASON3B::CNewUIChatLogWindow::RefreshMessageLayout()
@@ -311,6 +316,7 @@ void SEASON3B::CNewUIChatLogWindow::RefreshMessageLayout()
     };
     for (auto& channel : m_rows)
         channel.RefreshLayout(key, layout);
+    m_glyphCache.InvalidateIfLayoutChanged(key);
     Scrolling(static_cast<int>(GetNumberOfLines(GetCurrentMsgType())) - 1 - fromEnd);
 }
 
@@ -596,6 +602,7 @@ void SEASON3B::CNewUIChatLogWindow::ClearAll()
         Clear((MESSAGE_TYPE)i);
     }
 
+    m_glyphCache.Clear();
     m_iCurrentRenderEndLine = -1;
 }
 
