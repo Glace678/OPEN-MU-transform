@@ -1,4 +1,4 @@
-﻿// <copyright file="ChatUnbanCharChatCommandPlugIn.cs" company="MUnique">
+// <copyright file="ChatUnbanCharChatCommandPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -17,7 +17,8 @@ using MUnique.OpenMU.PlugIns;
     Description = nameof(PlugInResources.ChatUnbanCharChatCommandPlugIn_Description),
     ResourceType = typeof(PlugInResources))]
 [ChatCommandHelp(Command, typeof(ChatUnbanCharChatCommandArgs), CharacterStatus.GameMaster)]
-public class ChatUnbanCharChatCommandPlugIn : ChatCommandPlugInBase<ChatUnbanCharChatCommandArgs>
+public class ChatUnbanCharChatCommandPlugIn
+    : ChatCommandPlugInBase<ChatUnbanCharChatCommandArgs>, ICoordinatesCommandParticipants
 {
     private const string Command = "/chatunban";
 
