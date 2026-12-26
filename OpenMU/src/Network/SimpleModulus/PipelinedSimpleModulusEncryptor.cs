@@ -1,4 +1,4 @@
-﻿// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
+// <copyright file="PipelinedSimpleModulusEncryptor.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -77,7 +77,25 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
     /// <inheritdoc />
     protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
-        packet.Slice(0, this.HeaderBuffer.Length).CopyTo(this.HeaderBuffer);
+        var headerBytesToCopy = (int)Math.Min(packet.Length, this.HeaderBuffer.Length);
+        packet.Slice(0, headerBytesToCopy).CopyTo(this.HeaderBuffer);
+        this.HeaderBuffer.AsSpan(headerBytesToCopy).Clear();
+
+        var headerSize = this.HeaderBuffer.GetPacketHeaderSize();
+        if (headerSize == 0 || packet.Length < headerSize)
+        {
+            throw new ArgumentException(
+                $"The packet is too short or has an invalid header ({packet.Length} bytes).",
+                nameof(packet));
+        }
+
+        var packetSize = this.HeaderBuffer.GetPacketSize();
+        if (packetSize < headerSize || packet.Length < packetSize)
+        {
+            throw new ArgumentException(
+                $"The packet is truncated ({packet.Length} bytes, declared {packetSize} bytes).",
+                nameof(packet));
+        }
 
         if (this.HeaderBuffer[0] < 0xC3)
         {
