@@ -1041,6 +1041,187 @@ public sealed class SpatialEngineRaceTests
         public override void WriteLine(string? message) => this.Write(message);
     }
 
+    /// <summary>Verifies cross-map summon transfer drains in-flight old-map AI ticks before new-map ticks start.</summary>
+    [Test]
+    public async Task CrossMapSummonTransferDrainsOldMapBeforeNewMapTicksAsync()
+    {
+        var game = GameContextTestHelper.CreateGameContext();
+        var mapA = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var mapB = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var fighterA = new SpatialLoadBenchmark.Fighter(mapA, new(40, 40), 8);
+        var fighterB = new SpatialLoadBenchmark.Fighter(mapB, new(40, 40), 8);
+        var def = new MonsterDefinition
+        {
+            ObjectKind = NpcObjectKind.Monster,
+            AttackDelay = TimeSpan.FromMilliseconds(5),
+            ViewRange = 12,
+            AttackRange = 3,
+        };
+        var spawn = new MonsterSpawnArea
+        {
+            MonsterDefinition = def,
+            GameMap = mapA.Definition,
+            X1 = 40,
+            X2 = 40,
+            Y1 = 40,
+            Y2 = 40,
+            MaximumHealthOverride = 100,
+        };
+        var ai = new CrossMapTrackingAi(mapA, mapB);
+        var summon = new Monster(
+            spawn, def, mapA, NullDropGenerator.Instance, ai, game.PlugInManager, game.PathFinderPool);
+        summon.Initialize();
+        var playerSummon = new PlayerSummon(null!);
+        typeof(PlayerSummon).GetProperty(nameof(PlayerSummon.Current))!
+            .SetValue(playerSummon, ((Monster, INpcIntelligence)?)(summon, ai));
+
+        await mapA.AddAsync(summon).ConfigureAwait(false);
+        summon.OnSpawn();
+        await mapA.AddAsync(fighterA).ConfigureAwait(false);
+        await ai.EnteredMapA.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // Removing the owner first triggers synchronous Pause() via OnLastCombatObserverRemoved;
+        // RemoveFromMapAsync must still wait for the in-flight MapA tick to drain.
+        await mapA.RemoveAsync(fighterA).ConfigureAwait(false);
+        var removeTask = playerSummon.RemoveFromMapAsync(mapA).AsTask();
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.That(removeTask.IsCompleted, Is.False);
+
+        ai.ReleaseMapA.TrySetResult();
+        await removeTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        ai.MarkRemovedFromMapA();
+
+        await mapB.AddAsync(fighterB).ConfigureAwait(false);
+        await playerSummon.AddToMapAsync(mapB).ConfigureAwait(false);
+        await ai.EnteredMapB.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        Assert.That(ai.MapATickWasCancelled, Is.True);
+        Assert.That(ai.MapATicksAfterRemove, Is.Zero);
+        Assert.That(ai.OverlapCount, Is.Zero);
+        Assert.That(ai.MapBTicks, Is.GreaterThanOrEqualTo(1));
+
+        await mapA.AiScheduler.StopAsync().ConfigureAwait(false);
+        await mapB.AiScheduler.StopAsync().ConfigureAwait(false);
+        await summon.DisposeAsync().ConfigureAwait(false);
+        (game as IDisposable)?.Dispose();
+    }
+
+    /// <summary>Verifies stale map replacement on Start and non-deadlocking reentrant StopAsync.</summary>
+    [Test]
+    public async Task AiScheduleBindingReplacesStaleMapAndHandlesReentrantStopAsync()
+    {
+        var mapA = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var mapB = new GameMap(new GameMapDefinition(), TimeSpan.FromSeconds(5), 8);
+        var def = new MonsterDefinition { AttackDelay = TimeSpan.FromMilliseconds(5) };
+        var npc = new NonPlayerCharacter(new(), def, mapA) { Id = 1 };
+
+        var mapATick = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mapBTick = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken mapAToken = default;
+        var binding = new AiScheduleBinding(token =>
+        {
+            if (mapATick.TrySetResult(token))
+            {
+                mapAToken = token;
+            }
+            else if (mapAToken != default && token != mapAToken)
+            {
+                mapBTick.TrySetResult(token);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+
+        binding.Start(npc);
+        var initialToken = await mapATick.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        npc.CurrentMap = mapB;
+        binding.Start(npc);
+        var mapBToken = await mapBTick.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(initialToken.IsCancellationRequested, Is.True);
+        Assert.That(mapBToken.IsCancellationRequested, Is.False);
+        await binding.StopAsync(permanently: true).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        Assert.That(mapBToken.IsCancellationRequested, Is.True);
+
+        var reentrantDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reentrantCalls = 0;
+        AiScheduleBinding? reentrantBinding = null;
+        reentrantBinding = new AiScheduleBinding(async token =>
+        {
+            Interlocked.Increment(ref reentrantCalls);
+            await reentrantBinding!.StopAsync().ConfigureAwait(false);
+            reentrantDone.TrySetResult(token.IsCancellationRequested);
+        });
+
+        reentrantBinding.Start(npc);
+        bool cancelled = await reentrantDone.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.That(cancelled, Is.True);
+        Assert.That(reentrantCalls, Is.EqualTo(1));
+
+        await mapA.AiScheduler.StopAsync().ConfigureAwait(false);
+        await mapB.AiScheduler.StopAsync().ConfigureAwait(false);
+    }
+
+    private sealed class CrossMapTrackingAi(GameMap mapA, GameMap mapB) : BasicMonsterIntelligence
+    {
+        private int _inFlight;
+        private int _removedFromMapA;
+        private int _mapATicksAfterRemove;
+        private int _mapBTicks;
+        private int _overlapCount;
+
+        internal TaskCompletionSource EnteredMapA { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource ReleaseMapA { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource EnteredMapB { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal bool MapATickWasCancelled { get; private set; }
+
+        internal int MapATicksAfterRemove => Volatile.Read(ref this._mapATicksAfterRemove);
+
+        internal int MapBTicks => Volatile.Read(ref this._mapBTicks);
+
+        internal int OverlapCount => Volatile.Read(ref this._overlapCount);
+
+        internal void MarkRemovedFromMapA() => Volatile.Write(ref this._removedFromMapA, 1);
+
+        protected override async ValueTask<bool> CanAttackAsync()
+        {
+            if (Interlocked.Increment(ref this._inFlight) > 1)
+            {
+                Interlocked.Increment(ref this._overlapCount);
+            }
+
+            try
+            {
+                if (ReferenceEquals(this.Monster.CurrentMap, mapA))
+                {
+                    if (Volatile.Read(ref this._removedFromMapA) == 1)
+                    {
+                        Interlocked.Increment(ref this._mapATicksAfterRemove);
+                    }
+
+                    this.EnteredMapA.TrySetResult();
+                    await this.ReleaseMapA.Task.ConfigureAwait(false);
+                    this.MapATickWasCancelled = this.TickCancellation.IsCancellationRequested;
+                }
+                else if (ReferenceEquals(this.Monster.CurrentMap, mapB))
+                {
+                    Interlocked.Increment(ref this._mapBTicks);
+                    this.EnteredMapB.TrySetResult();
+                }
+
+                return false;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref this._inFlight);
+            }
+        }
+    }
+
     private sealed class HeldAi : BasicMonsterIntelligence
     {
         internal bool HasTarget => this.CurrentTarget is not null;

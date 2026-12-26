@@ -9,36 +9,126 @@ using System.Threading;
 /// <summary>A cancelable observation/life epoch. Old continuations never take over a newer epoch.</summary>
 internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
 {
+    private static readonly AsyncLocal<AiScheduleBinding?> ExecutingBinding = new();
+
     private readonly object _gate = new();
     private MapAiScheduler.Registration? _current;
+    private GameMap? _boundMap;
+    private Task _draining = Task.CompletedTask;
     private int _executing;
     private bool _disposed;
 
     internal void Start(NonPlayerCharacter npc)
     {
+        MapAiScheduler.Registration? stale = null;
+        TaskCompletionSource? stopping = null;
         lock (this._gate)
         {
-            if (this._current is null && !this._disposed && !npc.IsDisposing && !npc.IsDisposed)
+            if (this._disposed || npc.IsDisposing || npc.IsDisposed)
             {
-                this._current = npc.CurrentMap.AiScheduler.Schedule(npc.Id, npc.Definition.AttackDelay, this.RunAsync);
+                return;
             }
+
+            if (this._current is not null)
+            {
+                if (ReferenceEquals(this._boundMap, npc.CurrentMap))
+                {
+                    return;
+                }
+
+                stale = this._current;
+                this._current = null;
+                this._boundMap = null;
+                stopping = this.TrackPendingStopLocked();
+            }
+
+            this._boundMap = npc.CurrentMap;
+            this._current = npc.CurrentMap.AiScheduler.Schedule(npc.Id, npc.Definition.AttackDelay, this.RunAsync);
+        }
+
+        if (stale is not null)
+        {
+            CompleteStop(stale, stopping!);
         }
     }
 
     internal void Stop(bool permanently = false)
     {
+        _ = this.StopAsync(permanently);
+    }
+
+    internal Task StopAsync(bool permanently = false)
+    {
         MapAiScheduler.Registration? old;
+        TaskCompletionSource? stopping = null;
+        Task drain;
         lock (this._gate)
         {
             this._disposed |= permanently;
             old = this._current;
             this._current = null;
+            this._boundMap = null;
+            if (old is not null)
+            {
+                stopping = this.TrackPendingStopLocked();
+            }
+
+            if (this._draining.IsCompleted)
+            {
+                this._draining = Task.CompletedTask;
+            }
+
+            drain = this._draining;
         }
 
         if (old is not null)
         {
-            _ = old.Stop();
+            CompleteStop(old, stopping!);
         }
+
+        // A tick callback can trigger a map transfer or pause on its own binding; cancel without self-deadlock.
+        return ReferenceEquals(ExecutingBinding.Value, this) ? Task.CompletedTask : drain;
+    }
+
+    private TaskCompletionSource TrackPendingStopLocked()
+    {
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        this._draining = this._draining.IsCompleted
+            ? stopping.Task
+            : Task.WhenAll(this._draining, stopping.Task);
+        return stopping;
+    }
+
+    private static void CompleteStop(MapAiScheduler.Registration registration, TaskCompletionSource stopping)
+    {
+        Task stopTask;
+        try
+        {
+            stopTask = registration.Stop();
+        }
+        catch
+        {
+            stopping.TrySetResult();
+            throw;
+        }
+
+        if (stopTask.IsCompleted)
+        {
+            _ = stopTask.Exception;
+            stopping.TrySetResult();
+            return;
+        }
+
+        _ = stopTask.ContinueWith(
+            static (task, state) =>
+            {
+                _ = task.Exception;
+                ((TaskCompletionSource)state!).TrySetResult();
+            },
+            stopping,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private async ValueTask RunAsync(CancellationToken token)
@@ -48,6 +138,8 @@ internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
             return;
         }
 
+        var previous = ExecutingBinding.Value;
+        ExecutingBinding.Value = this;
         try
         {
             if (!token.IsCancellationRequested)
@@ -57,6 +149,7 @@ internal sealed class AiScheduleBinding(Func<CancellationToken, ValueTask> tick)
         }
         finally
         {
+            ExecutingBinding.Value = previous;
             Volatile.Write(ref this._executing, 0);
         }
     }

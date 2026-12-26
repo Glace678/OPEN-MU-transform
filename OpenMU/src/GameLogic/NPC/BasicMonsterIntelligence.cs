@@ -1,4 +1,4 @@
-﻿// <copyright file="BasicMonsterIntelligence.cs" company="MUnique">
+// <copyright file="BasicMonsterIntelligence.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -66,6 +66,15 @@ public class BasicMonsterIntelligence : INpcIntelligence, IDisposable
     public void Pause()
     {
         this._schedule.Stop();
+        Volatile.Write(ref this._target, null);
+    }
+
+    /// <summary>
+    /// Stops scheduled AI ticks and waits for any in-flight tick to finish.
+    /// </summary>
+    internal async Task PauseAsync()
+    {
+        await this._schedule.StopAsync().ConfigureAwait(false);
         Volatile.Write(ref this._target, null);
     }
 
