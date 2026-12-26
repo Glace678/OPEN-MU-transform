@@ -150,6 +150,11 @@ if(NOT WIN32)
     )
 endif()
 
+mu_add_test(
+    NAME core_window_input_scale_tests
+    SOURCES WindowInputScaleTests.cpp
+)
+
 find_package(Threads REQUIRED)
 mu_add_test(
     NAME core_startup_lifecycle_tests
