@@ -23,6 +23,62 @@ using MUnique.OpenMU.Persistence;
 
 internal sealed partial class BotNavigator
 {
+    /// <summary>Gets the number of available travel pathfinder semaphore permits.</summary>
+    internal static int AvailableTravelPathFinderPermits => TravelPathFinderPool.CurrentCount;
+
+    /// <summary>Gets the number of idle pathfinders currently stored in the travel pool.</summary>
+    internal static int PooledTravelPathFinderCount => TravelPathFinders.Count;
+
+    /// <summary>
+    /// Leases a pooled travel pathfinder, resolves a route across <paramref name="aiGrid"/>, and resets the
+    /// pathfinder before returning it to the pool so closed terrain grids and expanded frontiers are released.
+    /// </summary>
+    /// <param name="start">The starting coordinate.</param>
+    /// <param name="destination">The target coordinate.</param>
+    /// <param name="aiGrid">The terrain AI grid to search.</param>
+    /// <param name="cancellationToken">Token used to cancel pool waiting and path search.</param>
+    /// <returns>The resolved path nodes, or <see langword="null"/> if no route was found.</returns>
+    internal static async ValueTask<IList<PathResultNode>?> FindTravelPathAsync(
+        Point start,
+        Point destination,
+        byte[,] aiGrid,
+        CancellationToken cancellationToken)
+    {
+        // Observe the navigator's shutdown token while queuing for a shared pathfinder: on disposal the
+        // wait is abandoned at once (the OperationCanceledException is expected and handled in
+        // SafeEvaluateAsync) instead of holding the tick until a finder frees up.
+        await TravelPathFinderPool.WaitAsync(cancellationToken).ConfigureAwait(false);
+        PathFinder? finder = null;
+        IList<PathResultNode>? path;
+        try
+        {
+            if (!TravelPathFinders.TryTake(out finder))
+            {
+                finder = CreateTravelPathFinder();
+            }
+
+            path = finder.FindPath(start, destination, aiGrid, true, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (finder is not null)
+                {
+                    finder.ResetPathFinder();
+                    TravelPathFinders.Add(finder);
+                }
+            }
+            finally
+            {
+                TravelPathFinderPool.Release();
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return path;
+    }
+
     private static PathFinder CreateTravelPathFinder()
     {
         return new PathFinder(new FullGridNetwork(true))
@@ -68,32 +124,8 @@ internal sealed partial class BotNavigator
 
         this._travelPath = null;
 
-        IList<PathResultNode>? path;
-
-        // Observe the navigator's shutdown token while queuing for a shared pathfinder: on disposal the
-        // wait is abandoned at once (the OperationCanceledException is expected and handled in
-        // SafeEvaluateAsync) instead of holding the tick until a finder frees up.
-        await TravelPathFinderPool.WaitAsync(cancellationToken).ConfigureAwait(false);
-        PathFinder? finder = null;
-        try
-        {
-            if (!TravelPathFinders.TryTake(out finder))
-            {
-                finder = CreateTravelPathFinder();
-            }
-
-            finder.ResetPathFinder();
-            path = finder.FindPath(position, destination, map.Terrain.AIgrid, true);
-        }
-        finally
-        {
-            if (finder is not null)
-            {
-                TravelPathFinders.Add(finder);
-            }
-
-            TravelPathFinderPool.Release();
-        }
+        var path = await FindTravelPathAsync(position, destination, map.Terrain.AIgrid, cancellationToken)
+            .ConfigureAwait(false);
 
         if (path is null || path.Count == 0)
         {
