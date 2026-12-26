@@ -232,21 +232,42 @@ public static partial class AttackableExtensions
             return skillAttributes;
         }
 
-        var baseSkills = new List<Skill> { skill };
-        baseSkills.AddRange(skillEntry.Skill.GetBaseSkills());
-
-        if (baseSkills.All(s => s.AttributeRelationships.Count == 0))
+        var current = skill;
+        while (current is not null && current.AttributeRelationships.Count == 0)
         {
-            return skillAttributes;
+            current = current.MasterDefinition?.ReplacedSkill;
         }
 
-        skillAttributes = skillEntry.Attributes = new AttributeSystem([], [], []);
+        if (current is null)
+        {
+            return null;
+        }
+
+        return CreateSkillAttributes(skillEntry, current, attackerSystem);
+    }
+
+    private static IAttributeSystem CreateSkillAttributes(
+        SkillEntry skillEntry,
+        Skill firstSkillWithRelationships,
+        IAttributeSystem attackerSystem)
+    {
+        var skillAttributes = skillEntry.Attributes = new AttributeSystem([], [], []);
         var levelElement = new SimpleElement(skillEntry.Level, AggregateType.AddRaw);
         skillEntry.PropertyChanged += (_, _) => levelElement.Value = skillEntry.Level;
         skillAttributes.AddElement(levelElement, Stats.SkillLevel);
-        foreach (var relationship in baseSkills.SelectMany(s => s.AttributeRelationships))
+
+        var current = firstSkillWithRelationships;
+        while (current is not null)
         {
-            skillAttributes.AddAttributeRelationship(relationship, attackerSystem, relationship.AggregateType);
+            if (current.AttributeRelationships.Count > 0)
+            {
+                foreach (var relationship in current.AttributeRelationships)
+                {
+                    skillAttributes.AddAttributeRelationship(relationship, attackerSystem, relationship.AggregateType);
+                }
+            }
+
+            current = current.MasterDefinition?.ReplacedSkill;
         }
 
         return skillAttributes;
