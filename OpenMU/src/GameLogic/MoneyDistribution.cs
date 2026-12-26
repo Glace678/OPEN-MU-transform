@@ -107,7 +107,7 @@ internal static class MoneyDistribution
             }
             else
             {
-                forfeited += share.Amount;
+                forfeited = SaturatingAdd(forfeited, share.Amount);
             }
         }
 
@@ -132,7 +132,7 @@ internal static class MoneyDistribution
         var unpaidAmounts = new uint[eligible.Count];
         for (int i = 0; i < eligible.Count; i++)
         {
-            unpaidAmounts[i] = eligible[i].Amount + extra[i];
+            unpaidAmounts[i] = SaturatingAdd(eligible[i].Amount, extra[i]);
         }
 
         var rejectedIndices = new HashSet<int>();
@@ -155,7 +155,7 @@ internal static class MoneyDistribution
                 else
                 {
                     rejectedIndices.Add(i);
-                    newlyForfeited += toPay;
+                    newlyForfeited = SaturatingAdd(newlyForfeited, toPay);
                 }
             }
 
@@ -186,8 +186,14 @@ internal static class MoneyDistribution
 
         // The rate is applied in double precision: a float multiplication would round money amounts
         // above the ~16.7M the float mantissa can represent exactly, before the cast to long.
-        var scaled = (long)(amount * (double)(player.Attributes?[Stats.MoneyAmountRate] ?? 1.0f));
-        return scaled > 0 && TryPayExact(player, (uint)Math.Min(scaled, int.MaxValue));
+        double rate = player.Attributes?[Stats.MoneyAmountRate] ?? 1.0f;
+        if (!double.IsFinite(rate) || rate <= 0)
+        {
+            return false;
+        }
+
+        var scaled = (long)Math.Clamp(amount * rate, 0.0, int.MaxValue);
+        return scaled > 0 && TryPayExact(player, (uint)scaled);
     }
 
     /// <summary>Attempts a direct amount, applying the same backpack limit as legacy pickups.</summary>
@@ -215,7 +221,7 @@ internal static class MoneyDistribution
     /// <summary>
     /// Splits an amount proportionally to the given weights. When all weights are zero, it's split equally.
     /// </summary>
-    private static uint[] SplitByWeight(uint amount, IReadOnlyList<long> weights)
+    internal static uint[] SplitByWeight(uint amount, IReadOnlyList<long> weights)
     {
         var result = new uint[weights.Count];
         if (weights.Count == 0 || amount == 0)
@@ -223,19 +229,19 @@ internal static class MoneyDistribution
             return result;
         }
 
-        long totalWeight = 0;
+        UInt128 totalWeight = 0;
         foreach (var weight in weights)
         {
-            totalWeight += Math.Max(0, weight);
+            totalWeight += (UInt128)Math.Max(0L, weight);
         }
 
-        var remainders = new long[weights.Count];
+        var remainders = new UInt128[weights.Count];
         uint distributed = 0;
         for (int i = 0; i < weights.Count; i++)
         {
             if (totalWeight > 0)
             {
-                var numerator = (long)amount * Math.Max(0, weights[i]);
+                var numerator = (UInt128)amount * (UInt128)Math.Max(0L, weights[i]);
                 result[i] = (uint)(numerator / totalWeight);
                 remainders[i] = numerator % totalWeight;
             }
@@ -291,7 +297,11 @@ internal static class MoneyDistribution
         var redistributed = SplitByWeight(newlyForfeited, remainingWeights);
         for (int j = 0; j < remainingIndices.Count; j++)
         {
-            unpaidAmounts[remainingIndices[j]] += redistributed[j];
+            var index = remainingIndices[j];
+            unpaidAmounts[index] = SaturatingAdd(unpaidAmounts[index], redistributed[j]);
         }
     }
+
+    private static uint SaturatingAdd(uint left, uint right) =>
+        (uint)Math.Min((ulong)left + right, uint.MaxValue);
 }

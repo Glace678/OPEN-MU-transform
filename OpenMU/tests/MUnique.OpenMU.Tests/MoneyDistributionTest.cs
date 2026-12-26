@@ -4,6 +4,7 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Numerics;
 using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.AttributeSystem;
 using MUnique.OpenMU.GameLogic;
@@ -226,6 +227,292 @@ public class MoneyDistributionTest
         Assert.That(await money.TryPickUpByAsync(first).ConfigureAwait(false), Is.False);
         Assert.That(first.Money, Is.EqualTo(100));
         Assert.That(second.Money, Is.EqualTo(100));
+    }
+
+    /// <summary>
+    /// Tests that <see cref="MoneyDistribution.SplitByWeight"/> does not overflow 64-bit arithmetic
+    /// when multiplying large amounts by large weights.
+    /// </summary>
+    [Test]
+    public void SplitByWeightDoesNotOverflowOnLargeAmountAndWeights()
+    {
+        var shares = MoneyDistribution.SplitByWeight(2_000_000_000u, [5_000_000_000L, 5_000_000_000L]);
+
+        Assert.That(shares, Is.EqualTo(new[] { 1_000_000_000u, 1_000_000_000u }));
+        Assert.That(SumShares(shares), Is.EqualTo(2_000_000_000UL));
+
+        var maxShares = MoneyDistribution.SplitByWeight(uint.MaxValue, [long.MaxValue, long.MaxValue]);
+
+        Assert.That(maxShares, Is.EqualTo(new[] { 2_147_483_648u, 2_147_483_647u }));
+        Assert.That(SumShares(maxShares), Is.EqualTo((ulong)uint.MaxValue));
+    }
+
+    /// <summary>
+    /// Tests that negative weights are treated as zero and all-zero weights split evenly with
+    /// remainders going to the earliest indices.
+    /// </summary>
+    [Test]
+    public void SplitByWeightHandlesNegativeAndZeroWeights()
+    {
+        var mixedShares = MoneyDistribution.SplitByWeight(100u, [-5L, 1L, 3L]);
+        Assert.That(mixedShares, Is.EqualTo(new[] { 0u, 25u, 75u }));
+
+        var zeroWeightShares = MoneyDistribution.SplitByWeight(10u, [0L, -1L, long.MinValue]);
+        Assert.That(zeroWeightShares, Is.EqualTo(new[] { 4u, 3u, 3u }));
+    }
+
+    /// <summary>
+    /// Tests that an extreme finite <see cref="Stats.MoneyAmountRate"/> saturates to
+    /// <see cref="int.MaxValue"/> instead of overflowing to <see cref="long.MinValue"/>.
+    /// </summary>
+    [Test]
+    public async Task TryPaySaturatesOnExtremeMoneyAmountRateAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        player.GameContext.Configuration.ClampMoneyOnPickup = true;
+        player.Money = 0;
+        SetMoneyRateUnchecked(player, 1e20f);
+
+        Assert.That(MoneyDistribution.TryPay(player, 100u), Is.True);
+        Assert.That(player.Money, Is.EqualTo(int.MaxValue));
+    }
+
+    /// <summary>
+    /// Tests that non-finite or non-positive <see cref="Stats.MoneyAmountRate"/> values are
+    /// rejected safely without altering player money.
+    /// </summary>
+    /// <param name="rate">The invalid money rate to test.</param>
+    [TestCase(float.NaN)]
+    [TestCase(float.PositiveInfinity)]
+    [TestCase(float.NegativeInfinity)]
+    [TestCase(0.0f)]
+    [TestCase(-2.0f)]
+    public async Task TryPayRejectsInvalidMoneyAmountRatesAsync(float rate)
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        player.Money = 0;
+        SetInvalidMoneyRate(player, rate);
+
+        Assert.That(MoneyDistribution.TryPay(player, 100u), Is.False);
+        Assert.That(player.Money, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    /// Tests that <see cref="MoneyDistribution.TryPayShares"/> saturates intermediate sums for
+    /// forfeited and unpaid amounts instead of wrapping around <see cref="uint.MaxValue"/>.
+    /// </summary>
+    [Test]
+    public async Task TryPaySharesSaturatesForfeitedAndUnpaidSumsAsync()
+    {
+        var (first, second) = await CreateTwoPlayersAsync().ConfigureAwait(false);
+        var third = await PlayerTestHelper.CreatePlayerAsync(first.GameContext).ConfigureAwait(false);
+        first.GameContext.Configuration.ClampMoneyOnPickup = true;
+        third.Money = 0;
+
+        var shares = new[]
+        {
+            new MoneyShare(first, 3_000_000_000u),
+            new MoneyShare(second, 3_000_000_000u),
+            new MoneyShare(third, 3_000_000_000u),
+        };
+
+        Assert.That(MoneyDistribution.TryPayShares(shares, player => ReferenceEquals(player, first)), Is.True);
+        Assert.That(first.Money, Is.EqualTo(int.MaxValue));
+    }
+
+    /// <summary>
+    /// Tests that <see cref="MoneyDistribution.TryPayShares"/> saturates newly forfeited sums when
+    /// multiple players reject large shares during payment.
+    /// </summary>
+    [Test]
+    public async Task TryPaySharesSaturatesNewlyForfeitedSumsAsync()
+    {
+        var (first, second) = await CreateTwoPlayersAsync().ConfigureAwait(false);
+        var third = await PlayerTestHelper.CreatePlayerAsync(first.GameContext).ConfigureAwait(false);
+        first.GameContext.Configuration.ClampMoneyOnPickup = false;
+        first.Money = int.MaxValue;
+        second.Money = int.MaxValue;
+        third.Money = 0;
+
+        var shares = new[]
+        {
+            new MoneyShare(first, 2_500_000_000u),
+            new MoneyShare(second, 2_500_000_000u),
+            new MoneyShare(third, 0u),
+        };
+
+        Assert.That(MoneyDistribution.TryPayShares(shares, _ => true), Is.True);
+        Assert.That(third.Money, Is.EqualTo(int.MaxValue));
+    }
+
+    /// <summary>
+    /// Tests exact Zen conservation and largest-remainder parity against a
+    /// <see cref="BigInteger"/> reference across 10,000 fixed-seed cases.
+    /// </summary>
+    [Test]
+    public void SplitByWeightMatchesBigIntegerReferenceAcrossFixedSeedCases()
+    {
+        var random = new Random(20260505);
+        for (int iteration = 0; iteration < 10_000; iteration++)
+        {
+            var amount = NextRandomAmount(random, iteration);
+            var weights = NextRandomWeights(random, iteration);
+
+            var actual = MoneyDistribution.SplitByWeight(amount, weights);
+            var expected = SplitByWeightReference(amount, weights);
+
+            Assert.That(SumShares(actual), Is.EqualTo((ulong)amount), $"Conservation failed at iteration {iteration}");
+            Assert.That(actual, Is.EqualTo(expected), $"Parity mismatch at iteration {iteration}");
+        }
+    }
+
+    private static uint NextRandomAmount(Random random, int iteration) =>
+        (iteration % 4) switch
+        {
+            0 => (uint)random.Next(0, 10_000),
+            1 => (uint)random.NextInt64(1_000_000_000L, (long)uint.MaxValue + 1),
+            2 => uint.MaxValue - (uint)random.Next(0, 100),
+            _ => (uint)random.NextInt64(0, (long)uint.MaxValue + 1),
+        };
+
+    private static long[] NextRandomWeights(Random random, int iteration)
+    {
+        var count = random.Next(1, 9);
+        var weights = new long[count];
+        for (int i = 0; i < count; i++)
+        {
+            weights[i] = (iteration % 5) switch
+            {
+                0 => random.Next(-5, 50),
+                1 => random.NextInt64(1_000_000_000L, long.MaxValue),
+                2 => 0L,
+                3 => random.Next(0, 2) == 0 ? long.MaxValue : random.Next(-100, 100),
+                _ => random.NextInt64(-1_000_000L, 10_000_000_000L),
+            };
+        }
+
+        return weights;
+    }
+
+    private static uint[] SplitByWeightReference(uint amount, IReadOnlyList<long> weights)
+    {
+        var result = new uint[weights.Count];
+        if (weights.Count == 0 || amount == 0)
+        {
+            return result;
+        }
+
+        var totalWeight = BigInteger.Zero;
+        foreach (var weight in weights)
+        {
+            if (weight > 0)
+            {
+                totalWeight += weight;
+            }
+        }
+
+        var remainders = new BigInteger[weights.Count];
+        uint distributed = 0;
+        for (int i = 0; i < weights.Count; i++)
+        {
+            if (totalWeight > 0)
+            {
+                var positiveWeight = weights[i] > 0 ? new BigInteger(weights[i]) : BigInteger.Zero;
+                var numerator = new BigInteger(amount) * positiveWeight;
+                result[i] = (uint)(numerator / totalWeight);
+                remainders[i] = numerator % totalWeight;
+            }
+            else
+            {
+                result[i] = amount / (uint)weights.Count;
+                remainders[i] = BigInteger.One;
+            }
+
+            distributed += result[i];
+        }
+
+        DistributeReferenceRemainders(result, remainders, amount - distributed);
+        return result;
+    }
+
+    private static void DistributeReferenceRemainders(uint[] result, BigInteger[] remainders, uint rest)
+    {
+        for (uint remaining = rest; remaining > 0; remaining--)
+        {
+            var pick = -1;
+            for (int i = 0; i < remainders.Length; i++)
+            {
+                if (remainders[i] > 0 && (pick < 0 || remainders[i] > remainders[pick]))
+                {
+                    pick = i;
+                }
+            }
+
+            if (pick < 0)
+            {
+                break;
+            }
+
+            result[pick]++;
+            remainders[pick] = BigInteger.Zero;
+        }
+    }
+
+    private static ulong SumShares(IReadOnlyList<uint> shares)
+    {
+        ulong sum = 0;
+        foreach (var share in shares)
+        {
+            sum += share;
+        }
+
+        return sum;
+    }
+
+    private static void SetMoneyRateUnchecked(Player player, float rate)
+    {
+        player.Attributes!.AddElement(new SimpleElement(rate, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+    }
+
+    private static void SetInvalidMoneyRate(Player player, float rate)
+    {
+        var attributes = player.Attributes!;
+        if (float.IsNaN(rate))
+        {
+            attributes.AddElement(new SimpleElement(float.MaxValue, AggregateType.AddRaw), Stats.MoneyAmountRate);
+            attributes.AddElement(new SimpleElement(float.MaxValue, AggregateType.AddRaw), Stats.MoneyAmountRate);
+            attributes.AddElement(new SimpleElement(-float.MaxValue, AggregateType.AddFinal), Stats.MoneyAmountRate);
+            attributes.AddElement(new SimpleElement(-float.MaxValue, AggregateType.AddFinal), Stats.MoneyAmountRate);
+            Assert.That(float.IsNaN(attributes[Stats.MoneyAmountRate]), Is.True, "test setup: expected NaN rate");
+            return;
+        }
+
+        if (float.IsPositiveInfinity(rate))
+        {
+            attributes.AddElement(new SimpleElement(1e20f, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+            attributes.AddElement(new SimpleElement(1e20f, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+            Assert.That(
+                float.IsPositiveInfinity(attributes[Stats.MoneyAmountRate]),
+                Is.True,
+                "test setup: expected +Infinity rate");
+            return;
+        }
+
+        if (float.IsNegativeInfinity(rate))
+        {
+            attributes.AddElement(new SimpleElement(-1e20f, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+            attributes.AddElement(new SimpleElement(1e20f, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+            Assert.That(
+                float.IsNegativeInfinity(attributes[Stats.MoneyAmountRate]),
+                Is.True,
+                "test setup: expected -Infinity rate");
+            return;
+        }
+
+        attributes.AddElement(new SimpleElement(rate, AggregateType.Multiplicate), Stats.MoneyAmountRate);
+        Assert.That(attributes[Stats.MoneyAmountRate], Is.EqualTo(rate), "test setup: expected non-positive rate");
     }
 
     private static void SetMoneyRate(Player player, float rate)
