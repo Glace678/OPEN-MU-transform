@@ -1,4 +1,4 @@
-﻿// <copyright file="ManyToManyCollectionAdapter.cs" company="MUnique">
+// <copyright file="ManyToManyCollectionAdapter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -83,13 +83,61 @@ internal class ManyToManyCollectionAdapter<T, TJoin> : ICollection<T>
     /// <inheritdoc/>
     public bool Contains(T item)
     {
-        return this._rawCollection.Any(i => object.Equals(this._extractFunction(i), item));
+        if (this._rawCollection is List<TJoin> rawList)
+        {
+            foreach (var joinItem in rawList)
+            {
+                if (object.Equals(this._extractFunction(joinItem), item))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (var joinItem in this._rawCollection)
+        {
+            if (object.Equals(this._extractFunction(joinItem), item))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
     public void CopyTo(T[] array, int arrayIndex)
     {
-        this._rawCollection.Select(this._extractFunction).ToList().CopyTo(array, arrayIndex);
+        ArgumentNullException.ThrowIfNull(array);
+        if (arrayIndex < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(arrayIndex), "The array index must not be negative.");
+        }
+
+        if (array.Length - arrayIndex < this._rawCollection.Count)
+        {
+            throw new ArgumentException(
+                "The destination array does not have enough space starting at arrayIndex.",
+                nameof(array));
+        }
+
+        var index = arrayIndex;
+        if (this._rawCollection is List<TJoin> rawList)
+        {
+            foreach (var joinItem in rawList)
+            {
+                array[index++] = this._extractFunction(joinItem);
+            }
+
+            return;
+        }
+
+        foreach (var joinItem in this._rawCollection)
+        {
+            array[index++] = this._extractFunction(joinItem);
+        }
     }
 
     /// <inheritdoc/>

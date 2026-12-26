@@ -1,4 +1,4 @@
-﻿// <copyright file="CollectionAdapter.cs" company="MUnique">
+// <copyright file="CollectionAdapter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -40,10 +40,20 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
     /// <inheritdoc />
     public bool IsReadOnly => this._rawCollection.IsReadOnly;
 
+    /// <summary>
+    /// Gets a value indicating whether <see cref="CollectionChanged"/> has any subscribers.
+    /// </summary>
+    protected bool HasCollectionChangedSubscribers => this.CollectionChanged is not null;
+
     /// <inheritdoc />
     public IEnumerator<TClass> GetEnumerator()
     {
-        return this._rawCollection.OfType<TClass>().GetEnumerator();
+        if (this._rawCollection is IEnumerable<TClass> typedCollection)
+        {
+            return typedCollection.GetEnumerator();
+        }
+
+        return EnumerateFallback(this._rawCollection);
     }
 
     /// <summary>
@@ -66,7 +76,12 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
         }
 
         this._rawCollection.Add(efCoreItem);
-        this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, new List<TEfCore> { efCoreItem }));
+        if (this.HasCollectionChangedSubscribers)
+        {
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+                NotifyCollectionChangedAction.Add,
+                new List<TEfCore> { efCoreItem }));
+        }
     }
 
     /// <inheritdoc />
@@ -78,7 +93,10 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
         }
 
         this._rawCollection.Clear();
-        this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        if (this.HasCollectionChangedSubscribers)
+        {
+            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
     }
 
     /// <inheritdoc />
@@ -134,8 +152,13 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
 
         if (this._rawCollection.Remove(efCoreItem))
         {
-            this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove,
-                new List<TEfCore> { efCoreItem }));
+            if (this.HasCollectionChangedSubscribers)
+            {
+                this.OnCollectionChanged(new NotifyCollectionChangedEventArgs(
+                    NotifyCollectionChangedAction.Remove,
+                    new List<TEfCore> { efCoreItem }));
+            }
+
             return true;
         }
 
@@ -149,5 +172,13 @@ public class CollectionAdapter<TClass, TEfCore> : ICollection<TClass>, INotifyCo
     protected virtual void OnCollectionChanged(NotifyCollectionChangedEventArgs args)
     {
         this.CollectionChanged?.Invoke(this, args);
+    }
+
+    private static IEnumerator<TClass> EnumerateFallback(ICollection<TEfCore> rawCollection)
+    {
+        foreach (var item in rawCollection)
+        {
+            yield return item;
+        }
     }
 }

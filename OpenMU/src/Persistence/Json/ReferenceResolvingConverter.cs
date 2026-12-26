@@ -1,9 +1,10 @@
-﻿// <copyright file="ReferenceResolvingConverter.cs" company="MUnique">
+// <copyright file="ReferenceResolvingConverter.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.Persistence.Json;
 
+using System.Collections;
 using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -17,7 +18,7 @@ using System.Text.Json.Serialization;
 public class ReferenceResolvingConverter<T> : JsonConverter<T>
     where T : class, IIdentifiable, new()
 {
-    private static readonly Dictionary<string, (Type PropertyType, Action<T, object>? Setter, Action<T, object>? Adder)> PropertyHandlers;
+    private static readonly Dictionary<string, PropertyHandler> PropertyHandlers;
 
     private readonly Type[] _ignoredTypes;
 
@@ -32,80 +33,9 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
                 Property = x,
                 CollectionInterface = x.PropertyType.IsGenericType ? DetermineCollectionInterface(x) : null,
             })
-            .Select(x =>
-            {
-                var tParam = Expression.Parameter(typeof(T));
-                var objParam = Expression.Parameter(typeof(object));
-                Action<T, object>? setter = null;
-                Action<T, object>? adder = null;
-                Type? propertyType = null;
-                var jsonPropertyName = x.Property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? x.Property.Name;
-                if (x.Property.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
-                {
-                    // ignore ...
-                }
-                else if (x.CollectionInterface != null && x.Property.Name.StartsWith("Raw"))
-                {
-                    propertyType = x.CollectionInterface.GetGenericArguments()[0];
-
-                    var collectionExpr = Expression.Convert(Expression.Property(tParam, x.Property), x.CollectionInterface);
-                    var itemExpr = Expression.Convert(objParam, propertyType);
-                    var containsCall = Expression.Call(collectionExpr, x.CollectionInterface.GetMethod("Contains")!, itemExpr);
-                    var addCall = Expression.Call(collectionExpr, x.CollectionInterface.GetMethod("Add")!, itemExpr);
-
-                    adder = Expression.Lambda<Action<T, object>>(
-                            Expression.IfThen(Expression.Not(containsCall), addCall),
-                            tParam,
-                            objParam)
-                        .Compile();
-                }
-                else if (x.CollectionInterface != null && x.Property.Name.StartsWith("Joined"))
-                {
-                    var basePropertyName = x.Property.Name.Substring("Joined".Length);
-                    var baseCollectionProperty = properties.First(p => p.Name == basePropertyName);
-                    var baseType = baseCollectionProperty.PropertyType.GetGenericArguments()[0];
-
-                    propertyType = x.CollectionInterface.GetGenericArguments()[0];
-
-                    propertyType = propertyType.GetProperties().First(p => p.PropertyType.BaseType == baseType).PropertyType;
-                    jsonPropertyName = basePropertyName;
-
-                    var baseCollectionInterface = DetermineCollectionInterface(baseCollectionProperty)!;
-                    var collectionExpr = Expression.Convert(Expression.Property(tParam, baseCollectionProperty), baseCollectionInterface);
-                    var itemExpr = Expression.Convert(objParam, propertyType);
-                    var containsCall = Expression.Call(collectionExpr, baseCollectionInterface.GetMethod("Contains")!, itemExpr);
-                    var addCall = Expression.Call(collectionExpr, baseCollectionInterface.GetMethod("Add")!, itemExpr);
-
-                    adder = Expression.Lambda<Action<T, object>>(
-                            Expression.IfThen(Expression.Not(containsCall), addCall),
-                            tParam,
-                            objParam)
-                        .Compile();
-                }
-                else if (x.Property.CanWrite && properties.All(p => p.Name != "Joined" + x.Property.Name))
-                {
-                    propertyType = x.Property.PropertyType;
-                    setter = Expression.Lambda<Action<T, object>>(
-                            Expression.Assign(
-                                Expression.Property(tParam, x.Property),
-                                Expression.Convert(objParam, propertyType)),
-                            tParam,
-                            objParam)
-                        .Compile();
-                }
-                else
-                {
-                    // not supported property, ignore...
-                }
-
-                return (
-                    Name: jsonPropertyName,
-                    Setter: setter,
-                    Adder: adder,
-                    PropertyType: propertyType);
-            })
-            .Where(x => x.PropertyType is not null)
-            .ToDictionary(x => x.Name, x => (x.PropertyType!, x.Setter, x.Adder), StringComparer.InvariantCultureIgnoreCase);
+            .Select(x => BuildPropertyHandler(x.Property, x.CollectionInterface, properties))
+            .Where(x => x.Handler.PropertyType is not null)
+            .ToDictionary(x => x.Name, x => x.Handler, StringComparer.InvariantCultureIgnoreCase);
     }
 
     /// <summary>
@@ -162,8 +92,79 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
         return item!;
     }
 
-    private static void ReadProperty(ref Utf8JsonReader reader, JsonSerializerOptions options, T? item,
-        (Type PropertyType, Action<T, object>? Setter, Action<T, object>? Adder) handler)
+    private static (string Name, PropertyHandler Handler) BuildPropertyHandler(
+        PropertyInfo property,
+        Type? collectionInterface,
+        List<PropertyInfo> properties)
+    {
+        var tParam = Expression.Parameter(typeof(T));
+        var objParam = Expression.Parameter(typeof(object));
+        Action<T, object>? setter = null;
+        Action<T, object>? adder = null;
+        Func<T, IEnumerable>? collectionGetter = null;
+        Type? propertyType = null;
+        var jsonPropertyName = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
+
+        if (property.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
+        {
+            // ignore ...
+        }
+        else if (collectionInterface != null && property.Name.StartsWith("Raw"))
+        {
+            propertyType = collectionInterface.GetGenericArguments()[0];
+            var collectionExpr = Expression.Convert(Expression.Property(tParam, property), collectionInterface);
+            var itemExpr = Expression.Convert(objParam, propertyType);
+            var addCall = Expression.Call(collectionExpr, collectionInterface.GetMethod("Add")!, itemExpr);
+
+            adder = Expression.Lambda<Action<T, object>>(addCall, tParam, objParam).Compile();
+            collectionGetter = Expression.Lambda<Func<T, IEnumerable>>(
+                    Expression.Convert(collectionExpr, typeof(IEnumerable)),
+                    tParam)
+                .Compile();
+        }
+        else if (collectionInterface != null && property.Name.StartsWith("Joined"))
+        {
+            var basePropertyName = property.Name.Substring("Joined".Length);
+            var baseCollectionProperty = properties.First(p => p.Name == basePropertyName);
+            var baseType = baseCollectionProperty.PropertyType.GetGenericArguments()[0];
+
+            propertyType = collectionInterface.GetGenericArguments()[0];
+            propertyType = propertyType.GetProperties().First(p => p.PropertyType.BaseType == baseType).PropertyType;
+            jsonPropertyName = basePropertyName;
+
+            var baseCollectionInterface = DetermineCollectionInterface(baseCollectionProperty)!;
+            var collectionExpr = Expression.Convert(
+                Expression.Property(tParam, baseCollectionProperty),
+                baseCollectionInterface);
+            var itemExpr = Expression.Convert(objParam, propertyType);
+            var addCall = Expression.Call(collectionExpr, baseCollectionInterface.GetMethod("Add")!, itemExpr);
+
+            adder = Expression.Lambda<Action<T, object>>(addCall, tParam, objParam).Compile();
+            collectionGetter = Expression.Lambda<Func<T, IEnumerable>>(
+                    Expression.Convert(collectionExpr, typeof(IEnumerable)),
+                    tParam)
+                .Compile();
+        }
+        else if (property.CanWrite && properties.All(p => p.Name != "Joined" + property.Name))
+        {
+            propertyType = property.PropertyType;
+            setter = Expression.Lambda<Action<T, object>>(
+                    Expression.Assign(
+                        Expression.Property(tParam, property),
+                        Expression.Convert(objParam, propertyType)),
+                    tParam,
+                    objParam)
+                .Compile();
+        }
+
+        return (jsonPropertyName, new PropertyHandler(propertyType!, setter, adder, collectionGetter));
+    }
+
+    private static void ReadProperty(
+        ref Utf8JsonReader reader,
+        JsonSerializerOptions options,
+        T? item,
+        PropertyHandler handler)
     {
         _ = item ?? throw new InvalidOperationException("Item must be set here already. Is $id missing?");
 
@@ -183,29 +184,61 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
         {
             if (reader.TokenType == JsonTokenType.StartArray)
             {
-                while (true)
-                {
-                    if (!reader.Read())
-                    {
-                        throw new JsonException($"Bad JSON");
-                    }
-
-                    if (reader.TokenType == JsonTokenType.EndArray)
-                    {
-                        break;
-                    }
-
-                    if (JsonSerializer.Deserialize(ref reader, handler.PropertyType, options) is { } collectionItem)
-                    {
-                        handler.Adder!(item, collectionItem);
-                    }
-                }
+                ReadCollectionItems(ref reader, options, item, handler);
             }
             else
             {
                 reader.Skip();
             }
         }
+    }
+
+    private static void ReadCollectionItems(
+        ref Utf8JsonReader reader,
+        JsonSerializerOptions options,
+        T item,
+        PropertyHandler handler)
+    {
+        HashSet<object>? seen = null;
+        while (true)
+        {
+            if (!reader.Read())
+            {
+                throw new JsonException($"Bad JSON");
+            }
+
+            if (reader.TokenType == JsonTokenType.EndArray)
+            {
+                break;
+            }
+
+            if (JsonSerializer.Deserialize(ref reader, handler.PropertyType, options) is { } collectionItem)
+            {
+                seen ??= CreateSeenSet(item, handler.CollectionGetter);
+                if (seen.Add(collectionItem))
+                {
+                    handler.Adder!(item, collectionItem);
+                }
+            }
+        }
+    }
+
+    private static HashSet<object> CreateSeenSet(T item, Func<T, IEnumerable>? collectionGetter)
+    {
+        var seen = new HashSet<object>();
+        if (collectionGetter?.Invoke(item) is { } existingCollection
+            && existingCollection is not ICollection { Count: 0 })
+        {
+            foreach (var existing in existingCollection)
+            {
+                if (existing is not null)
+                {
+                    seen.Add(existing);
+                }
+            }
+        }
+
+        return seen;
     }
 
     /// <summary>
@@ -258,6 +291,13 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
     {
         return x.PropertyType.GetGenericTypeDefinition() == typeof(ICollection<>)
             ? x.PropertyType
-            : x.PropertyType.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>));
+            : x.PropertyType.GetInterfaces().FirstOrDefault(
+                i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>));
     }
+
+    private readonly record struct PropertyHandler(
+        Type PropertyType,
+        Action<T, object>? Setter,
+        Action<T, object>? Adder,
+        Func<T, IEnumerable>? CollectionGetter);
 }
