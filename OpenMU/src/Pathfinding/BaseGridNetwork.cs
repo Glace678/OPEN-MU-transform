@@ -1,4 +1,4 @@
-﻿// <copyright file="BaseGridNetwork.cs" company="MUnique">
+// <copyright file="BaseGridNetwork.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -106,6 +106,27 @@ public abstract class BaseGridNetwork : INetwork
     {
         var value = this._grid![p.X, p.Y];
         return !this._includeSafezone && (value & SafezoneBitFlag) != 0 ? 0 : value & CostBitMask;
+    }
+
+    /// <summary>Checks whether at least one adjacent in-bounds grid point is walkable.</summary>
+    /// <param name="p">The target point.</param>
+    /// <returns><c>true</c> if any configured neighbor is within bounds and walkable; otherwise, <c>false</c>.</returns>
+    internal bool HasWalkableNeighbor(Point p)
+    {
+        for (int direction = 0; direction < this._numberOfDirections; direction++)
+        {
+            int x = p.X + DirectionOffsetsX[direction];
+            int y = p.Y + DirectionOffsetsY[direction];
+            if ((uint)x <= byte.MaxValue
+                && (uint)y <= byte.MaxValue
+                && this.IsWithinBounds((byte)x, (byte)y)
+                && this.CostAt(new Point((byte)x, (byte)y)) != UnreachableGridNodeValue)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Updates an adjacent node only when the tentative cost improves it.</summary>
