@@ -139,6 +139,8 @@ public partial class Player
 
         this.PersistenceContext.Dispose();
         await this._mapTransitions.RemoveFromCurrentMapAsync().ConfigureAwait(false);
+        this.UnsubscribeAttributeHandlers();
+        this.DisposeCurrentMapPowerUps();
         await this._observerToWorldViewAdapter.ClearObservingObjectsListAsync().ConfigureAwait(false);
         this._observerToWorldViewAdapter.Dispose();
         this._movement.Dispose();
@@ -149,7 +151,10 @@ public partial class Player
         this.PlayerDisconnected = null;
         this.PlayerEnteredWorld = null;
         this.PlayerLeftWorld = null;
+        this.PlayerEnteredMap = null;
+        this.PlayerLeftMap = null;
         this.PlayerPickedUpItem = null;
+        this.Died = null;
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
     }
@@ -319,8 +324,22 @@ public partial class Player
         }
 
         this.DuelRoom = null;
+        this.UnsubscribeAttributeHandlers();
+        this.DisposeCurrentMapPowerUps();
 
         this._selectedCharacter = null;
+    }
+
+    private void UnsubscribeAttributeHandlers()
+    {
+        if (this.Attributes is not { } attributes)
+        {
+            return;
+        }
+
+        attributes.AttributeValueChanged -= this.OnAttributeValueChanged;
+        attributes.GetOrCreateAttribute(Stats.TransformationSkin).ValueChanged -= this.OnTransformationSkinChanged;
+        attributes.GetOrCreateAttribute(Stats.AmmunitionAmount).ValueChanged -= this.OnAmmunitionAmountChanged;
     }
 
     private async ValueTask OnPlayerEnteredWorldAsync()

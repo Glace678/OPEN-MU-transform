@@ -758,6 +758,10 @@ internal sealed class PlayerMapTransitions
             await map.RemoveAsync(player).ConfigureAwait(false);
             player.SetCurrentMapSilently(null);
         }
+        else
+        {
+            player.DisposeCurrentMapPowerUps();
+        }
 
         if (this._reservedSameMapRespawn is { } reservedMap)
         {
