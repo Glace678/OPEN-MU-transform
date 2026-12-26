@@ -83,7 +83,7 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
     /// </summary>
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         // Copy only the available header bytes so valid 2-byte 0xC1 pass-through frames
         // do not fail on a 3-byte slice, while clearing any stale tail byte.
@@ -111,7 +111,7 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this.Pipe.Writer, packet);
-            return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
         }
 
         var contentSize = this.GetContentSize(this.HeaderBuffer, false);
@@ -123,7 +123,13 @@ public class PipelinedSimpleModulusDecryptor : PipelinedSimpleModulusBase, IPipe
         }
 
         this.DecryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this.Pipe.Writer).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this.Pipe.Writer);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this.Pipe.Writer);
     }
 
     private void DecryptAndWrite(ReadOnlySequence<byte> packet)

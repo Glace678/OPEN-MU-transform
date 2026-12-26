@@ -19,6 +19,13 @@ using Pipelines.Sockets.Unofficial;
 /// </remarks>
 public abstract class PacketPipeReaderBase
 {
+    /// <summary>
+    /// Default mid-batch flush watermark in bytes. When unflushed bytes in a downstream <see cref="PipeWriter"/>
+    /// reach or exceed this threshold during a coalesced read batch, a flush is triggered immediately to honor
+    /// bounded pipe backpressure.
+    /// </summary>
+    protected const long MidBatchFlushWatermarkBytes = 16 * 1024;
+
     private readonly byte[] _headerBuffer = new byte[3];
     private int _completed;
 
@@ -33,6 +40,16 @@ public abstract class PacketPipeReaderBase
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
     protected abstract ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet);
+
+    /// <summary>
+    /// Flushes any buffered output produced while processing a read batch.
+    /// Called once after a read batch when at least one packet was processed and reading was not cancelled or completed.
+    /// </summary>
+    /// <returns>
+    ///   <see langword="true" />, if the flush was successful or not required.
+    ///   <see langword="false" />, if the downstream pipe reader is completed and no longer reading data.
+    /// </returns>
+    protected virtual ValueTask<bool> FlushBatchAsync() => ValueTask.FromResult(true);
 
     /// <summary>
     /// Called when the <see cref="Source"/> completed.
@@ -104,12 +121,32 @@ public abstract class PacketPipeReaderBase
         return !flushResult.IsCompleted && !flushResult.IsCanceled;
     }
 
+    /// <summary>
+    /// Flushes <paramref name="pipeWriter"/> only when its buffered unflushed bytes have reached
+    /// <see cref="MidBatchFlushWatermarkBytes"/>, or when unflushed byte tracking is unavailable.
+    /// </summary>
+    /// <param name="pipeWriter">The downstream pipe writer.</param>
+    /// <returns>
+    ///   <see langword="true" />, if the flush was successful or deferred.
+    ///   <see langword="false" />, if the downstream pipe reader is completed and no longer reading data.
+    /// </returns>
+    protected ValueTask<bool> TryFlushWriterIfThresholdReachedAsync(PipeWriter pipeWriter)
+    {
+        if (pipeWriter.CanGetUnflushedBytes && pipeWriter.UnflushedBytes < MidBatchFlushWatermarkBytes)
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        return this.TryFlushWriterAsync(pipeWriter);
+    }
+
     private async Task<bool> ReadBufferAsync()
     {
         ReadResult result = await this.Source.ReadAsync().ConfigureAwait(false);
         ReadOnlySequence<byte> buffer = result.Buffer;
 
         var readingCancelledOrCompleted = false;
+        var processedAnyPacket = false;
         while (buffer.Length >= 2)
         {
             // No temporary header copy on the common contiguous path. Copy only
@@ -148,6 +185,7 @@ public abstract class PacketPipeReaderBase
                     break;
                 }
 
+                processedAnyPacket = true;
                 buffer = buffer.Slice(buffer.GetPosition(length), buffer.End);
             }
             else
@@ -155,6 +193,12 @@ public abstract class PacketPipeReaderBase
                 // read more
                 break;
             }
+        }
+
+        if (processedAnyPacket && !readingCancelledOrCompleted
+            && !await this.FlushBatchAsync().ConfigureAwait(false))
+        {
+            readingCancelledOrCompleted = true;
         }
 
         // Always release the active read before signaling completion. When stopping early inside

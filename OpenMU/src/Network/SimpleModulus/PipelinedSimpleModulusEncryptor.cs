@@ -75,7 +75,7 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
     }
 
     /// <inheritdoc />
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         var headerBytesToCopy = (int)Math.Min(packet.Length, this.HeaderBuffer.Length);
         packet.Slice(0, headerBytesToCopy).CopyTo(this.HeaderBuffer);
@@ -101,11 +101,17 @@ public class PipelinedSimpleModulusEncryptor : PipelinedSimpleModulusBase, IPipe
         {
             // we just have to write-through
             this.CopyDataIntoWriter(this._target, packet);
-            return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+            return this.TryFlushWriterIfThresholdReachedAsync(this._target);
         }
 
         this.EncryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this._target);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this._target);
     }
 
     /// <summary>

@@ -61,10 +61,16 @@ public class PipelinedXor32Encryptor : PacketPipeReaderBase, IPipelinedEncryptor
     /// </summary>
     /// <param name="packet">The mu online packet.</param>
     /// <returns><see langword="true" />, if the flush was successful or not required.<see langword="false" />, if the pipe reader is completed and no longer reading data.</returns>
-    protected override async ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
+    protected override ValueTask<bool> ReadPacketAsync(ReadOnlySequence<byte> packet)
     {
         this.EncryptAndWrite(packet);
-        return await this.TryFlushWriterAsync(this._target).ConfigureAwait(false);
+        return this.TryFlushWriterIfThresholdReachedAsync(this._target);
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<bool> FlushBatchAsync()
+    {
+        return this.TryFlushWriterAsync(this._target);
     }
 
     private void EncryptAndWrite(ReadOnlySequence<byte> packet)
