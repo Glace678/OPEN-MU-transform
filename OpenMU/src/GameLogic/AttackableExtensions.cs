@@ -149,14 +149,15 @@ public static partial class AttackableExtensions
             }
         }
 
+        var sanitizedModifier = Math.Clamp(float.IsFinite(modifier) ? modifier : 1f, 0f, 1f);
         if (BalanceV1SkillResources.TryGetAbilityCost(attacker, attributeRequirement, skillEntry,
             out var routineAbilityCost))
         {
             // A positive reviewed AP cost remains positive even with stacked reduction effects.
-            return Math.Max(1, (int)(routineAbilityCost * Math.Clamp(float.IsFinite(modifier) ? modifier : 1, 0, 1)));
+            return Math.Max(1, (int)(routineAbilityCost * sanitizedModifier));
         }
 
-        return (int)((attributeRequirement.MinimumValue + extraCost) * modifier);
+        return Math.Max(0, (int)((attributeRequirement.MinimumValue + extraCost) * sanitizedModifier));
     }
 
     /// <summary>
