@@ -1,4 +1,4 @@
-﻿// <copyright file="JsonObjectLoader.cs" company="MUnique">
+// <copyright file="JsonObjectLoader.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -81,7 +81,10 @@ public class JsonObjectLoader
             {
                 await using var textReader = reader.GetStream(2);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (this._deserializer.Deserialize<T>(textReader, this._referenceHandler) is { } item)
+                var item = await this._deserializer
+                    .DeserializeAsync<T>(textReader, this._referenceHandler, cancellationToken)
+                    .ConfigureAwait(false);
+                if (item is not null)
                 {
                     result.Add(item);
                 }
@@ -105,15 +108,15 @@ public class JsonObjectLoader
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IEntityType type;
-        await using (var completeContext = new EntityDataContext())
+        var key = (this._queryBuilder.GetType(), typeof(T), true);
+        if (!QueryCache.TryGetValue(key, out var queryString))
         {
-            type = completeContext.Model.FindEntityType(typeof(T))
+            await using var completeContext = new EntityDataContext();
+            var type = completeContext.Model.FindEntityType(typeof(T))
                 ?? throw new ArgumentException($"{typeof(T)} is not included in the model of the context.");
+            queryString = this.GetQuery(type, true);
         }
 
-        var queryString = this.GetQuery(type, true);
-        queryString += " where result.\"Id\" = @id;";
         await using var command = context.Database.GetDbConnection().CreateCommand();
         command.CommandText = queryString;
         var idParameter = command.CreateParameter();
@@ -126,7 +129,9 @@ public class JsonObjectLoader
         if (reader.HasRows && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             await using var textReader = reader.GetStream(2);
-            return this._deserializer.Deserialize<T>(textReader, this._referenceHandler);
+            return await this._deserializer
+                .DeserializeAsync<T>(textReader, this._referenceHandler, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return default;
@@ -135,7 +140,14 @@ public class JsonObjectLoader
     private string GetQuery(IEntityType type, bool byId)
     {
         var key = (this._queryBuilder.GetType(), type.ClrType, byId);
-        return QueryCache.GetOrAdd(key, _ =>
-            DisableJitStatement + Environment.NewLine + this._queryBuilder.BuildJsonQueryForEntity(type));
+        return QueryCache.GetOrAdd(
+            key,
+            static (k, state) =>
+            {
+                var entityQuery = state.QueryBuilder.BuildJsonQueryForEntity(state.EntityType);
+                var query = DisableJitStatement + Environment.NewLine + entityQuery;
+                return k.ById ? query + " where result.\"Id\" = @id;" : query;
+            },
+            (QueryBuilder: this._queryBuilder, EntityType: type));
     }
 }
