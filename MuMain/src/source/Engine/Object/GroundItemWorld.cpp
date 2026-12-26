@@ -756,9 +756,9 @@ void CreateShiny(OBJECT* o)
 static void HandleItemFalling(OBJECT* o)
 {
     if (o->Type >= MODEL_SHIELD && o->Type < MODEL_SHIELD + MAX_ITEM_INDEX)
-        o->Angle[1] = -o->Gravity * 10.f * FPS_ANIMATION_FACTOR;
+        o->Angle[1] = -o->Gravity * 10.f;
     else
-        o->Angle[0] = -o->Gravity * 10.f * FPS_ANIMATION_FACTOR;
+        o->Angle[0] = -o->Gravity * 10.f;
 }
 
 // Helper: Handle item on ground (set angle and camera rotation)
