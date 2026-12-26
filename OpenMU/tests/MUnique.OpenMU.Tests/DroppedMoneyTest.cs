@@ -4,6 +4,8 @@
 
 namespace MUnique.OpenMU.Tests;
 
+using System.Reflection;
+using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using MUnique.OpenMU.GameLogic;
 using MUnique.OpenMU.Pathfinding;
@@ -116,6 +118,295 @@ public class DroppedMoneyTest
         Assert.That(await money.TryPickUpByAsync(big).ConfigureAwait(false), Is.True);
         Assert.That(big.Money, Is.EqualTo(800));
         Assert.That(small.Money, Is.EqualTo(200));
+    }
+
+    /// <summary>
+    /// Verifies that disposing a money drop removes it from the map and returns its drop ID even when
+    /// the expiry timer was already cleared before <see cref="AsyncDisposable.DisposeAsync"/> runs.
+    /// </summary>
+    [Test]
+    public async Task DisposeAsyncRemovesFromMapEvenWhenTimerAlreadyNullAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var map = player.CurrentMap!;
+        var dropPosition = new Point(100, 100);
+        var money = new DroppedMoney(DroppedAmount, dropPosition, map);
+        await map.AddAsync(money).ConfigureAwait(false);
+        var dropId = money.Id;
+
+        var timerField = typeof(DroppedMoney).GetField("_removeTimer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var existingTimer = (Timer?)timerField.GetValue(money);
+        timerField.SetValue(money, null);
+        if (existingTimer is not null)
+        {
+            await existingTimer.DisposeAsync().ConfigureAwait(false);
+        }
+
+        await money.DisposeAsync().ConfigureAwait(false);
+
+        Assert.That(money.IsDisposed, Is.True);
+        Assert.That(map.GetDrop(dropId), Is.Null);
+        Assert.That(map.GetDropsInRange(dropPosition, 10), Is.Empty);
+
+        var nextMoney = new DroppedMoney(DroppedAmount, dropPosition, map);
+        await map.AddAsync(nextMoney).ConfigureAwait(false);
+        Assert.That(nextMoney.Id, Is.EqualTo(dropId));
+        await nextMoney.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Verifies that repeated and concurrent <see cref="AsyncDisposable.DisposeAsync"/> calls are idempotent,
+    /// remove the drop from spatial buckets cleanly, and do not leak drop IDs.
+    /// </summary>
+    [Test]
+    public async Task RepeatedDisposeAsyncIsIdempotentAndDoesNotLeakDropIdAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var map = player.CurrentMap!;
+        var dropPosition = new Point(105, 105);
+        var money = new DroppedMoney(DroppedAmount, dropPosition, map);
+        await map.AddAsync(money).ConfigureAwait(false);
+        var dropId = money.Id;
+
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tasks = Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.DisposeAsync().ConfigureAwait(false);
+            }))
+            .ToArray();
+
+        startGate.SetResult();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        await money.DisposeAsync().ConfigureAwait(false);
+
+        Assert.That(money.IsDisposed, Is.True);
+        Assert.That(map.GetDrop(dropId), Is.Null);
+        Assert.That(map.GetDropsInRange(dropPosition, 10), Is.Empty);
+
+        var nextMoney = new DroppedMoney(DroppedAmount, dropPosition, map);
+        await map.AddAsync(nextMoney).ConfigureAwait(false);
+        Assert.That(nextMoney.Id, Is.EqualTo(dropId));
+        await nextMoney.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Verifies that simultaneous pickup and timer expiry are serialized under the pickup lock so either
+    /// the player receives the Zen once or expiry removes the drop cleanly, with zero leaked drop IDs.
+    /// </summary>
+    [Test]
+    public async Task ConcurrentPickUpAndExpiryAreMutuallyExclusiveAsync()
+    {
+        var player = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        player.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        var map = player.CurrentMap!;
+        var dropPosition = new Point(110, 110);
+        ushort? firstDropId = null;
+
+        for (var iteration = 0; iteration < 120; iteration++)
+        {
+            player.Money = 0;
+            var money = new DroppedMoney(DroppedAmount, dropPosition, map);
+            await map.AddAsync(money).ConfigureAwait(false);
+            firstDropId ??= money.Id;
+
+            Assert.That(money.Id, Is.EqualTo(firstDropId.Value));
+
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pickUpTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                return await money.TryPickUpByAsync(player).ConfigureAwait(false);
+            });
+            var expireTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.ExpireAsync().ConfigureAwait(false);
+            });
+
+            startGate.SetResult();
+            var pickedUp = await pickUpTask.ConfigureAwait(false);
+            await expireTask.ConfigureAwait(false);
+
+            Assert.That(player.Money, Is.EqualTo(pickedUp ? (int)DroppedAmount : 0));
+            Assert.That(money.IsDisposed, Is.True);
+            Assert.That(map.GetDrop(money.Id), Is.Null);
+            Assert.That(map.GetDropsInRange(dropPosition, 10), Is.Empty);
+            Assert.That(await money.TryPickUpByAsync(player).ConfigureAwait(false), Is.False);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a failed pickup (player at maximum inventory money) racing with expiry or direct
+    /// disposal never resurrects pickup availability or leaves the drop on the map.
+    /// </summary>
+    [Test]
+    public async Task FailedPickUpWhileExpiringDoesNotResurrectDropAsync()
+    {
+        var fullPlayer = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        fullPlayer.GameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        fullPlayer.Money = int.MaxValue;
+
+        var eligiblePlayer = await PlayerTestHelper.CreatePlayerAsync(fullPlayer.GameContext).ConfigureAwait(false);
+        eligiblePlayer.Money = 0;
+        var map = fullPlayer.CurrentMap!;
+        var dropPosition = new Point(115, 115);
+
+        var disposedMoney = new DroppedMoney(DroppedAmount, dropPosition, map);
+        await map.AddAsync(disposedMoney).ConfigureAwait(false);
+        await disposedMoney.DisposeAsync().ConfigureAwait(false);
+        Assert.That(await disposedMoney.TryPickUpByAsync(fullPlayer).ConfigureAwait(false), Is.False);
+        Assert.That(await disposedMoney.TryPickUpByAsync(eligiblePlayer).ConfigureAwait(false), Is.False);
+        Assert.That(eligiblePlayer.Money, Is.EqualTo(0));
+
+        for (var iteration = 0; iteration < 60; iteration++)
+        {
+            var money = new DroppedMoney(DroppedAmount, dropPosition, map);
+            await map.AddAsync(money).ConfigureAwait(false);
+            var dropId = money.Id;
+
+            var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failedPickUpTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                return await money.TryPickUpByAsync(fullPlayer).ConfigureAwait(false);
+            });
+            var expireTask = Task.Run(async () =>
+            {
+                await startGate.Task.ConfigureAwait(false);
+                await money.ExpireAsync().ConfigureAwait(false);
+            });
+
+            startGate.SetResult();
+            Assert.That(await failedPickUpTask.ConfigureAwait(false), Is.False);
+            await expireTask.ConfigureAwait(false);
+
+            Assert.That(money.IsDisposed, Is.True);
+            Assert.That(map.GetDrop(dropId), Is.Null);
+            Assert.That(map.GetDropsInRange(dropPosition, 10), Is.Empty);
+            Assert.That(await money.TryPickUpByAsync(eligiblePlayer).ConfigureAwait(false), Is.False);
+            Assert.That(eligiblePlayer.Money, Is.EqualTo(0));
+        }
+    }
+
+    /// <summary>
+    /// Runs a fixed-seed oracle replay mixing spawns, pickups, failed pickups, expirations, direct disposals,
+    /// and pickup/expiry races, verifying Zen conservation, empty spatial buckets, and bounded ID recycling.
+    /// </summary>
+    [Test]
+    public async Task FixedSeedOracleReplayMatchesDroppedMoneyLifecycleAsync()
+    {
+        var eligibleFirst = await PlayerTestHelper.CreatePlayerAsync().ConfigureAwait(false);
+        var gameContext = eligibleFirst.GameContext;
+        gameContext.Configuration.MaximumInventoryMoney = int.MaxValue;
+        eligibleFirst.Money = 0;
+
+        var eligibleSecond = await PlayerTestHelper.CreatePlayerAsync(gameContext).ConfigureAwait(false);
+        eligibleSecond.Money = 0;
+
+        var fullPlayer = await PlayerTestHelper.CreatePlayerAsync(gameContext).ConfigureAwait(false);
+        fullPlayer.Money = int.MaxValue;
+
+        var map = eligibleFirst.CurrentMap!;
+        var players = new[] { eligibleFirst, eligibleSecond, fullPlayer };
+        var random = new Random(20260402);
+        var activeDrops = new List<DroppedMoney>();
+        var seenDropIds = new HashSet<ushort>();
+        var peakConcurrentDrops = 0;
+        long expectedTotalZen = 0;
+
+        for (var step = 0; step < 150; step++)
+        {
+            var action = activeDrops.Count == 0 ? 0 : random.Next(5);
+            if (action == 0)
+            {
+                var amount = (uint)random.Next(100, 1000);
+                var point = new Point((byte)random.Next(90, 140), (byte)random.Next(90, 140));
+                var drop = new DroppedMoney(amount, point, map);
+                await map.AddAsync(drop).ConfigureAwait(false);
+                activeDrops.Add(drop);
+                seenDropIds.Add(drop.Id);
+                peakConcurrentDrops = Math.Max(peakConcurrentDrops, activeDrops.Count);
+                continue;
+            }
+
+            var index = random.Next(activeDrops.Count);
+            var target = activeDrops[index];
+            expectedTotalZen += await ExecuteOracleActionAsync(action, target, players, random, activeDrops, index)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var remaining in activeDrops)
+        {
+            await remaining.ExpireAsync().ConfigureAwait(false);
+        }
+
+        Assert.That((long)eligibleFirst.Money + eligibleSecond.Money, Is.EqualTo(expectedTotalZen));
+        Assert.That(fullPlayer.Money, Is.EqualTo(int.MaxValue));
+        Assert.That(map.GetDropsInRange(new Point(115, 115), 255), Is.Empty);
+        Assert.That(seenDropIds.Count, Is.LessThanOrEqualTo(peakConcurrentDrops));
+        foreach (var dropId in seenDropIds)
+        {
+            Assert.That(map.GetDrop(dropId), Is.Null);
+        }
+    }
+
+    private static async ValueTask<long> ExecuteOracleActionAsync(
+        int action,
+        DroppedMoney target,
+        Player[] players,
+        Random random,
+        List<DroppedMoney> activeDrops,
+        int index)
+    {
+        if (action == 1)
+        {
+            var picker = players[random.Next(players.Length)];
+            var pickedUp = await target.TryPickUpByAsync(picker).ConfigureAwait(false);
+            var expectedSuccess = picker.Money < int.MaxValue;
+            Assert.That(pickedUp, Is.EqualTo(expectedSuccess));
+            if (pickedUp)
+            {
+                activeDrops.RemoveAt(index);
+                return target.Amount;
+            }
+
+            return 0;
+        }
+
+        if (action == 2)
+        {
+            await target.ExpireAsync().ConfigureAwait(false);
+            activeDrops.RemoveAt(index);
+            return 0;
+        }
+
+        if (action == 3)
+        {
+            await target.DisposeAsync().ConfigureAwait(false);
+            activeDrops.RemoveAt(index);
+            return 0;
+        }
+
+        var racer = players[random.Next(2)];
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pickTask = Task.Run(async () =>
+        {
+            await startGate.Task.ConfigureAwait(false);
+            return await target.TryPickUpByAsync(racer).ConfigureAwait(false);
+        });
+        var expireTask = Task.Run(async () =>
+        {
+            await startGate.Task.ConfigureAwait(false);
+            await target.ExpireAsync().ConfigureAwait(false);
+        });
+
+        startGate.SetResult();
+        var wonRace = await pickTask.ConfigureAwait(false);
+        await expireTask.ConfigureAwait(false);
+        activeDrops.RemoveAt(index);
+        return wonRace ? target.Amount : 0;
     }
 
     private static Party CreateParty()
