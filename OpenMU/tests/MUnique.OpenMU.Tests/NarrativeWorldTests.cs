@@ -5,6 +5,9 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -163,6 +166,173 @@ public sealed class NarrativeWorldTests
         Assert.That(TryReadText(heard), Does.Not.Contain("Another line."));
         await heard.CompleteAsync().ConfigureAwait(false); await silent.CompleteAsync().ConfigureAwait(false);
         await leaderOutput.CompleteAsync().ConfigureAwait(false);
+    }
+
+    [TestCase("auto", 8192, 24, 160)]
+    [TestCase("extended", 32768, 60, 220)]
+    [TestCase("shared", 16800, 24, 160)]
+    public void RegularTurnFallsBackToCompactWhenLargerTierOverflows(
+        string profile, int window, int regionCount, int padLength)
+    {
+        var chronicle = CreateChronicleWithExpandedAtlas(regionCount, padLength);
+        var view = CreateNarrativeView();
+        var turn = new StoryTurn("actor", "npc:251", "Fallback line.", ["fact-0"], Generate: true);
+
+        var prompt = PromptBook.Build(chronicle, view, turn, "hello there", window, profile, minimumTokens: 1);
+
+        Assert.That(prompt, Is.Not.Null);
+        Assert.That(prompt!.Tier, Is.EqualTo("compact"));
+        var budget = Math.Min(window, 131072) - prompt.MaxOutput - 530;
+        Assert.That(Encoding.UTF8.GetByteCount(prompt.Prefix) + Encoding.UTF8.GetByteCount(prompt.Suffix),
+            Is.LessThanOrEqualTo(budget));
+    }
+
+    [Test]
+    public void PromptBookReturnsNullWhenCompactAlsoOverflows()
+    {
+        var chronicle = new WorldChronicle();
+        var view = CreateNarrativeView();
+        var turn = new StoryTurn("actor", "npc:251", "Fallback line.", [], Generate: true);
+
+        Assert.That(PromptBook.Build(chronicle, view, turn, "hello", 1024, "compact"), Is.Null);
+        Assert.That(PromptBook.Build(chronicle, view, turn, "hello", 1024, "auto"), Is.Null);
+    }
+
+    [Test]
+    public void SpeechEnvelopeAcceptsNullProposalAndUppercaseJsonFence()
+    {
+        const string nullProposal = "{\"act\":\"say\",\"line\":\"The bell stays quiet.\",\"facts\":[0],\"proposal\":null}";
+        const string validProposal = "{\"act\":\"say\",\"line\":\"Check the north road.\",\"facts\":[0],\"proposal\":\"parley\"}";
+
+        var parsedNull = SpeechEnvelope.Parse(nullProposal, 1, false);
+        Assert.That(parsedNull, Is.Not.Null);
+        Assert.That(parsedNull!.Proposal, Is.Null);
+        Assert.That(parsedNull.Line, Is.EqualTo("The bell stays quiet."));
+
+        var parsedFence = SpeechEnvelope.Parse("```JSON\n" + nullProposal + "\n```", 1, false);
+        Assert.That(parsedFence, Is.Not.Null);
+        Assert.That(parsedFence!.Proposal, Is.Null);
+
+        var parsedMixedFence = SpeechEnvelope.Parse("```Json\n" + validProposal + "\n```", 1, false);
+        Assert.That(parsedMixedFence?.Proposal, Is.EqualTo("parley"));
+
+        Assert.That(SpeechEnvelope.Parse("```xml\n" + nullProposal + "\n```", 1, false), Is.Null);
+        Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "42"), 1, false), Is.Null);
+        Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "[]"), 1, false), Is.Null);
+        Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "{}"), 1, false), Is.Null);
+        Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "true"), 1, false), Is.Null);
+        Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "\"unknown\""), 1, false), Is.Null);
+    }
+
+    [Test]
+    public async Task ProviderTransportHandlesCaseVariantAndEventPrefixedSseWithoutBreakerTripsAsync()
+    {
+        const string speech = "{\"act\":\"say\",\"line\":\"The watchtower answered.\",\"facts\":[],\"proposal\":null}";
+        var fenced = "```JSON\\n" + speech.Replace("\"", "\\\"") + "\\n```";
+        var openAiSse = "data: {\"choices\":[{\"delta\":{\"content\":\"" + fenced + "\"}}]}\n\n"
+            + "data: {\"usage\":{\"prompt_tokens\":64,\"prompt_tokens_details\":{\"cached_tokens\":32}}}\n\n"
+            + "data: [DONE]\n";
+        var anthropicSse = "event: message_start\n"
+            + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":20}}}\n\n"
+            + "event: content_block_delta\n"
+            + "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"" + fenced + "\"}}\n\n"
+            + "event: message_stop\n"
+            + "data: {\"type\":\"message_stop\"}\n";
+        var plainJson = "{\"choices\":[{\"message\":{\"content\":\"" + fenced + "\"}}]}";
+        var oversizedSse = "event: ping\ndata: " + new string('a', 98400) + "\n";
+
+        using var client = new HttpClient(new StubMessageHandler(req =>
+        {
+            return req.RequestUri!.AbsolutePath switch
+            {
+                "/openai-sse" => CreateResponse(openAiSse, "TEXT/EVENT-STREAM"),
+                "/anthropic-sse" => CreateResponse(anthropicSse, "text/plain"),
+                "/plain-json" => CreateResponse(plainJson, "application/json"),
+                _ => CreateResponse(oversizedSse, "TEXT/EVENT-STREAM"),
+            };
+        }));
+
+        var transport = new ProviderTransport(client);
+        var prompt = new PromptBook("prefix", "suffix", "hash", 0);
+        var openAiRoute = new ModelRoute("oa", "openai", "https://stub.invalid/openai-sse", "m", ["actor"], 4096);
+        var anthropicRoute = new ModelRoute("an", "anthropic", "https://stub.invalid/anthropic-sse", "m", ["actor"], 4096);
+        var jsonRoute = new ModelRoute("js", "openai", "https://stub.invalid/plain-json", "m", ["actor"], 4096);
+        var bigRoute = new ModelRoute("big", "openai", "https://stub.invalid/oversized", "m", ["actor"], 4096);
+
+        var oaAnswer = await transport.InvokeAsync(openAiRoute, prompt, default).ConfigureAwait(false);
+        Assert.That(oaAnswer.Text, Does.Contain("The watchtower answered."));
+        Assert.That(oaAnswer.Input, Is.EqualTo(64));
+        Assert.That(oaAnswer.Cached, Is.EqualTo(32));
+
+        var anAnswer = await transport.InvokeAsync(anthropicRoute, prompt, default).ConfigureAwait(false);
+        Assert.That(anAnswer.Text, Does.Contain("The watchtower answered."));
+        Assert.That(anAnswer.Input, Is.EqualTo(60));
+        Assert.That(anAnswer.Cached, Is.EqualTo(20));
+
+        var jsonAnswer = await transport.InvokeAsync(jsonRoute, prompt, default).ConfigureAwait(false);
+        Assert.That(jsonAnswer.Text, Does.Contain("The watchtower answered."));
+
+        Assert.ThrowsAsync<InvalidDataException>(
+            async () => await transport.InvokeAsync(bigRoute, prompt, default).ConfigureAwait(false));
+
+        var chronicle = new WorldChronicle();
+        var view = CreateNarrativeView();
+        var turn = new StoryTurn("actor", "npc:251", "Fallback line.", [], Generate: true);
+        var cluster = new ModelCluster([anthropicRoute], client);
+        for (int i = 0; i < 3; i++)
+        {
+            var perf = await cluster.PerformAsync(chronicle, view, turn, "listen", default).ConfigureAwait(false);
+            Assert.That(perf.Text, Is.EqualTo("The watchtower answered."));
+        }
+
+        Assert.That(cluster.LocalReplies, Is.EqualTo(0));
+        Assert.That(cluster.RouteUsage("an"), Is.EqualTo(new ModelCluster.Usage(3, 180, 60, 2, 0)));
+    }
+
+    private static WorldChronicle CreateChronicleWithExpandedAtlas(int regionCount, int padLength)
+    {
+        var chronicle = new WorldChronicle();
+        var baseBlueprint = chronicle.EnsureBlueprint();
+        var pad = new string('x', padLength);
+        var regions = Enumerable.Range(0, regionCount)
+            .Select(i => new WorldBlueprint.Territory(
+                i,
+                new("Region " + i, "地区" + i),
+                new("Landmark " + i + " " + pad, "地标" + i),
+                new("Faction " + i, "阵营" + i),
+                new("Crisis " + i + " " + pad, "危机" + i)))
+            .ToArray();
+        chronicle.Blueprint = baseBlueprint with { Regions = regions };
+        return chronicle;
+    }
+
+    private static StoryView CreateNarrativeView()
+    {
+        return new StoryView(
+            "family",
+            Guid.NewGuid(),
+            true,
+            "0:0",
+            "Lorencia",
+            [],
+            [new StorySpeaker("npc:251", "Hanzo", "skeptic")],
+            10,
+            "en",
+            DateTimeOffset.UtcNow,
+            new CombatSample());
+    }
+
+    private static HttpResponseMessage CreateResponse(string body, string mediaType)
+    {
+        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
+    private sealed class StubMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(responder(request));
     }
 
     private static async Task<(RemotePlayer, PipeReader)> PlayerAsync()

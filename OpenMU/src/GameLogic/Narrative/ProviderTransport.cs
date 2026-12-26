@@ -39,8 +39,11 @@ public sealed class ProviderTransport(HttpClient http)
             await body.WriteAsync(chunk.AsMemory(0, count), ct).ConfigureAwait(false);
         }
         var text = new UTF8Encoding(false, true).GetString(body.GetBuffer(), 0, checked((int)body.Length));
-        var sse = res.Content.Headers.ContentType?.MediaType == "text/event-stream" || text.TrimStart().StartsWith(
-            "data:", StringComparison.Ordinal);
+        var trimmed = text.TrimStart();
+        var sse = string.Equals(
+            res.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("data:", StringComparison.Ordinal)
+            || trimmed.StartsWith("event:", StringComparison.Ordinal);
         var output = new StringBuilder(); long total = 0, cached = 0;
         if (!sse) Extract(route.Api, JsonNode.Parse(text), output, ref total, ref cached);
         else

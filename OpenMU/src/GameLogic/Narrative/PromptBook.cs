@@ -68,7 +68,7 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
             if (Encoding.UTF8.GetByteCount(prefix) + Encoding.UTF8.GetByteCount(suffix) <= budget)
                 return new(prefix,suffix,NarrativeText.Digest(prefix),facts.Count,max,tier);
             if (facts.Count > 0) { facts.RemoveAt(facts.Count-1); continue; }
-            if (limit == 0) return t.MakeBlueprint && tier != "compact" ? Build(w,v,t,input,window,"compact") : null;
+            if (limit == 0) return tier != "compact" ? Build(w,v,t,input,window,"compact") : null;
             limit = Math.Max(0,limit-128);
         }
     }
