@@ -59,6 +59,8 @@ internal sealed class MapAiScheduler
 
         internal long Due { get; set; }
 
+        internal ulong Sequence { get; set; }
+
         internal int Index { get; set; } = -1;
 
         internal bool Running { get; set; }
@@ -82,6 +84,7 @@ internal sealed class MapAiScheduler
         private readonly HashSet<Registration> _active = [];
         private Timer? _timer;
         private long _armedFor = long.MaxValue;
+        private ulong _nextSequence;
         private bool _draining;
         private bool _closed;
 
@@ -136,6 +139,9 @@ internal sealed class MapAiScheduler
                 return Task.CompletedTask;
             }
         }
+
+        private static bool IsBefore(Registration a, Registration b)
+            => a.Due < b.Due || (a.Due == b.Due && a.Sequence < b.Sequence);
 
         // All heap state and timer rearming are protected by the same short, synchronous lock.
         private void Arm()
@@ -261,6 +267,7 @@ internal sealed class MapAiScheduler
 
         private void Push(Registration r)
         {
+            r.Sequence = ++this._nextSequence;
             int index = this._heap.Count;
             this._heap.Add(r);
             this.BubbleUp(index, r);
@@ -276,7 +283,7 @@ internal sealed class MapAiScheduler
                 return;
             }
 
-            if (index > 0 && last.Due < this._heap[(index - 1) / 2].Due)
+            if (index > 0 && IsBefore(last, this._heap[(index - 1) / 2]))
             {
                 this.BubbleUp(index, last);
                 return;
@@ -284,12 +291,12 @@ internal sealed class MapAiScheduler
 
             for (int child = (index * 2) + 1; child < this._heap.Count; child = (index * 2) + 1)
             {
-                if (child + 1 < this._heap.Count && this._heap[child + 1].Due < this._heap[child].Due)
+                if (child + 1 < this._heap.Count && IsBefore(this._heap[child + 1], this._heap[child]))
                 {
                     child++;
                 }
 
-                if (last.Due <= this._heap[child].Due)
+                if (!IsBefore(this._heap[child], last))
                 {
                     break;
                 }
@@ -306,7 +313,7 @@ internal sealed class MapAiScheduler
             while (index > 0)
             {
                 int parent = (index - 1) / 2;
-                if (this._heap[parent].Due <= r.Due)
+                if (!IsBefore(r, this._heap[parent]))
                 {
                     break;
                 }

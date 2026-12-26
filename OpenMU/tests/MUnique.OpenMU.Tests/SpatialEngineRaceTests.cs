@@ -212,6 +212,60 @@ public sealed class SpatialEngineRaceTests
     }
 
     [Test]
+    public async Task EqualDueRegistrationsPopInFifoOrderAsync()
+    {
+        const int registrationCount = 32;
+        const int removedIndex = 5;
+        int[] expected = Enumerable.Range(0, registrationCount).Where(i => i != removedIndex).ToArray();
+
+        for (int run = 0; run < 5; run++)
+        {
+            var shard = new MapAiScheduler.Shard();
+            var order = new List<int>(expected.Length);
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var registrations = new MapAiScheduler.Registration[registrationCount];
+
+            // Retry setup if the 1 ms tick clock advances mid-batch so all items share an identical Due.
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                order.Clear();
+                done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                for (int i = 0; i < registrationCount; i++)
+                {
+                    int id = i;
+                    registrations[i] = shard.Add(25, 0, _ =>
+                    {
+                        if (order.Count < expected.Length)
+                        {
+                            order.Add(id);
+                            if (order.Count == expected.Length)
+                            {
+                                done.TrySetResult();
+                            }
+                        }
+
+                        return ValueTask.CompletedTask;
+                    });
+                }
+
+                if (registrations[0].Due == registrations[^1].Due)
+                {
+                    break;
+                }
+
+                await shard.StopAsync().ConfigureAwait(false);
+                shard = new MapAiScheduler.Shard();
+            }
+
+            Assert.That(registrations.All(r => r.Due == registrations[0].Due), Is.True);
+            await registrations[removedIndex].Stop().ConfigureAwait(false);
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            await shard.StopAsync().ConfigureAwait(false);
+            Assert.That(order, Is.EqualTo(expected));
+        }
+    }
+
+    [Test]
     public async Task RemoveAndDisposeDuringRespawnCannotResurrectOrAttackAsync()
     {
         var game = GameContextTestHelper.CreateGameContext();
