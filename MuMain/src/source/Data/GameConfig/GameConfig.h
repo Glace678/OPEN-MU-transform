@@ -157,16 +157,10 @@ private:
 
     bool m_tutorialCompleted = false;
 
-    int  ReadInt(const wchar_t* section, const wchar_t* key, int defaultValue);
     void WriteInt(const wchar_t* section, const wchar_t* key, int value);
-
-    bool ReadBool(const wchar_t* section, const wchar_t* key, bool defaultValue);
     void WriteBool(const wchar_t* section, const wchar_t* key, bool value);
-
-    std::vector<std::wstring> ReadStringList(const wchar_t* section, const wchar_t* keyPrefix);
     void WriteStringList(const wchar_t* section, const wchar_t* keyPrefix, const std::vector<std::wstring>& values);
-    std::wstring ReadString(const wchar_t* section, const wchar_t* key, const std::wstring& defaultValue);
-    void         WriteString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
+    void WriteString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
 
     void RemoveObsoleteKey(const wchar_t* section, const wchar_t* key);
     void RemoveObsoleteSection(const wchar_t* section);

@@ -252,6 +252,19 @@ std::vector<std::wstring> SnapshotReadStringList(const IniSnapshot& snapshot, co
     return result;
 }
 
+const wchar_t* FrameRateModeToConfigString(Core::Time::FrameRateMode mode)
+{
+    switch (mode)
+    {
+    case Core::Time::FrameRateMode::Fixed:
+        return L"Fixed";
+    case Core::Time::FrameRateMode::FollowDisplay:
+        return L"FollowDisplay";
+    default:
+        return L"DisplayMaximum";
+    }
+}
+
 void LoadRenderSettings(const IniSnapshot& snapshot, Core::Time::FrameTimingSettings& frameTiming, int& renderLevel,
                         bool& renderAllEffects)
 {
@@ -752,9 +765,7 @@ void GameConfig::Save()
     WriteBool(CfgSectionWindow, CfgKeyWindowed, m_windowMode);
 
     WriteString(CfgSectionRender, CfgKeyFrameRateMode,
-                m_frameTimingSettings.mode == Core::Time::FrameRateMode::Fixed           ? L"Fixed"
-                : m_frameTimingSettings.mode == Core::Time::FrameRateMode::FollowDisplay ? L"FollowDisplay"
-                                                                                         : L"DisplayMaximum");
+                Data::Config::FrameRateModeToConfigString(m_frameTimingSettings.mode));
     WriteInt(CfgSectionRender, CfgKeyFrameRateLimit, static_cast<int>(m_frameTimingSettings.fixedFrameRate));
     WriteInt(CfgSectionRender, CfgKeyFrameRateLimitMilliHz,
              static_cast<int>(m_frameTimingSettings.fixedFrameRate * 1000.0 + 0.5));
@@ -807,22 +818,6 @@ void GameConfig::Save()
     WriteInt(CfgSectionCamera, CfgKeyZoom, m_zoom);
 
     WriteBool(CfgSectionUI, CfgKeyTutorialCompleted, m_tutorialCompleted);
-}
-
-std::vector<std::wstring> GameConfig::ReadStringList(const wchar_t* section, const wchar_t* keyPrefix)
-{
-    std::vector<std::wstring> result;
-    const auto                count = ReadInt(section, (std::wstring(keyPrefix) + L"Count").c_str(), 0);
-    for (int i = 0; i < count; ++i)
-    {
-        auto entry = ReadString(section, (std::wstring(keyPrefix) + std::to_wstring(i)).c_str(), L"");
-        if (!entry.empty())
-        {
-            result.push_back(std::move(entry));
-        }
-    }
-
-    return result;
 }
 
 void GameConfig::WriteStringList(const wchar_t* section, const wchar_t* keyPrefix,
@@ -1043,11 +1038,6 @@ void GameConfig::DecryptCredentials(wchar_t* outUser, wchar_t* outPass, size_t u
 }
 
 // Helper functions using Windows INI API
-int GameConfig::ReadInt(const wchar_t* section, const wchar_t* key, int defaultValue)
-{
-    return GetPrivateProfileIntW(section, key, defaultValue, m_configPath.wstring().c_str());
-}
-
 void GameConfig::WriteInt(const wchar_t* section, const wchar_t* key, int value)
 {
     wchar_t buffer[32];
@@ -1056,29 +1046,9 @@ void GameConfig::WriteInt(const wchar_t* section, const wchar_t* key, int value)
     WritePrivateProfileStringW(section, key, buffer, m_configPath.wstring().c_str());
 }
 
-bool GameConfig::ReadBool(const wchar_t* section, const wchar_t* key, bool defaultValue)
-{
-    return GetPrivateProfileIntW(section, key, defaultValue ? 1 : 0, m_configPath.wstring().c_str()) != 0;
-}
-
 void GameConfig::WriteBool(const wchar_t* section, const wchar_t* key, bool value)
 {
     WritePrivateProfileStringW(section, key, value ? L"1" : L"0", m_configPath.wstring().c_str());
-}
-
-std::wstring GameConfig::ReadString(const wchar_t* section, const wchar_t* key, const std::wstring& defaultValue)
-{
-    std::vector<wchar_t> buffer(2048);
-    while (true)
-    {
-        DWORD charsRead = GetPrivateProfileStringW(section, key, defaultValue.c_str(), buffer.data(),
-                                                   static_cast<DWORD>(buffer.size()), m_configPath.wstring().c_str());
-        if (charsRead < buffer.size() - 1)
-        {
-            return std::wstring(buffer.data());
-        }
-        buffer.resize(buffer.size() * 2);
-    }
 }
 
 void GameConfig::WriteString(const wchar_t* section, const wchar_t* key, const std::wstring& value)
