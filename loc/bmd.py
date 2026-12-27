@@ -26,10 +26,6 @@ def bux(buf):
         buf[i] ^= KEY[i % 3]
     return buf
 
-def bux_copy(b):
-    a = bytearray(b)
-    return bux(a)
-
 def gen_checksum2(data: bytes, wkey: int) -> int:
     """Port of GenerateCheckSum2 (little-endian DWORD reads)."""
     dwkey = wkey & 0xFFFF

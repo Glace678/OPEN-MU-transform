@@ -5,7 +5,7 @@ import config
 """Export all translatable English strings -> strings.json (deduped, with byte budget).
 Also writes locations.json mapping en->list of locations for re-applying.
 Special: questwords (';'-separated dialogue), npcname (handled at apply time)."""
-import json, glob, os, struct, re
+import json, glob, os, re
 import formats
 from bmd import read_questwords
 

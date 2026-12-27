@@ -24,7 +24,7 @@ Translatable inventory (Chs language folder), formats derived from the C++ loade
   questwords      variable records [int index][short len][utf8]  (NPC dialogue)
 """
 import struct, os
-from bmd import bux, gen_checksum2, read_questwords, write_questwords
+from bmd import bux, gen_checksum2, read_questwords
 
 class _LazyServerSubdir(os.PathLike):
     """Defers config.SERVER.<attr> resolution until filesystem/string conversion."""
@@ -46,7 +46,6 @@ class _LazyServerSubdir(os.PathLike):
 
 
 CHS = _LazyServerSubdir('chs')
-ENG = _LazyServerSubdir('eng')
 
 
 def _u8(b):
@@ -189,11 +188,8 @@ FILES = _LazyFilesMap()
 def open_fmt(kind, path=None):
     c = FMT[kind]
     path = path or FILES[kind]
-    key = c['key']
-    if key == 'KEEP':
-        key = None  # checksum present but not verified by client; keep trailing bytes
     return FixedRecs(path, c['R'], c['N'] if c['N'] is not None else 0,
-                     key=key, count_prefix=c.get('count_prefix', False),
+                     key=c['key'], count_prefix=c.get('count_prefix', False),
                      trailer=c.get('trailer', 0))
 
 
@@ -209,8 +205,6 @@ def roundtrip(kind, path=None):
 
 # ---- slide (single whole-XOR struct) ----
 SLIDE_SIZE = 41008
-def slide_slot_offset(level, j):
-    return 8 + level*8200 + 8 + j*256
 
 def open_slide(path=None):
     path = path if path is not None else os.path.join(CHS, 'slide_chs.bmd')
