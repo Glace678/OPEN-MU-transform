@@ -1,7 +1,3 @@
-// NewUIChatCommandWindow.cpp: implementation of the CNewUIChatCommandWindow class.
-//
-//////////////////////////////////////////////////////////////////////
-
 #include "stdafx.h"
 #include "Core/Platform/GameTextDC.h"
 #include "I18N/All.h"
@@ -577,7 +573,7 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         return false;
     }
 
-    if (HasLeftButton() && m_BtnLeft.UpdateMouseEvent())
+    if (m_BtnLeft.UpdateMouseEvent())
     {
         StopEditing();
         if (m_page == PAGE_COMMANDS) OpenChronicle(true);
@@ -597,13 +593,22 @@ bool SEASON3B::CNewUIChatCommandWindow::UpdateMouseEvent()
         {
             ExecuteSelectedCommand();
         }
-
         return false;
     }
 
-    const bool handled = (m_page == PAGE_COMMANDS)     ? UpdateCommandPageMouseEvent()
-                         : (m_page == PAGE_PARAMETERS) ? UpdateParameterPageMouseEvent()
-                                                       : UpdateTemplatePageMouseEvent();
+    bool handled = false;
+    switch (m_page)
+    {
+        case PAGE_COMMANDS:
+            handled = UpdateCommandPageMouseEvent();
+            break;
+        case PAGE_PARAMETERS:
+            handled = UpdateParameterPageMouseEvent();
+            break;
+        default:
+            handled = UpdateTemplatePageMouseEvent();
+            break;
+    }
     if (handled)
     {
         return false;
@@ -814,11 +819,9 @@ bool SEASON3B::CNewUIChatCommandWindow::Render()
         case PAGE_COMMANDS:
             RenderCommandPage();
             break;
-
         case PAGE_PARAMETERS:
             RenderParameterPage();
             break;
-
         case PAGE_TEMPLATES:
             RenderTemplatePage();
             break;
@@ -826,11 +829,8 @@ bool SEASON3B::CNewUIChatCommandWindow::Render()
             break;
     }
 
-    if (HasLeftButton())
-    {
-        m_BtnLeft.SetFont(g_hFont);
-        m_BtnLeft.Render();
-    }
+    m_BtnLeft.SetFont(g_hFont);
+    m_BtnLeft.Render();
 
     if (HasRightButton())
     {
