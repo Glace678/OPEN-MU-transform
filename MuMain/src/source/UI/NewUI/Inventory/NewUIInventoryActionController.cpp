@@ -51,7 +51,7 @@ bool CNewUIInventoryActionController::HandleInventoryActions(CNewUIInventoryCtrl
 
     if (m_pContext->GetRepairMode() == REPAIR_MODE_ON && IsPress(VK_LBUTTON))
     {
-        return HandleRepairClick(targetControl);
+        return RepairItemAtMousePoint(targetControl);
     }
 
     return false;
@@ -99,18 +99,6 @@ bool CNewUIInventoryActionController::HandlePickedItemPlacement(CNewUIInventoryC
     return false;
 }
 
-bool CNewUIInventoryActionController::TryApplyJewel(CNewUIInventoryCtrl* targetControl, CNewUIPickedItem* pPickedItem,
-                                                    ITEM* pPickItem, int iSourceIndex, int iTargetIndex) const
-{
-    return ApplyJewels(targetControl, pPickedItem, pPickItem, iSourceIndex, iTargetIndex);
-}
-
-bool CNewUIInventoryActionController::TryStackItem(CNewUIInventoryCtrl* targetControl, ITEM* pPickItem,
-                                                   int iSourceIndex, int iTargetIndex) const
-{
-    return TryStackItems(targetControl, pPickItem, iSourceIndex, iTargetIndex);
-}
-
 bool CNewUIInventoryActionController::TryMoveItem(CNewUIInventoryCtrl* targetControl, CNewUIPickedItem* pPickedItem,
                                                   ITEM* pPickItem, int iSourceIndex, int iTargetIndex) const
 {
@@ -129,11 +117,6 @@ bool CNewUIInventoryActionController::TryMoveItem(CNewUIInventoryCtrl* targetCon
 
     CNewUIInventoryCtrl::BackupPickedItem();
     return false;
-}
-
-bool CNewUIInventoryActionController::HandleRepairClick(CNewUIInventoryCtrl* targetControl) const
-{
-    return RepairItemAtMousePoint(targetControl);
 }
 
 bool CNewUIInventoryActionController::HandleRightClick(CNewUIInventoryCtrl* targetControl) const
