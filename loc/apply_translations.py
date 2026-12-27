@@ -8,13 +8,12 @@ Usage:
   python apply_translations.py            # validate only, report problems
   python apply_translations.py --write    # validate, then re-encode & deploy
 """
-import json, os, re, glob, shutil, sys, struct
+import json, os, re, glob, shutil, sys
 import formats
-from bmd import read_questwords, write_questwords, bux
+from bmd import read_questwords, write_questwords
 
 with open(config.STRINGS_JSON, encoding='utf-8') as _fh:
     STR = json.load(_fh)['strings']
-id2en = {s['id']: s for s in STR}
 
 # gather translated id->zh from out/*.json
 id2zh = {}
