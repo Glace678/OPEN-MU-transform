@@ -21,6 +21,28 @@
 
 #include <iterator>
 
+namespace
+{
+wchar_t* FindLastPathSeparator(wchar_t* szPath)
+{
+    wchar_t* chrBs = wcsrchr(szPath, L'\\');
+    wchar_t* chrFs = wcsrchr(szPath, L'/');
+    if (!chrBs)
+    {
+        return chrFs;
+    }
+    if (!chrFs)
+    {
+        return chrBs;
+    }
+    if (chrBs > chrFs)
+    {
+        return chrBs;
+    }
+    return chrFs;
+}
+}
+
 TCHAR* Path::GetCurrentFullPath(TCHAR* szPath)
 {
     if (!szPath)
@@ -120,9 +142,7 @@ TCHAR* Path::GetDirectory(TCHAR* szPath)
     if (!szPath || !(*szPath))
         return szPath;
 
-    wchar_t* chrBs = wcsrchr(szPath, '\\');
-    wchar_t* chrFs = wcsrchr(szPath, L'/');
-    wchar_t* chr   = (chrBs && chrFs) ? ((chrBs > chrFs) ? chrBs : chrFs) : (chrBs ? chrBs : chrFs);
+    wchar_t* chr = FindLastPathSeparator(szPath);
 
     if (chr)
         (*chr) = 0;
@@ -137,9 +157,7 @@ TCHAR* Path::GetFileName(TCHAR* szPath)
     if (!szPath || !(*szPath))
         return szPath;
 
-    wchar_t* chrBs = wcsrchr(szPath, L'\\');
-    wchar_t* chrFs = wcsrchr(szPath, L'/');
-    wchar_t* chr   = (chrBs && chrFs) ? ((chrBs > chrFs) ? chrBs : chrFs) : (chrBs ? chrBs : chrFs);
+    wchar_t* chr = FindLastPathSeparator(szPath);
 
     if (chr)
     {
