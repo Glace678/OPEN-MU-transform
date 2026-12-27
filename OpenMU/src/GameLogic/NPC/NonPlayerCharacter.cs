@@ -132,7 +132,7 @@ public class NonPlayerCharacter : AsyncDisposable, IObservable, IRotatable, ILoc
 
         Point? spawnPoint = null;
 
-        for (var retry = 0; retry < maxRetry && spawnPoint is null; retry++)
+        for (var retry = 0; retry < maxRetry; retry++)
         {
             spawnPoint = this.GetNewSpawnPoint(this.SpawnArea);
             if (spawnPoint is not null)

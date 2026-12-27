@@ -74,7 +74,7 @@ public partial class DefaultDropGenerator
         };
         if (equipment is not null)
         {
-            (items ??= new List<Item>(3)).Add(equipment);
+            items = new List<Item>(3) { equipment };
         }
 
         if (roll.Jewel
