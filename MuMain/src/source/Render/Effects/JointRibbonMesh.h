@@ -65,7 +65,19 @@ inline std::array<float,2> UV(int age, int surfaceSide, int count, int denominat
                               bool tiled, bool thunder, float scroll)
 {
     const bool rear = surfaceSide >= 2;
-    float u = tiled ? (count-age)/16.f : reverse == 3 ? 1.f - float(age)/denominator : float(count-age)/denominator;
+    float u = 0.f;
+    if (tiled)
+    {
+        u = (count - age) / 16.f;
+    }
+    else if (reverse == 3)
+    {
+        u = 1.f - float(age) / denominator;
+    }
+    else
+    {
+        u = float(count - age) / denominator;
+    }
     if (thunder) u = u * 2.f - scroll;
     if (tiled) { scroll *= 2.f; u = u * 2.f - scroll; }
     if (reverse == 2) u = 1.f - u;
