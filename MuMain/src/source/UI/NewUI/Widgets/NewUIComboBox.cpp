@@ -328,10 +328,16 @@ bool CNewUIComboBox::UpdateControllerNavigation()
     if (!shouldApply)
         return false;
 
-    const int nextIndex =
-        (delta == -1 || delta == 1)
-            ? ComboBoxNavigation::StepIndex(m_HighlightedIndex, m_ItemCount, delta)
-            : ComboBoxNavigation::PageIndex(m_HighlightedIndex, m_ItemCount, GetVisibleCount(), delta < 0 ? -1 : 1);
+    int nextIndex = m_HighlightedIndex;
+    if (delta == -1 || delta == 1)
+    {
+        nextIndex = ComboBoxNavigation::StepIndex(m_HighlightedIndex, m_ItemCount, delta);
+    }
+    else
+    {
+        const int pageDirection = (delta < 0) ? -1 : 1;
+        nextIndex = ComboBoxNavigation::PageIndex(m_HighlightedIndex, m_ItemCount, GetVisibleCount(), pageDirection);
+    }
     if (nextIndex == m_HighlightedIndex)
         return false;
 
@@ -433,8 +439,19 @@ void CNewUIComboBox::Render()
     // --- Closed field ---
     DrawSolidRect(m_X - 1, m_Y - 1, m_Width + 2, m_ItemHeight + 2, 0.40f);
     const bool  hoverClosed = CheckMouseIn(m_X, m_Y, m_Width, m_ItemHeight);
-    const float closedBrightness =
-        m_bOpen ? BG_BRIGHTNESS_OPEN : (hoverClosed ? BG_BRIGHTNESS_HOVER : BG_BRIGHTNESS_IDLE);
+    float closedBrightness = BG_BRIGHTNESS_IDLE;
+    if (m_bOpen)
+    {
+        closedBrightness = BG_BRIGHTNESS_OPEN;
+    }
+    else if (hoverClosed)
+    {
+        closedBrightness = BG_BRIGHTNESS_HOVER;
+    }
+    else
+    {
+        closedBrightness = BG_BRIGHTNESS_IDLE;
+    }
     DrawSolidRect(m_X, m_Y, m_Width, m_ItemHeight, closedBrightness);
 
     g_pRenderText->SetFont(g_hFont);
