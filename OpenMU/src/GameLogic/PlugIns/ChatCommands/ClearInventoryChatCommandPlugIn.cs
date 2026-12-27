@@ -53,7 +53,7 @@ public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInvent
         var configuration = this.Configuration ??= (ClearInventoryConfiguration)this.CreateDefaultConfig();
         bool removeMoney = configuration.MoneyCost > 0;
         var targetPlayer = player;
-        bool isGameMaster = selectedCharacter?.CharacterStatus >= CharacterStatus.GameMaster;
+        bool isGameMaster = selectedCharacter.CharacterStatus >= CharacterStatus.GameMaster;
         if (isGameMaster)
         {
             removeMoney = false;
@@ -77,7 +77,7 @@ public class ClearInventoryChatCommandPlugIn : ChatCommandPlugInBase<ClearInvent
 
         if (!isGameMaster && configuration.RequireConfirmation)
         {
-            var playerId = selectedCharacter!.Id;
+            var playerId = selectedCharacter.Id;
             if (!this.pendingConfirmations.TryGetValue(playerId, out var confirmationTime)
                 || (DateTime.UtcNow - confirmationTime).TotalSeconds > ConfirmationTimeoutSeconds)
             {

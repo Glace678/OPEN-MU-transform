@@ -71,7 +71,7 @@ public partial class Player
                 this._currentMap = value;
                 if (this.SelectedCharacter is { } selectedCharacter && value is not null)
                 {
-                    selectedCharacter.CurrentMap = value?.Definition;
+                    selectedCharacter.CurrentMap = value.Definition;
                 }
 
                 this.GameContext.PlugInManager?.GetPlugInPoint<IAttackableMovedPlugIn>()?.AttackableMoved(this);

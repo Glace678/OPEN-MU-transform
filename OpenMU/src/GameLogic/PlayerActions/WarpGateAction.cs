@@ -36,7 +36,7 @@ public class WarpGateAction
             return false;
         }
 
-        if (player.SelectedCharacter is null
+        if (player.SelectedCharacter is not { } selectedCharacter
             || !player.IsAlive
             || player.CurrentMap is not { } currentMap
             || player.PlayerState.CurrentState != PlayerState.EnteredWorld)
@@ -44,7 +44,7 @@ public class WarpGateAction
             return false;
         }
 
-        var requirement = player.SelectedCharacter?.GetEffectiveMoveLevelRequirement(enterGate.LevelRequirement);
+        var requirement = selectedCharacter.GetEffectiveMoveLevelRequirement(enterGate.LevelRequirement);
         if (requirement > player.Attributes![Stats.Level])
         {
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.LevelTooLowToEnterMap)).ConfigureAwait(false);
