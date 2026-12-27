@@ -48,8 +48,17 @@ inline LONG CompareFileTime(const FILETIME* a, const FILETIME* b)
 {
     if (!a || !b)
         return 0;
-    const std::uint64_t va = MuFileTimeValue(*a), vb = MuFileTimeValue(*b);
-    return (va < vb) ? -1 : (va > vb ? 1 : 0);
+    const std::uint64_t va = MuFileTimeValue(*a);
+    const std::uint64_t vb = MuFileTimeValue(*b);
+    if (va < vb)
+    {
+        return -1;
+    }
+    if (va > vb)
+    {
+        return 1;
+    }
+    return 0;
 }
 
 // ---- WIN32_FIND_DATAW + FindFirstFileW / FindNextFileW / FindClose ----------

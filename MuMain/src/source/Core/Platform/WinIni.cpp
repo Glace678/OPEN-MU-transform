@@ -160,7 +160,15 @@ DWORD GetPrivateProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR lpD
     const std::string*         found =
         (lpAppName && lpKeyName) ? Find(sections, Narrow(lpAppName), Narrow(lpKeyName)) : nullptr;
 
-    const std::wstring value = found ? Widen(*found) : (lpDefault ? std::wstring(lpDefault) : std::wstring());
+    std::wstring value;
+    if (found)
+    {
+        value = Widen(*found);
+    }
+    else if (lpDefault)
+    {
+        value = lpDefault;
+    }
 
     DWORD copied = static_cast<DWORD>(value.size());
     if (copied > nSize - 1)
