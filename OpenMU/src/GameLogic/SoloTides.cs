@@ -20,7 +20,20 @@ public static class SoloTides
         ProfileFlagCache.IsSoloTidesEnabled(configuration);
 
     /// <summary>Uses a modest opening allocation and one extra point per level in the later campaign.</summary>
-    internal static int PointsForLevel(int reachedLevel) => reachedLevel < 2 ? 0 : reachedLevel < 50 ? 4 : 5;
+    internal static int PointsForLevel(int reachedLevel)
+    {
+        if (reachedLevel < 2)
+        {
+            return 0;
+        }
+
+        if (reachedLevel < 50)
+        {
+            return 4;
+        }
+
+        return 5;
+    }
 
     /// <summary>Gets the same award total when generating a character at a later level.</summary>
     internal static int PointsFromLevels(int fromLevel, int toLevel)
