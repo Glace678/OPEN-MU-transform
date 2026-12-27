@@ -400,14 +400,14 @@ public partial class Player
         // For characters which got created on the database or with the admin panel,
         // it's possible that they're missing the inventory. In this case, we create it here
         // and initialize with default items.
-        if (selectedCharacter!.Inventory is null)
+        if (selectedCharacter.Inventory is null)
         {
             selectedCharacter.Inventory = this.PersistenceContext.CreateNew<ItemStorage>();
             this.GameContext.PlugInManager.GetPlugInPoint<ICharacterCreatedPlugIn>()
                 ?.CharacterCreated(this, selectedCharacter);
         }
 
-        selectedCharacter.CurrentMap ??= selectedCharacter.CharacterClass?.HomeMap;
+        selectedCharacter.CurrentMap ??= selectedCharacter.CharacterClass.HomeMap;
         this.AddMissingStatAttributes();
 
         this.Attributes = new ItemAwareAttributeSystem(

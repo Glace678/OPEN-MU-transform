@@ -53,16 +53,16 @@ public class ChatMessageAction
         using var loggerScope = sender.Logger.BeginScope(this.GetType());
         ChatMessageType messageType = this.GetMessageType(message, whisper);
 
-        if (sender.SelectedCharacter is null)
+        if (sender.SelectedCharacter is not { } selectedCharacter)
         {
             // Is possible to receive null?
             return;
         }
 
-        if (messageType != ChatMessageType.Whisper && playerName != sender.SelectedCharacter?.Name)
+        if (messageType != ChatMessageType.Whisper && playerName != selectedCharacter.Name)
         {
             sender.Logger.LogWarning("Maybe Hacker, Charname in chat packet != charname\t [{0}] <> [{1}]",
-                sender.SelectedCharacter?.Name, playerName);
+                selectedCharacter.Name, playerName);
         }
 
         if (!this._chatProcessMessages.ContainsKey(messageType))
