@@ -888,8 +888,16 @@ bool RenderRetainedRun(const Tail::Draw* run, int n, unsigned pass, unsigned bat
             const bool isThunder = last->Type == BITMAP_JOINT_THUNDER || last->Type == BITMAP_JOINT_THUNDER + 1;
             if (i == n - 1 && fading(*last))
             {
-                const int   shade = Ribbon::Shade(age, last->Light[2]);
-                const float value = shade == 1 ? 0.f : shade == 2 ? params[i].fraction : 0.7f;
+                const int shade = Ribbon::Shade(age, last->Light[2]);
+                float     value = 0.7f;
+                if (shade == 1)
+                {
+                    value = 0.f;
+                }
+                else if (shade == 2)
+                {
+                    value = params[i].fraction;
+                }
                 IR::Color3f(value, value, value);
             }
             const auto uv =
