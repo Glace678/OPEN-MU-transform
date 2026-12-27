@@ -103,8 +103,6 @@ public static class CommandExtensions
             stringBuilder.Append(" ");
         }
 
-        stringBuilder.ToString().TrimEnd(' ');
-
         return stringBuilder.ToString();
     }
 
