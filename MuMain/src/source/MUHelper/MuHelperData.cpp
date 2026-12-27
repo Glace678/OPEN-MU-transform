@@ -4,6 +4,25 @@
 
 namespace MUHelper
 {
+namespace
+{
+int DecodeSkillMobCountCondition(BYTE subCondition)
+{
+    switch (subCondition)
+    {
+    case 0:
+        return ON_MORE_THAN_TWO_MOBS;
+    case 1:
+        return ON_MORE_THAN_THREE_MOBS;
+    case 2:
+        return ON_MORE_THAN_FOUR_MOBS;
+    case 3:
+        return ON_MORE_THAN_FIVE_MOBS;
+    default:
+        return 0;
+    }
+}
+}
 
 void ConfigDataSerDe::Serialize(const ConfigData& gameData, PRECEIVE_MUHELPER_DATA& netData)
 {
@@ -169,20 +188,12 @@ void ConfigDataSerDe::Deserialize(const PRECEIVE_MUHELPER_DATA& netData, ConfigD
     gameData.aiSkillCondition[1] |= netData.Skill1Delay ? ON_TIMER : 0;
     gameData.aiSkillCondition[1] |= netData.Skill1Con ? ON_CONDITION : 0;
     gameData.aiSkillCondition[1] |= netData.Skill1PreCon == 0 ? ON_MOBS_NEARBY : ON_MOBS_ATTACKING;
-    gameData.aiSkillCondition[1] |= netData.Skill1SubCon == 0   ? ON_MORE_THAN_TWO_MOBS
-                                    : netData.Skill1SubCon == 1 ? ON_MORE_THAN_THREE_MOBS
-                                    : netData.Skill1SubCon == 2 ? ON_MORE_THAN_FOUR_MOBS
-                                    : netData.Skill1SubCon == 3 ? ON_MORE_THAN_FIVE_MOBS
-                                                                : 0;
+    gameData.aiSkillCondition[1] |= DecodeSkillMobCountCondition(netData.Skill1SubCon);
 
     gameData.aiSkillCondition[2] |= netData.Skill2Delay ? ON_TIMER : 0;
     gameData.aiSkillCondition[2] |= netData.Skill2Con ? ON_CONDITION : 0;
     gameData.aiSkillCondition[2] |= netData.Skill2PreCon == 0 ? ON_MOBS_NEARBY : ON_MOBS_ATTACKING;
-    gameData.aiSkillCondition[2] |= netData.Skill2SubCon == 0   ? ON_MORE_THAN_TWO_MOBS
-                                    : netData.Skill2SubCon == 1 ? ON_MORE_THAN_THREE_MOBS
-                                    : netData.Skill2SubCon == 2 ? ON_MORE_THAN_FOUR_MOBS
-                                    : netData.Skill2SubCon == 3 ? ON_MORE_THAN_FIVE_MOBS
-                                                                : 0;
+    gameData.aiSkillCondition[2] |= DecodeSkillMobCountCondition(netData.Skill2SubCon);
     gameData.bUseCombo = (bool)netData.Combo;
 
     gameData.aiBuff.fill(0);
