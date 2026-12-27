@@ -353,6 +353,7 @@ public class MagicEffectsList : AsyncDisposable
             }
         }
 
+        effect.Logger ??= (this._owner as ILoggerOwner)?.Logger;
         this._activeEffects.Add(effect.Id, effect);
         effect.EffectTimeOut += this.OnEffectTimeOutAsync;
         foreach (var powerUp in effect.PowerUpElements)

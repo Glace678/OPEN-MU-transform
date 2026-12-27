@@ -148,7 +148,7 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
         }
         catch (Exception e)
         {
-            Debug.Fail(e.Message, e.StackTrace);
+            Trace.TraceError("Unhandled error while disposing dropped money {0}: {1}", this, e);
         }
 
         await base.DisposeAsyncCore().ConfigureAwait(false);
@@ -201,7 +201,7 @@ public sealed class DroppedMoney : AsyncDisposable, ILocateable
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            Trace.TraceError("Unhandled error while expiring dropped money {0}: {1}", this, ex);
         }
     }
 }

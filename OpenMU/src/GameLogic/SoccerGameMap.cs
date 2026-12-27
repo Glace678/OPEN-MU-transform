@@ -158,7 +158,10 @@ public class SoccerGameMap : GameMap
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            Trace.TraceError(
+                "Unhandled error while finalizing soccer battle on map {0}: {1}",
+                this.Definition.Name,
+                ex);
         }
     }
 

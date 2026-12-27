@@ -158,6 +158,11 @@ public class MagicEffect : AsyncDisposable
     /// </summary>
     public MagicEffectDefinition Definition { get; }
 
+    /// <summary>
+    /// Gets or sets the logger used to report unhandled timer callback errors.
+    /// </summary>
+    internal ILogger? Logger { get; set; }
+
     internal bool IsExpiring
     {
         get
@@ -214,7 +219,14 @@ public class MagicEffect : AsyncDisposable
     /// <param name="exception">The exception thrown during the tick.</param>
     protected virtual void OnPeriodicTickError(Exception exception)
     {
-        Debug.Fail(exception.Message, exception.StackTrace);
+        if (this.Logger is { } logger)
+        {
+            logger.LogError(exception, "Unhandled error during periodic tick of magic effect {EffectId}", this.Id);
+        }
+        else
+        {
+            Trace.TraceError("Unhandled error during periodic tick of magic effect {0}: {1}", this.Id, exception);
+        }
     }
 
     /// <inheritdoc/>
@@ -371,7 +383,14 @@ public class MagicEffect : AsyncDisposable
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            if (this.Logger is { } logger)
+            {
+                logger.LogError(ex, "Unhandled error during timeout of magic effect {EffectId}", this.Id);
+            }
+            else
+            {
+                Trace.TraceError("Unhandled error during timeout of magic effect {0}: {1}", this.Id, ex);
+            }
         }
     }
 
@@ -391,7 +410,14 @@ public class MagicEffect : AsyncDisposable
         }
         catch (Exception ex)
         {
-            Debug.Fail(ex.Message, ex.StackTrace);
+            if (this.Logger is { } logger)
+            {
+                logger.LogError(ex, "Unhandled error during timeout cleanup of magic effect {EffectId}", this.Id);
+            }
+            else
+            {
+                Trace.TraceError("Unhandled error during timeout cleanup of magic effect {0}: {1}", this.Id, ex);
+            }
         }
     }
 
