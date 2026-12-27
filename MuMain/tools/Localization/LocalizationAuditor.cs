@@ -92,7 +92,7 @@ internal static class LocalizationAuditor
             failures.Add($"{prefix}: line break count differs from English source.");
         }
 
-        if (LocalizationTextChecks.LooksCorruptedZhCn(localized))
+        if (LocalizationTextChecks.IsMojibakeHardFail(localized))
         {
             failures.Add($"{prefix}: possible mojibake or replacement text.");
         }
