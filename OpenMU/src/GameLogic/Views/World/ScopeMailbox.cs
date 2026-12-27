@@ -38,9 +38,9 @@ internal sealed class ScopeMailbox : IBucketMapObserver, AoiDelivery.IAoiMailbox
 
     internal static bool TryGet(IBucketMapObserver recipient, out ScopeMailbox? mailbox)
     {
-        if (recipient is Player { ScopeMailbox: { } direct })
+        if (recipient is Player player)
         {
-            mailbox = direct;
+            mailbox = player.ScopeMailbox;
             return true;
         }
 
