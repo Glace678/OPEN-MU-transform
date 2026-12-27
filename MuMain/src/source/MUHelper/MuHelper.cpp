@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 
 #include "Engine/AI/ZzzAI.h"
 #include "Engine/Object/ZzzCharacter.h"
@@ -12,6 +13,7 @@
 #include "Engine/Object/PlayerActionState.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "Core/Utilities/Log/muConsoleDebug.h"
+#include "Core/Utilities/SpinLock.h"
 #include "Character/CharacterManager.h"
 #include "GameLogic/Skills/SkillManager.h"
 #include "GameLogic/Social/PartyManager.h"
@@ -168,41 +170,34 @@ void CMuHelper::WorkLoop(HWND hWnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime)
 
 void CMuHelper::Work()
 {
-    try
+    if (!ActivatePet())
     {
-        if (!ActivatePet())
-        {
-            return;
-        }
-
-        if (!Buff())
-        {
-            return;
-        }
-
-        if (!RecoverHealth())
-        {
-            return;
-        }
-
-        if (!ObtainItem())
-        {
-            return;
-        }
-
-        if (!Regroup())
-        {
-            return;
-        }
-
-        Attack();
-
-        RepairEquipments();
+        return;
     }
-    catch (...)
+
+    if (!Buff())
     {
-        g_ConsoleDebug->Write(MCD_NORMAL, L"[MU Helper] Exception occurred. Ignoring...");
+        return;
     }
+
+    if (!RecoverHealth())
+    {
+        return;
+    }
+
+    if (!ObtainItem())
+    {
+        return;
+    }
+
+    if (!Regroup())
+    {
+        return;
+    }
+
+    Attack();
+
+    RepairEquipments();
 }
 
 void CMuHelper::AddTarget(int iTargetId, bool bIsAttacking)
@@ -222,7 +217,7 @@ void CMuHelper::AddTarget(int iTargetId, bool bIsAttacking)
 
     if ((iDistance <= m_iHuntingDistance) || (bIsAttacking && m_config.bLongRangeCounterAttack))
     {
-        _targetsLock.lock();
+        std::lock_guard<SpinLock> guard(_targetsLock);
 
         m_setTargets.insert(iTargetId);
 
@@ -230,8 +225,6 @@ void CMuHelper::AddTarget(int iTargetId, bool bIsAttacking)
         {
             m_setTargetsAttacking.insert(iTargetId);
         }
-
-        _targetsLock.unlock();
     }
 
     if (m_config.bUseSelfDefense && IsMonster(pTarget))
@@ -242,12 +235,12 @@ void CMuHelper::AddTarget(int iTargetId, bool bIsAttacking)
 
 void CMuHelper::DeleteTarget(int iTargetId)
 {
-    _targetsLock.lock();
+    {
+        std::lock_guard<SpinLock> guard(_targetsLock);
 
-    m_setTargets.erase(iTargetId);
-    m_setTargetsAttacking.erase(iTargetId);
-
-    _targetsLock.unlock();
+        m_setTargets.erase(iTargetId);
+        m_setTargetsAttacking.erase(iTargetId);
+    }
 
     if (iTargetId == m_iCurrentTarget)
     {
@@ -257,12 +250,10 @@ void CMuHelper::DeleteTarget(int iTargetId)
 
 void CMuHelper::DeleteAllTargets()
 {
-    _targetsLock.lock();
+    std::lock_guard<SpinLock> guard(_targetsLock);
 
     m_setTargets.clear();
     m_setTargetsAttacking.clear();
-
-    _targetsLock.unlock();
 }
 
 int CMuHelper::ComputeDistanceByRange(int iRange)
@@ -294,9 +285,8 @@ int CMuHelper::GetNearestTarget()
     int           iMinDistance      = m_iHuntingDistance;
     std::set<int> setTargets;
     {
-        _targetsLock.lock();
+        std::lock_guard<SpinLock> guard(_targetsLock);
         setTargets = m_setTargets;
-        _targetsLock.unlock();
     }
 
     for (const int& iMonsterId : setTargets)
@@ -332,9 +322,8 @@ int CMuHelper::GetFarthestAttackingTarget()
 
     std::set<int> setTargets;
     {
-        _targetsLock.lock();
+        std::lock_guard<SpinLock> guard(_targetsLock);
         setTargets = m_setTargetsAttacking;
-        _targetsLock.unlock();
     }
 
     for (const int& iMonsterId : setTargets)
@@ -367,9 +356,8 @@ void CMuHelper::CleanupTargets()
 {
     std::set<int> setTargets;
     {
-        _targetsLock.lock();
+        std::lock_guard<SpinLock> guard(_targetsLock);
         setTargets = m_setTargets;
-        _targetsLock.unlock();
     }
 
     for (const int& iMonsterId : setTargets)
@@ -1211,9 +1199,8 @@ int CMuHelper::ObtainItem()
 {
     int currentItem = MAX_ITEMS;
     {
-        _itemsLock.lock();
+        std::lock_guard<SpinLock> guard(_itemsLock);
         currentItem = m_iCurrentItem;
-        _itemsLock.unlock();
     }
 
     if (currentItem < 0 || currentItem >= MAX_ITEMS)
@@ -1224,9 +1211,10 @@ int CMuHelper::ObtainItem()
             return 1;
         }
 
-        _itemsLock.lock();
-        m_iCurrentItem = currentItem;
-        _itemsLock.unlock();
+        {
+            std::lock_guard<SpinLock> guard(_itemsLock);
+            m_iCurrentItem = currentItem;
+        }
     }
 
     ITEM_t* pDrop = &Items[currentItem];
@@ -1306,20 +1294,18 @@ void CMuHelper::AddItem(int iItemId, POINT posWhere)
         return;
     }
 
-    _itemsLock.lock();
+    std::lock_guard<SpinLock> guard(_itemsLock);
     m_setItems.insert(iItemId);
-    _itemsLock.unlock();
 }
 
 void CMuHelper::DeleteItem(int iItemId)
 {
-    _itemsLock.lock();
+    std::lock_guard<SpinLock> guard(_itemsLock);
     m_setItems.erase(iItemId);
     if (iItemId == m_iCurrentItem)
     {
         m_iCurrentItem = MAX_ITEMS;
     }
-    _itemsLock.unlock();
 }
 
 int CMuHelper::SelectItemToObtain()
@@ -1329,9 +1315,8 @@ int CMuHelper::SelectItemToObtain()
 
     std::set<int> setItems;
     {
-        _itemsLock.lock();
+        std::lock_guard<SpinLock> guard(_itemsLock);
         setItems = m_setItems;
-        _itemsLock.unlock();
     }
 
     for (const int& iItemId : setItems)
