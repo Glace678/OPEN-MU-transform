@@ -45,18 +45,67 @@ internal readonly record struct SoloTidesFinaleBudget(
     /// <summary>Returns the explicit combat value for a finale stat if the budget covers it.</summary>
     internal bool TryGetAttribute(AttributeDefinition attribute, out float value)
     {
-        var result = attribute == Stats.MaximumHealth ? this.Health
-            : attribute == Stats.MinimumPhysBaseDmg ? this.MinimumAttack
-            : attribute == Stats.MaximumPhysBaseDmg ? this.MaximumAttack
-            : attribute == Stats.DefenseBase ? this.Armor
-            : attribute == Stats.DefenseRatePvm ? this.Evasion
-            : attribute == Stats.AttackRatePvm ? this.Accuracy
-            : attribute == Stats.PoisonResistance ? this.PoisonResistance
-            : attribute == Stats.IceResistance ? this.IceResistance
-            : attribute == Stats.WaterResistance ? this.WaterResistance
-            : attribute == Stats.FireResistance ? this.FireResistance
-            : (float?)null;
-        value = result.GetValueOrDefault();
-        return result.HasValue;
+        if (attribute == Stats.MaximumHealth)
+        {
+            value = this.Health;
+            return true;
+        }
+
+        if (attribute == Stats.MinimumPhysBaseDmg)
+        {
+            value = this.MinimumAttack;
+            return true;
+        }
+
+        if (attribute == Stats.MaximumPhysBaseDmg)
+        {
+            value = this.MaximumAttack;
+            return true;
+        }
+
+        if (attribute == Stats.DefenseBase)
+        {
+            value = this.Armor;
+            return true;
+        }
+
+        if (attribute == Stats.DefenseRatePvm)
+        {
+            value = this.Evasion;
+            return true;
+        }
+
+        if (attribute == Stats.AttackRatePvm)
+        {
+            value = this.Accuracy;
+            return true;
+        }
+
+        if (attribute == Stats.PoisonResistance)
+        {
+            value = this.PoisonResistance;
+            return true;
+        }
+
+        if (attribute == Stats.IceResistance)
+        {
+            value = this.IceResistance;
+            return true;
+        }
+
+        if (attribute == Stats.WaterResistance)
+        {
+            value = this.WaterResistance;
+            return true;
+        }
+
+        if (attribute == Stats.FireResistance)
+        {
+            value = this.FireResistance;
+            return true;
+        }
+
+        value = 0;
+        return false;
     }
 }

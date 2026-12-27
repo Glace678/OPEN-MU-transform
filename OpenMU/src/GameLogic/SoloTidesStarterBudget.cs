@@ -76,14 +76,44 @@ internal readonly record struct SoloTidesStarterBudget(
     /// <returns><c>true</c> if the attribute is covered by this budget.</returns>
     internal bool TryGetAttribute(AttributeDefinition attribute, out float value)
     {
-        var optional = attribute == Stats.MaximumHealth ? this.Health
-            : attribute == Stats.MinimumPhysBaseDmg ? this.MinimumAttack
-            : attribute == Stats.MaximumPhysBaseDmg ? this.MaximumAttack
-            : attribute == Stats.DefenseBase ? this.Armor
-            : attribute == Stats.DefenseRatePvm ? this.Evasion
-            : attribute == Stats.AttackRatePvm ? this.Accuracy : (int?)null;
-        value = optional.GetValueOrDefault();
-        return optional.HasValue;
+        if (attribute == Stats.MaximumHealth)
+        {
+            value = this.Health;
+            return true;
+        }
+
+        if (attribute == Stats.MinimumPhysBaseDmg)
+        {
+            value = this.MinimumAttack;
+            return true;
+        }
+
+        if (attribute == Stats.MaximumPhysBaseDmg)
+        {
+            value = this.MaximumAttack;
+            return true;
+        }
+
+        if (attribute == Stats.DefenseBase)
+        {
+            value = this.Armor;
+            return true;
+        }
+
+        if (attribute == Stats.DefenseRatePvm)
+        {
+            value = this.Evasion;
+            return true;
+        }
+
+        if (attribute == Stats.AttackRatePvm)
+        {
+            value = this.Accuracy;
+            return true;
+        }
+
+        value = 0;
+        return false;
     }
 
     /// <summary>
