@@ -25,13 +25,8 @@ public:
 
 private:
     bool HandlePickedItemPlacement(CNewUIInventoryCtrl* targetControl) const;
-    bool TryApplyJewel(CNewUIInventoryCtrl* targetControl, CNewUIPickedItem* pPickedItem, ITEM* pPickItem,
-                       int iSourceIndex, int iTargetIndex) const;
-    bool TryStackItem(CNewUIInventoryCtrl* targetControl, ITEM* pPickItem, int iSourceIndex, int iTargetIndex) const;
     bool TryMoveItem(CNewUIInventoryCtrl* targetControl, CNewUIPickedItem* pPickedItem, ITEM* pPickItem,
                      int iSourceIndex, int iTargetIndex) const;
-
-    bool HandleRepairClick(CNewUIInventoryCtrl* targetControl) const;
 
     bool HandleRightClick(CNewUIInventoryCtrl* targetControl) const;
     bool HandleStorageAutoMove(CNewUIInventoryCtrl* targetControl) const;
