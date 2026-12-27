@@ -380,8 +380,8 @@ internal static class Program
     private static void LogicalLineBreaks()
     {
         Equal(4, LocalizationTextChecks.CountLogicalLineBreaks("a\r\nb\nc\rd\\ne"));
-        Equal(true, LocalizationTextChecks.LooksCorruptedZhCn("\uFFFD"));
-        Equal(true, LocalizationTextChecks.LooksCorruptedZhCn("?????"));
+        Equal(true, LocalizationTextChecks.IsMojibakeHardFail("\uFFFD"));
+        Equal(true, LocalizationTextChecks.IsMojibakeHardFail("?????"));
     }
 
     private static void UnknownLocale()

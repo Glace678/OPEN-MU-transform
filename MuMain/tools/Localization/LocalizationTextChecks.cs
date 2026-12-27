@@ -4,8 +4,6 @@ namespace MuMain.Tools.Localization;
 
 internal static partial class LocalizationTextChecks
 {
-    public static bool LooksCorruptedZhCn(string value) => IsMojibakeHardFail(value);
-
     public static bool ContainsSuspiciousLegacyText(string value)
     {
         // Half-width kana can be valid Japanese; this is a review warning, not a failure.
