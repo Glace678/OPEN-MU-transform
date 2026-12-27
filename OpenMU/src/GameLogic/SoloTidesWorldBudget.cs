@@ -50,14 +50,26 @@ internal readonly record struct SoloTidesWorldBudget(
         var boss = BossNumbers.Contains(monster.Number) && legacyLevel >= 15;
         var elite = !boss && EliteNumbers.Contains(monster.Number);
         var normalHp = (39 + (420 * Math.Pow(p, 1.33))) * (1 + (53 * p * p));
-        var hp = boss ? (620 + (4450 * Math.Pow(p, 1.80))) * (1 + (42 * p * p))
-            : elite ? normalHp * (1.65 + (0.38 * p)) : normalHp;
-        var minimumAttack = (int)Math.Round(3 + (185 * Math.Pow(p, 1.38)) + (boss ? 55 : elite ? 16 : 0));
-        var maximumAttack = minimumAttack + (int)Math.Round(3 + (65 * p) + (boss ? 30 : elite ? 12 : 0));
-        var armor = (int)Math.Round(2 + (32 * Math.Pow(p, 1.24)) + (boss ? 6 : elite ? 3 : 0));
-        var evasion = (int)Math.Round(3 + (56 * Math.Pow(p, 0.94)) + (boss ? 14 : elite ? 5 : 0));
-        var accuracy = (int)Math.Round(14 + (138 * Math.Pow(p, 0.87)) + (boss ? 25 : elite ? 12 : 0));
-        var zen = (uint)Math.Round(5 + (23 * Math.Pow(p, 1.27)) + (boss ? 38 : elite ? 9 : 0));
+        double hp;
+        if (boss)
+        {
+            hp = (620 + (4450 * Math.Pow(p, 1.80))) * (1 + (42 * p * p));
+        }
+        else if (elite)
+        {
+            hp = normalHp * (1.65 + (0.38 * p));
+        }
+        else
+        {
+            hp = normalHp;
+        }
+
+        var minimumAttack = (int)Math.Round(3 + (185 * Math.Pow(p, 1.38)) + SelectTierValue(boss, elite, 55, 16, 0));
+        var maximumAttack = minimumAttack + (int)Math.Round(3 + (65 * p) + SelectTierValue(boss, elite, 30, 12, 0));
+        var armor = (int)Math.Round(2 + (32 * Math.Pow(p, 1.24)) + SelectTierValue(boss, elite, 6, 3, 0));
+        var evasion = (int)Math.Round(3 + (56 * Math.Pow(p, 0.94)) + SelectTierValue(boss, elite, 14, 5, 0));
+        var accuracy = (int)Math.Round(14 + (138 * Math.Pow(p, 0.87)) + SelectTierValue(boss, elite, 25, 12, 0));
+        var zen = (uint)Math.Round(5 + (23 * Math.Pow(p, 1.27)) + SelectTierValue(boss, elite, 38, 9, 0));
         return new SoloTidesWorldBudget(rank, elite, boss,
             new SoloTidesStarterBudget((int)Math.Round(hp), minimumAttack,
                 maximumAttack, armor, evasion, accuracy), zen);
@@ -136,11 +148,28 @@ internal readonly record struct SoloTidesWorldBudget(
         }
 
         // Armor and effects already reduced damage. Do not replace their result with an HP floor.
-        var ceiling = Math.Max(1, Math.Floor(maximumHealth * (boss ? 0.48 : elite ? 0.35 : 0.28)));
+        var ceilingRatio = SelectTierValue(boss, elite, 0.48, 0.35, 0.28);
+        var ceiling = Math.Max(1, Math.Floor(maximumHealth * ceilingRatio));
         return (int)Math.Min(damage, ceiling);
     }
 
     /// <summary>Reads the combat stats only; level and all non-combat fields are unchanged.</summary>
     internal bool TryGetAttribute(AttributeDefinition attribute, out float value) =>
         this.Stats.TryGetAttribute(attribute, out value);
+
+    private static double SelectTierValue(
+        bool boss, bool elite, double bossValue, double eliteValue, double normalValue)
+    {
+        if (boss)
+        {
+            return bossValue;
+        }
+
+        if (elite)
+        {
+            return eliteValue;
+        }
+
+        return normalValue;
+    }
 }

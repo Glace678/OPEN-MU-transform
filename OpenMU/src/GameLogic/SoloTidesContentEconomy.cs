@@ -65,7 +65,19 @@ internal static class SoloTidesContentEconomy
 
     /// <summary>Opening levels lose no XP; later ordinary PvE deaths lose at most one percent of a level.</summary>
     internal static double DeathExperienceLossPercentage(int level, bool master)
-        => master ? 0.45 : level <= 12 ? 0 : 0.45 + (0.35 * Math.Min(400, level) / 400);
+    {
+        if (master)
+        {
+            return 0.45;
+        }
+
+        if (level <= 12)
+        {
+            return 0;
+        }
+
+        return 0.45 + (0.35 * Math.Min(400, level) / 400);
+    }
 
     private static bool IsEmptyRepeat(QuestDefinition quest)
         => quest.Repeatable && quest.RequiredStartMoney <= 0

@@ -100,7 +100,21 @@ internal static class SoloTidesStarterExperience
         var beyond = extra - shoulder;
         var distance = (1 + (0.044 * shoulder) + (0.0015 * shoulder * shoulder) + (0.14 * beyond) + (0.006 * beyond * beyond))
             * (1 + (0.028 * underLevel));
-        var reward = step * (boss ? 4.2 : elite ? 1.8 : 1.0) / (cadence * distance);
+        double tierMultiplier;
+        if (boss)
+        {
+            tierMultiplier = 4.2;
+        }
+        else if (elite)
+        {
+            tierMultiplier = 1.8;
+        }
+        else
+        {
+            tierMultiplier = 1.0;
+        }
+
+        var reward = step * tierMultiplier / (cadence * distance);
         return Math.Clamp(reward, 1, 4_000_000);
     }
 
