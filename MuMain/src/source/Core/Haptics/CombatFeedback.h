@@ -233,8 +233,18 @@ private:
     static bool Recent(const Intent& i, std::uint64_t now)
     {
         if (!i.serial || now < i.time)
+        {
             return false;
-        const unsigned window = i.skill ? (i.area ? 430 : 640) : IsProjectile(i.style) ? 550 : 390;
+        }
+        unsigned window = 0;
+        if (i.skill)
+        {
+            window = i.area ? 430 : 640;
+        }
+        else
+        {
+            window = IsProjectile(i.style) ? 550 : 390;
+        }
         return now - i.time <= window;
     }
 

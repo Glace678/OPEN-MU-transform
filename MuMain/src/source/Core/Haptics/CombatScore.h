@@ -117,7 +117,15 @@ constexpr bool HasPersonalDamage(Gesture g) { return g == Gesture::Damage || g =
 
 constexpr int Limit(int n, int low, int high)
 {
-    return n < low ? low : n > high ? high : n;
+    if (n < low)
+    {
+        return low;
+    }
+    if (n > high)
+    {
+        return high;
+    }
+    return n;
 }
 
 constexpr AttackStyle StyleFromAnimation(int animation, bool dualWield, bool staff)
@@ -126,7 +134,16 @@ constexpr AttackStyle StyleFromAnimation(int animation, bool dualWield, bool sta
     {
         case PLAYER_ATTACK_FIST: return AttackStyle::Unarmed;
         case PLAYER_ATTACK_SWORD_RIGHT1:
-        case PLAYER_ATTACK_SWORD_RIGHT2: return staff ? AttackStyle::Staff : dualWield ? AttackStyle::DualRight : AttackStyle::SwordRight;
+        case PLAYER_ATTACK_SWORD_RIGHT2:
+            if (staff)
+            {
+                return AttackStyle::Staff;
+            }
+            if (dualWield)
+            {
+                return AttackStyle::DualRight;
+            }
+            return AttackStyle::SwordRight;
         case PLAYER_ATTACK_SWORD_LEFT1:
         case PLAYER_ATTACK_SWORD_LEFT2: return dualWield ? AttackStyle::DualLeft : AttackStyle::SwordLeft;
         case PLAYER_ATTACK_TWO_HAND_SWORD1:
@@ -179,6 +196,43 @@ constexpr std::uint32_t Key(unsigned cls, unsigned ability, Phase phase, bool ba
            ((ability & 0xffffu) << 4) | static_cast<unsigned>(phase);
 }
 
+namespace detail
+{
+constexpr int ContactPriority(unsigned resultGrade)
+{
+    switch (resultGrade)
+    {
+        case 2:
+            return 72;
+        case 1:
+            return 68;
+        default:
+            return 55;
+    }
+}
+
+constexpr int BaseAccent(Phase phase, Gesture gesture, unsigned resultGrade)
+{
+    if (phase == Phase::Contact)
+    {
+        return 100 + 12 * static_cast<int>(resultGrade);
+    }
+    if (phase == Phase::Cast && HasPersonalDamage(gesture))
+    {
+        return 75;
+    }
+    if (phase == Phase::Denied)
+    {
+        return 55;
+    }
+    if (phase == Phase::ChargeStep)
+    {
+        return 45;
+    }
+    return 100;
+}
+}
+
 constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, Phase phase, Gesture gesture,
                                    std::uint32_t key, unsigned resultGrade)
 {
@@ -188,8 +242,10 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
     switch (phase)
     {
         case Phase::Cast:       group.priority = 51; group.repeatMs = 235; break;
-        case Phase::Contact:    group.priority = resultGrade == 2 ? 72 : resultGrade == 1 ? 68 : 55;
-                                group.repeatMs = resultGrade ? 285 : 165; break;
+        case Phase::Contact:
+            group.priority = detail::ContactPriority(resultGrade);
+            group.repeatMs = resultGrade ? 285 : 165;
+            break;
         case Phase::Miss:       group.priority = 35; group.repeatMs = 370; break;
         case Phase::ChargeStep: group.priority = 47; group.repeatMs = 270; break;
         case Phase::Denied:     group.priority = 56; group.repeatMs = 350; break;
@@ -216,9 +272,7 @@ constexpr ControllerPhrase Compose(unsigned cls, Phrase motif, unsigned grade, P
     for (unsigned i = 0; i < motif.count; ++i)
     {
         const auto beat = motif.beats[i];
-        int accent = phase == Phase::Contact ? 100 + 12 * static_cast<int>(resultGrade) :
-                     phase == Phase::Cast && HasPersonalDamage(gesture) ? 75 :
-                     phase == Phase::Denied ? 55 : phase == Phase::ChargeStep ? 45 : 100;
+        int accent = detail::BaseAccent(phase, gesture, resultGrade);
         accent += static_cast<int>(grade) * 4;
         // Class colour is different on the first attack than on its echoes.
         int low  = (beat.low  * tone.low  * accent + 5000) / 10000 + (i ? -tone.edge : tone.edge);
