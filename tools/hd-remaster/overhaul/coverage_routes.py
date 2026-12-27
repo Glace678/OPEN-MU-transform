@@ -6,7 +6,6 @@ widening this table. Existing UV, appearance and genuine-detail gates still run.
 """
 from dataclasses import dataclass
 
-import retouch
 import textures
 
 CLIENT = "MuMain/src/source/"
@@ -85,11 +84,3 @@ def validate_layout(route, source, physical, pot):
     scale = physical[0] // width
     if tuple(n * scale for n in source.size) != physical or tuple(n * scale for n in pot(source.size)) != pot(physical):
         raise textures.TextureError("audited rectangle would alter logical UV padding")
-
-
-def verify_current_jpeg(payload, size, black):
-    """Also verify actual HD ACCURATEDCT; legacy encoder already gates Pillow+FASTDCT."""
-    if black is None or not black.any():
-        raise textures.TextureError("audited additive asset requires a source black mask")
-    if int(retouch.native_read_jpeg(payload, size, hd=True)[black].max()) != 0:
-        raise textures.TextureError("client ACCURATEDCT polluted the source-defined black background")
