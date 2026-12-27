@@ -189,6 +189,30 @@ public class ChatCommandTypeExtensionsTest
         Assert.That(describedCommands, Has.No.Member("/list"));
     }
 
+    /// <summary>
+    /// Tests that <see cref="CommandExtensions.CreateUsage"/> preserves the trailing space
+    /// when the argument type has no writable properties.
+    /// </summary>
+    [Test]
+    public void CreateUsageWithoutParametersPreservesTrailingSpace()
+    {
+        var usage = CommandExtensions.CreateUsage(typeof(EmptyUsageArgs), "/empty");
+
+        Assert.That(usage, Is.EqualTo("/empty "));
+    }
+
+    /// <summary>
+    /// Tests that <see cref="CommandExtensions.CreateUsage"/> formats string, typed, boolean,
+    /// and valid-values parameters identically while preserving the trailing space.
+    /// </summary>
+    [Test]
+    public void CreateUsageWithParametersPreservesFormatAndTrailingSpace()
+    {
+        var usage = CommandExtensions.CreateUsage(typeof(SampleUsageArgs), "/sample");
+
+        Assert.That(usage, Is.EqualTo("/sample {Text} {Count:Int32} {Flag:0|1} {Mode:a|b} "));
+    }
+
     private static List<Type> GetChatCommandTypes()
     {
         return typeof(ListCommand).Assembly.GetTypes()
@@ -216,5 +240,21 @@ public class ChatCommandTypeExtensionsTest
         player.SelectedCharacter!.CharacterStatus = CharacterStatus.GameMaster;
 
         return player;
+    }
+
+    private sealed class EmptyUsageArgs
+    {
+    }
+
+    private sealed class SampleUsageArgs
+    {
+        public string? Text { get; set; }
+
+        public int Count { get; set; }
+
+        public bool Flag { get; set; }
+
+        [ValidValues("a", "b")]
+        public string? Mode { get; set; }
     }
 }
