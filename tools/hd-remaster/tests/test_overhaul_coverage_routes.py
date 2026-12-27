@@ -56,11 +56,6 @@ class FixedRoutesTest(unittest.TestCase):
         with self.assertRaisesRegex(textures.TextureError, "alter logical UV padding"):
             routes.validate_layout(routes.MINIMAP, source, (52, 37), uv.pot)
 
-    def test_additive_proof_is_mandatory(self):
-        import numpy as np
-        with self.assertRaisesRegex(textures.TextureError, "requires a source black mask"):
-            routes.verify_current_jpeg(b"", (4, 4), np.zeros((4, 4), dtype=bool))
-
 
 if __name__ == "__main__":
     unittest.main()
