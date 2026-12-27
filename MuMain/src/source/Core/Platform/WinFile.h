@@ -77,7 +77,19 @@ inline HANDLE CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD /*sha
 {
     const bool wantRead  = (dwDesiredAccess & GENERIC_READ) != 0;
     const bool wantWrite = (dwDesiredAccess & GENERIC_WRITE) != 0;
-    int        oflag     = wantRead && wantWrite ? O_RDWR : (wantWrite ? O_WRONLY : O_RDONLY);
+    int        oflag     = O_RDONLY;
+    if (wantRead && wantWrite)
+    {
+        oflag = O_RDWR;
+    }
+    else if (wantWrite)
+    {
+        oflag = O_WRONLY;
+    }
+    else
+    {
+        oflag = O_RDONLY;
+    }
 
     switch (dwCreationDisposition)
     {
@@ -193,7 +205,20 @@ inline DWORD SetFilePointer(HANDLE hFile, LONG distance, LONG* distanceHigh, DWO
 {
     if (!MuFileHandleValid(hFile))
         return INVALID_SET_FILE_POINTER;
-    const int whence = (moveMethod == FILE_END) ? SEEK_END : (moveMethod == FILE_CURRENT) ? SEEK_CUR : SEEK_SET;
+    int whence = SEEK_SET;
+    switch (moveMethod)
+    {
+        case FILE_END:
+            whence = SEEK_END;
+            break;
+        case FILE_CURRENT:
+            whence = SEEK_CUR;
+            break;
+        case FILE_BEGIN:
+        default:
+            whence = SEEK_SET;
+            break;
+    }
 
     // Combine the optional high dword for offsets past 2GB.
     std::int64_t offset = distance;
