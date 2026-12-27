@@ -347,7 +347,7 @@ public partial class Player : AsyncDisposable, IBucketMapObserver, IAttackable, 
     /// <summary>
     /// Gets the cached scope mailbox for direct AOI delivery resolution.
     /// </summary>
-    internal ScopeMailbox? ScopeMailbox => this._observerToWorldViewAdapter?.Mailbox;
+    internal ScopeMailbox ScopeMailbox => this._observerToWorldViewAdapter.Mailbox;
 
     /// <inheritdoc/>
     public override string ToString()

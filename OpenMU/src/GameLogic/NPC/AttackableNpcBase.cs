@@ -24,6 +24,7 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     private readonly IEventStateProvider? _eventStateProvider;
     private readonly IDropGenerator _dropGenerator;
     private readonly PlugInManager _plugInManager;
+    private readonly MonsterAttributeHolder _attributes;
 
     private CancellationTokenSource? _respawnCancellation;
 
@@ -52,7 +53,7 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
         this._dropGenerator = dropGenerator;
         this._plugInManager = plugInManager;
         this.MagicEffectList = new MagicEffectsList(this);
-        this.Attributes = new MonsterAttributeHolder(this);
+        this._attributes = new MonsterAttributeHolder(this);
     }
 
     /// <summary>
@@ -61,7 +62,7 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     public event EventHandler<DeathInformation>? Died;
 
     /// <inheritdoc />
-    public IAttributeSystem Attributes { get; }
+    public IAttributeSystem Attributes => this._attributes;
 
     /// <inheritdoc />
     public MagicEffectsList MagicEffectList { get; }
@@ -197,7 +198,7 @@ public abstract partial class AttackableNpcBase : NonPlayerCharacter, IAttackabl
     /// </summary>
     public void ReloadAttributes()
     {
-        (this.Attributes as MonsterAttributeHolder)?.ApplyChanges();
+        this._attributes.ApplyChanges();
     }
 
     /// <summary>Cancels a pending respawn without reopening its scheduling window.</summary>
