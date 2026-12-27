@@ -144,7 +144,6 @@ private:
     int  GetVisibleDescriptionLineCount() const;
     int  GetParameterTop() const;
     int  GetActionTop() const;
-    bool HasLeftButton() const { return true; }
     bool HasRightButton() const { return m_page != PAGE_TEMPLATES; }
 
     bool UpdateCommandPageMouseEvent();
