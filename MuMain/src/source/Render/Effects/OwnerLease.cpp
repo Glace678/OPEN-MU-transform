@@ -1,7 +1,7 @@
 // 职责：在实际场景池中识别挂接的所有者。
 // 入口：Capture、Matches 与 SyncAndValidate。
 // 上游：特效出生与更新。
-// 下游：定长池世代及角色键。
+// 下游：定长池世代及角色槽位世代。
 // 不变量：先核对地图与槽位再读取所有者。
 #include "stdafx.h"
 #include "Engine/Object/WorldInstanceStamps.h"
@@ -72,7 +72,7 @@ OwnerStamp Identify(OBJECT* owner)
     if (skill >= 0)
         return {skills, SkillSlotGeneration(skill), AttachmentKind::Skill, skills[skill].Live};
     if (const auto* c = OwnerLease::CharacterFor(owner))
-        return {c, static_cast<std::uint64_t>(c->Key), AttachmentKind::Character, c->Object.Live};
+        return {c, c->RosterGeneration, AttachmentKind::Character, c->RosterGeneration != 0 && c->Object.Live};
     if (const auto id = Engine::WorldInstances::PlacedId(owner))
         return {owner, id, AttachmentKind::WorldPool, owner->Live};
     return {nullptr, 0, AttachmentKind::External, false};

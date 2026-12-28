@@ -161,10 +161,11 @@ void SetupPools()
     for (int i = 0; i < 3; ++i)
         g_Camera.Matrix[i][i] = 1.f;
     g_MapProcess        = MapProcess::Make();
-    Hero                = &CharacterView;
-    Hero->Object.Live   = true;
-    Hero->Object.Weapon = 0;
-    Hero->Key           = 1;
+    Hero                   = &CharacterView;
+    Hero->Object.Live      = true;
+    Hero->Object.Weapon    = 0;
+    Hero->Key              = 1;
+    Hero->RosterGeneration = 1;
     MakeModel(Models[MODEL_SWORD]);
     for (int type : kinds)
     {

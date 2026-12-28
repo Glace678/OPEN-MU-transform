@@ -30,9 +30,10 @@ struct Node
 };
 struct Actor
 {
-    int  key{};
-    Node object;
-    Link Weapon[2]{};
+    int           key{};
+    std::uint64_t rosterGeneration{1};
+    Node          object;
+    Link          Weapon[2]{};
 };
 struct Trace
 {
@@ -72,7 +73,7 @@ struct Fixture
     OwnerStamp Stamp(Node* ptr)
     {
         if (auto* a = Character(ptr))
-            return {a, static_cast<std::uint64_t>(a->key), AttachmentKind::Character, a->object.live};
+            return {a, a->rosterGeneration, AttachmentKind::Character, a->rosterGeneration != 0 && a->object.live};
         OwnerStamp out;
         if (Pool(ptr, effects, AttachmentKind::Effect, out) || Pool(ptr, skills, AttachmentKind::Skill, out))
             return out;
@@ -129,11 +130,16 @@ void Cycle(Fixture& f, int i)
     ExerciseHand(f, lease, &a.object, true, i);
     Check(!lease.Accepts(Handle(&b->object), f.map, f.Stamp(&b->object)));
     ExerciseHand(f, lease, &b->object, true, i + 1);
+    b->key         = (i & 4) ? 0 : 77;
     b->object.live = false;
     ExerciseHand(f, lease, &b->object, false, i);
-    ++b->key;
+    ++b->rosterGeneration;
     b->object.live = true;
     ExerciseHand(f, lease, &b->object, false, i);
+    const std::uint64_t savedGeneration = b->rosterGeneration;
+    b->rosterGeneration                 = 0;
+    Check(!f.Stamp(&b->object).live);
+    b->rosterGeneration = savedGeneration;
     ExerciseHand(f, lease, &c, true, i);
     ++c.generation;
     ExerciseHand(f, lease, &c, false, i);

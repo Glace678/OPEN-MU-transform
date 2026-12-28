@@ -5,6 +5,15 @@ mu_add_test(
         ${CMAKE_SOURCE_DIR}/src/source/Render/Effects/ParticleDrawOrder.cpp
 )
 
+mu_add_test(
+    NAME effects_owner_lease_character_aba_tests
+    SOURCES
+        OwnerLeaseCharacterAbaTests.cpp
+        ${CMAKE_SOURCE_DIR}/src/source/Render/Effects/OwnerLease.cpp
+)
+target_include_directories(effects_owner_lease_character_aba_tests BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/owner_lease_stubs")
+
 
 add_executable(test_effects_lease_algorithms test_effects_owner_lease_lifetime.cpp)
 target_include_directories(test_effects_lease_algorithms PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
