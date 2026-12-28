@@ -32,6 +32,11 @@ mu_add_test(
     SOURCES test_map_visual_ticks.cpp
 )
 
+mu_add_test(
+    NAME test_map_teardown_epoch_contract
+    SOURCES test_map_teardown_epoch_contract.cpp
+)
+
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING) OR (WIN32 AND CMAKE_HOST_WIN32))
     add_executable(
         test_map_native_contract
