@@ -47,6 +47,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(test_effects_owner_lease_lifetime EffectLifetimeNative.cpp
         "${CMAKE_SOURCE_DIR}/src/source/Render/Effects/OwnerLease.cpp"
         "${CMAKE_SOURCE_DIR}/src/source/Render/Effects/HandAttachment.cpp"
+        "${CMAKE_SOURCE_DIR}/src/source/Render/Effects/ZzzEffectMagicSkill.cpp"
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
     target_link_libraries(test_effects_owner_lease_lifetime PRIVATE MuClient)
     target_compile_options(test_effects_owner_lease_lifetime PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)

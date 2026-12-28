@@ -14,9 +14,12 @@
 #include "Render/Effects/HandAttachment.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+
+extern float FPS_ANIMATION_FACTOR;
 
 extern "C" void* __wrap__ZNK8SEASON3B12CNewUISystem21GetUI_NewOptionWindowEv(const void*)
 {
@@ -222,23 +225,209 @@ void WorldPoolsAndDeathAnimation()
     dying.Object.Live = false;
     Require(!dyingLease.SyncAndValidate(&dying.Object));
 }
+void ClearEffectsAndParticles()
+{
+    for (int i = 0; i < MAX_PARTICLES; ++i)
+        Particles[i].Live = false;
+    for (int i = 0; i < MAX_JOINTS; ++i)
+        Joints[i].Live = false;
+    for (int i = 0; i < MAX_EFFECTS; ++i)
+    {
+        Effects[i].Live = false;
+        Effects[i].Type = 0;
+    }
+    auto retiredParticles = FX::Pools::particles.Visit(Particles);
+    auto retiredJoints    = FX::Pools::joints.Visit(Joints);
+    auto retiredEffects   = FX::Pools::effects.Visit(Effects);
+    (void)retiredParticles;
+    (void)retiredJoints;
+    (void)retiredEffects;
+}
+
+bool Near(float a, float b)
+{
+    return std::fabs(a - b) < 1e-3f;
+}
+
+void AssertParticlesAt(int type, int expectedCount, const vec3_t expectedPos)
+{
+    int count = 0;
+    for (int i = 0; i < MAX_PARTICLES; ++i)
+    {
+        if (!Particles[i].Live || Particles[i].Type != type)
+            continue;
+        Require(Near(Particles[i].Position[0], expectedPos[0]));
+        Require(Near(Particles[i].Position[1], expectedPos[1]));
+        Require(Near(Particles[i].Position[2], expectedPos[2]));
+        ++count;
+    }
+    Require(count == expectedCount);
+}
+
+int CountJointsAt(int type, const vec3_t expectedPos)
+{
+    int count = 0;
+    for (int i = 0; i < MAX_JOINTS; ++i)
+    {
+        if (!Joints[i].Live || Joints[i].Type != type)
+            continue;
+        Require(Near(Joints[i].Position[0], expectedPos[0]));
+        Require(Near(Joints[i].Position[1], expectedPos[1]));
+        Require(Near(Joints[i].Position[2], expectedPos[2]));
+        ++count;
+    }
+    return count;
+}
+
+void MagicShinyGuardsAndTransform(BMD* model, vec34_t* bones)
+{
+    ClearEffectsAndParticles();
+    CHARACTER& actor = CharactersClient[1];
+    actor.Object.Live = true;
+    actor.Dead = 0;
+    actor.Object.Type = 0;
+    actor.Object.Scale = 2.f;
+    Vector(10.f, 20.f, 30.f, actor.Object.Position);
+    actor.Object.BoneTransform = bones;
+    actor.Weapon[0].LinkBone = 1;
+    actor.Weapon[1].LinkBone = 2;
+
+    CreateMagicShiny(nullptr, 0);
+    CreateMagicShiny(&actor, -1);
+    CreateMagicShiny(&actor, 2);
+    AssertParticlesAt(BITMAP_SHINY + 1, 0, actor.Object.Position);
+
+    Vector(999.f, 888.f, 777.f, model->BodyOrigin);
+    model->BodyScale = 5.f;
+    CreateMagicShiny(&actor, 0);
+    vec3_t expectedValid{212.f, 20.f, 30.f};
+    AssertParticlesAt(BITMAP_SHINY + 1, 2, expectedValid);
+    Require(Near(model->BodyOrigin[0], 10.f) && Near(model->BodyScale, 2.f));
+
+    ClearEffectsAndParticles();
+    actor.Object.BoneTransform = nullptr;
+    CreateMagicShiny(&actor, 0);
+    AssertParticlesAt(BITMAP_SHINY + 1, 2, actor.Object.Position);
+
+    const int invalidTypes[] = {-1, MAX_MODELS};
+    for (int badType : invalidTypes)
+    {
+        ClearEffectsAndParticles();
+        actor.Object.BoneTransform = bones;
+        actor.Object.Type = badType;
+        CreateMagicShiny(&actor, 0);
+        AssertParticlesAt(BITMAP_SHINY + 1, 2, actor.Object.Position);
+    }
+
+    const int invalidBones[] = {-1, model->NumBones, MAX_BONES};
+    for (int badBone : invalidBones)
+    {
+        ClearEffectsAndParticles();
+        actor.Object.Type = 0;
+        actor.Object.BoneTransform = bones;
+        actor.Weapon[0].LinkBone = badBone;
+        CreateMagicShiny(&actor, 0);
+        AssertParticlesAt(BITMAP_SHINY + 1, 2, actor.Object.Position);
+    }
+
+    ClearEffectsAndParticles();
+    actor.Weapon[0].LinkBone = 1;
+    Models = nullptr;
+    CreateMagicShiny(&actor, 0);
+    Models = model;
+    AssertParticlesAt(BITMAP_SHINY + 1, 2, actor.Object.Position);
+    actor.Object.BoneTransform = nullptr;
+    ClearEffectsAndParticles();
+}
+
+void CreateArrowsGuardsAndSparkRng(BMD* model, vec34_t* bones)
+{
+    ClearEffectsAndParticles();
+    CHARACTER& actor = CharactersClient[2];
+    actor.Object.Live = true;
+    actor.Dead = 0;
+    actor.Object.Type = 0;
+    actor.Object.Scale = 2.f;
+    Vector(10.f, 20.f, 30.f, actor.Object.Position);
+    actor.Object.BoneTransform = bones;
+    actor.Weapon[0].Type = MODEL_GREAT_REIGN_CROSSBOW;
+    actor.Weapon[0].LinkBone = 1;
+    actor.Weapon[1].Type = -1;
+
+    CreateArrows(nullptr, &actor.Object, nullptr, 0, 0, 0);
+    CreateArrows(&actor, nullptr, nullptr, 0, 0, 0);
+    AssertParticlesAt(BITMAP_SPARK, 0, actor.Object.Position);
+
+    Vector(-500.f, -500.f, -500.f, model->BodyOrigin);
+    model->BodyScale = 9.f;
+    CreateArrows(&actor, &actor.Object, nullptr, 0, 0, 0);
+    vec3_t expectedValid{212.f, 40.f, -230.f};
+    AssertParticlesAt(BITMAP_SPARK, 15, expectedValid);
+    (void)CountJointsAt(BITMAP_JOINT_SPARK, expectedValid);
+    Require(Near(model->BodyOrigin[0], 10.f) && Near(model->BodyScale, 2.f));
+
+    ClearEffectsAndParticles();
+    actor.Object.BoneTransform = nullptr;
+    CreateArrows(&actor, &actor.Object, nullptr, 0, 0, 0);
+    AssertParticlesAt(BITMAP_SPARK, 15, actor.Object.Position);
+
+    ClearEffectsAndParticles();
+    actor.Object.BoneTransform = bones;
+    actor.Object.Type = MAX_MODELS;
+    CreateArrows(&actor, &actor.Object, nullptr, 0, 0, 0);
+    AssertParticlesAt(BITMAP_SPARK, 15, actor.Object.Position);
+
+    ClearEffectsAndParticles();
+    actor.Object.Type = 0;
+    actor.Weapon[0].LinkBone = model->NumBones;
+    CreateArrows(&actor, &actor.Object, nullptr, 0, 0, 0);
+    AssertParticlesAt(BITMAP_SPARK, 15, actor.Object.Position);
+
+    actor.Weapon[0].LinkBone = 1;
+    const float savedFactor = FPS_ANIMATION_FACTOR;
+    FPS_ANIMATION_FACTOR = 25.f / 240.f;
+    int totalJointSparks = 0;
+    for (int burst = 0; burst < 40; ++burst)
+    {
+        ClearEffectsAndParticles();
+        CreateArrows(&actor, &actor.Object, nullptr, 0, 0, 0);
+        totalJointSparks += CountJointsAt(BITMAP_JOINT_SPARK, expectedValid);
+    }
+    FPS_ANIMATION_FACTOR = savedFactor;
+    // 600 trials at 50% (Random::FpsCheck(2)): rand_fps_check(2) at 240 FPS would yield ~31.
+    Require(totalJointSparks >= 220 && totalJointSparks <= 380);
+
+    actor.Object.BoneTransform = nullptr;
+    ClearEffectsAndParticles();
+}
 }
 int main()
 {
     auto roster      = std::make_unique<CHARACTER[]>(MAX_CHARACTERS_CLIENT);
     auto hero        = std::make_unique<CHARACTER>();
+    auto machine     = std::make_unique<CHARACTER_MACHINE>();
     auto model       = std::make_unique<BMD>();
     CharactersClient = roster.get();
     Hero             = hero.get();
+    CharacterMachine = machine.get();
     Models           = model.get();
     model->NumBones  = 3;
     model->BodyScale = 1.f;
     vec34_t bones[3]{};
     for (int i = 0; i < 3; ++i)
+    {
+        bones[i][0][0] = 1.f;
+        bones[i][1][1] = 1.f;
+        bones[i][2][2] = 1.f;
         bones[i][0][3] = 100.f + i;
+    }
     MovingRegisteredPlacement();
     DetachedFactoryOwner();
     WorldPoolsAndDeathAnimation();
+    MagicShinyGuardsAndTransform(model.get(), bones);
+    CreateArrowsGuardsAndSparkRng(model.get(), bones);
+    model->BodyScale = 1.f;
+    Vector(0.f, 0.f, 0.f, model->BodyOrigin);
     Particles[0].Type = BITMAP_SHINY + 2;
     for (int i = 0; i < 100000; ++i)
     {
@@ -249,6 +438,7 @@ int main()
         DetachedWorld();
     }
     Models           = nullptr;
+    CharacterMachine = nullptr;
     CharactersClient = Hero = nullptr;
     model->NumBones         = 0;
     std::puts("real pools: 100000 cycles, stale reads=0, wrong-hero reads=0");
