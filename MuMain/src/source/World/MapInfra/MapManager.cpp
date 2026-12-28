@@ -16,12 +16,14 @@
 #include "GameLogic/Items/PersonalShopTitleImp.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzCharacter.h"
+#include "Render/Effects/EffectStep.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzOpenData.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "GameLogic/Events/w_CursedTemple.h"
+#include "GameLogic/Skills/SkillEffectMgr.h"
 #include "Network/Server/WSclient.h"
 #include "I18N/All.h"
 
@@ -230,4 +232,6 @@ void CMapManager::DeleteObjects()
         Operates[i].Live = false;
     for (int i = 0; i < MAX_EFFECTS; i++)
         Effects[i].Live = false;
+    g_SkillEffects.DeleteAllEffects();
+    ++Render::Effects::Step::mapGeneration;
 }

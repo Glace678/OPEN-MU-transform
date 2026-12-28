@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <memory>
 
+#include "Render/Effects/EffectStep.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
@@ -21,6 +22,7 @@
 #include "Engine/Physics/PhysicsManager.h"
 #include "Character/CharacterManager.h"
 #include "GameLogic/Combat/SkillExecution.h"
+#include "GameLogic/Skills/SkillEffectMgr.h"
 
 namespace
 {
@@ -457,4 +459,35 @@ TEST_CASE("two Freds sharing one model keep their own translated scaled eyes and
     otherBones[10][0][3] -= 4.f;
     check(other);
     check(first);
+}
+
+TEST_CASE("map object teardown clears active skill effects and bumps map generation")
+{
+    const ClientWorldFixture fixture;
+    std::vector<BMD> worldModels(MAX_WORLD_OBJECTS);
+    struct RestoreModels
+    {
+        BMD* previous;
+        ~RestoreModels() { Models = previous; }
+    } restoreModels{Models};
+    Models = worldModels.data();
+
+    OBJECT owner{};
+    OBJECT* const slot = g_SkillEffects.GetEffect(0);
+    REQUIRE(slot != nullptr);
+    slot->Live = true;
+    slot->Type = MODEL_SKILL_BLAST;
+    slot->Owner = &owner;
+
+    const std::uint64_t generationBefore = Render::Effects::Step::mapGeneration;
+    gMapManager.DeleteObjects();
+
+    CHECK(Render::Effects::Step::mapGeneration > generationBefore);
+    for (int i = 0; i < g_SkillEffects.GetSize(); ++i)
+    {
+        const OBJECT* const entry = g_SkillEffects.GetEffect(i);
+        REQUIRE(entry != nullptr);
+        CHECK_FALSE(entry->Live);
+        CHECK(entry->Owner == nullptr);
+    }
 }
