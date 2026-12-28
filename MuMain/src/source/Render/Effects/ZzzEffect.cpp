@@ -545,67 +545,59 @@ static void InitializeModelFields(OBJECT* o, int Type, const float* Position, co
 void CreateEffect(int Type, vec3_t Position, vec3_t Angle, vec3_t Light, int SubType, OBJECT* Owner, short PKKey,
                   WORD SkillIndex, WORD Skill, WORD SkillSerialNum, float Scale, short int sTargetIndex)
 {
+    auto       capturedLease = Render::Effects::OwnerLease::Capture(Owner);
+    const bool safePositionOnly =
+        Type == MODEL_STAR_SHINE || Type == MODEL_SKILL_BLAST ||
+        (Type == MODEL_FENRIR_THUNDER && SubType == 1) || (Type == BITMAP_SKULL && SubType == 5);
+    if (Owner && capturedLease.stamp.kind == Render::Effects::AttachmentKind::External && safePositionOnly)
     {
-        const auto [o, lease] = AcquireModelSlot(
-            Hero && g_SkillEffects.IsSkillEffect(Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill,
-                                                 SkillSerialNum, Scale, sTargetIndex));
-        if (!o)
-            return;
-        *lease = Render::Effects::OwnerLease::Capture(Owner);
-        const bool safePositionOnly =
-            Type == MODEL_STAR_SHINE || Type == MODEL_SKILL_BLAST ||
-            (Type == MODEL_FENRIR_THUNDER && SubType == 1) || (Type == BITMAP_SKULL && SubType == 5);
-        if (Owner && lease->stamp.kind == Render::Effects::AttachmentKind::External && safePositionOnly)
-        {
-            Owner  = nullptr;
-            *lease = Render::Effects::OwnerLease::Capture(nullptr);
-        }
-
-        if (Owner && !lease->stamp.live)
-            return;
-        const bool attachesJoint = Type == MODEL_SUMMONER_SUMMON_LAGUL && SubType == 1;
-        if (lease->stamp.kind == Render::Effects::AttachmentKind::Particle ||
-            (lease->stamp.kind == Render::Effects::AttachmentKind::Joint && !attachesJoint))
-            return;
-        if (!o->Live)
-        {
-            Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, WorldTime);
-            InitializeModelFields(o, Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill,
-                                  SkillSerialNum, Scale, sTargetIndex);
-            float  Matrix[3][4];
-            vec3_t p1, p2;
-
-            // Data-driven effects: apply their parameter table row and any
-            // one-shot creation hook, then we're done. Types whose creation is
-            // not registry-driven fall through to the legacy switch below.
-            if (const Render::Effects::EffectDescriptor* desc = Render::Effects::Lookup(Type);
-                desc && (desc->create || desc->onCreate))
-            {
-                if (desc->create)
-                    Render::Effects::ApplyCreateParams(o, *desc->create);
-                if (desc->onCreate)
-                    desc->onCreate(o);
-                return;
-            }
-
-            // Registry callbacks above keep their own contracts. Only the
-            // legacy cases which dereference an owner require one here.
-            if (o->Owner == nullptr && RequiresOwnerForLegacyCreation(Type, o->SubType))
-            {
-                o->Live = false;
-                return;
-            }
-
-            {
-                EffectFamilies::ModelBirth frame{o,       lease,        Type,   Position,   Angle, Light,
-                                                 SubType, Owner,        PKKey,  SkillIndex, Skill, SkillSerialNum,
-                                                 Scale,   sTargetIndex, Matrix, p1,         p2};
-                if (frame.Dispatch() == EffectFamilies::Outcome::Stop)
-                    return;
-            }
-            return;
-        }
+        Owner         = nullptr;
+        capturedLease = Render::Effects::OwnerLease::Capture(nullptr);
     }
+
+    if (Owner && !capturedLease.stamp.live)
+        return;
+    const bool attachesJoint = Type == MODEL_SUMMONER_SUMMON_LAGUL && SubType == 1;
+    if (capturedLease.stamp.kind == Render::Effects::AttachmentKind::Particle ||
+        (capturedLease.stamp.kind == Render::Effects::AttachmentKind::Joint && !attachesJoint))
+        return;
+
+    const Render::Effects::EffectDescriptor* desc               = Render::Effects::Lookup(Type);
+    const bool                               hasRegistryCreator = desc && (desc->create || desc->onCreate);
+    // Registry callbacks keep their own contracts. Only the legacy cases which
+    // dereference an owner require one here.
+    if (!hasRegistryCreator && Owner == nullptr && RequiresOwnerForLegacyCreation(Type, SubType))
+        return;
+
+    const auto [o, lease] = AcquireModelSlot(
+        Hero && g_SkillEffects.IsSkillEffect(Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill,
+                                             SkillSerialNum, Scale, sTargetIndex));
+    if (!o || o->Live)
+        return;
+    *lease = capturedLease;
+
+    Render::Effects::Step::ReferenceTime reference(FPS_ANIMATION_FACTOR, WorldTime, WorldTime);
+    InitializeModelFields(o, Type, Position, Angle, Light, SubType, Owner, PKKey, SkillIndex, Skill, SkillSerialNum,
+                          Scale, sTargetIndex);
+    float  Matrix[3][4];
+    vec3_t p1, p2;
+
+    // Data-driven effects: apply their parameter table row and any
+    // one-shot creation hook, then we're done. Types whose creation is
+    // not registry-driven fall through to the legacy switch below.
+    if (hasRegistryCreator)
+    {
+        if (desc->create)
+            Render::Effects::ApplyCreateParams(o, *desc->create);
+        if (desc->onCreate)
+            desc->onCreate(o);
+        return;
+    }
+
+    EffectFamilies::ModelBirth frame{o,       lease,        Type,   Position,   Angle, Light,
+                                     SubType, Owner,        PKKey,  SkillIndex, Skill, SkillSerialNum,
+                                     Scale,   sTargetIndex, Matrix, p1,         p2};
+    frame.Dispatch();
 }
 
 void MoveParticle(OBJECT* o, int Turn)
