@@ -15,5 +15,6 @@ endfunction()
 contract(terrain_effects_runtime core_contract.cpp)
 contract(terrain_effects_visibility ../terrain/test_terrain_visibility.cpp)
 contract(terrain_effects_joint ../effects/test_joint_trail_contract.cpp)
+contract(terrain_effects_sprite_pass ../effects/test_sprite_water_pass_purity.cpp)
 
 contract(terrain_effects_ribbon ../effects/test_joint_ribbon_mesh.cpp)

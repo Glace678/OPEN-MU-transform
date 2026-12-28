@@ -7,6 +7,7 @@
 #include "EffectStep.h"
 #include "BillboardStream.h"
 #include "JointTrail.h"
+#include "SpritePass.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
@@ -25,20 +26,20 @@
 
 namespace
 {
-constexpr float kSpriteFrameMin  = 0.2f;
-constexpr float kSpriteFrameMax  = 1.0f;
-constexpr float kSpriteFrameStep = 0.1f;
-
-float ComputeFrameDelta()
+void RenderNonCommutativeSprite(OBJECT& sprite)
 {
-    return kSpriteFrameStep * FPS_ANIMATION_FACTOR;
-}
-
-float UpdateAnimationFrame(float currentFrame, bool isVisible)
-{
-    const float delta = ComputeFrameDelta();
-    currentFrame += isVisible ? delta : -delta;
-    return std::clamp(currentFrame, kSpriteFrameMin, kSpriteFrameMax);
+    namespace SpritePass   = Render::Effects::SpritePass;
+    const bool depthMasked = SpritePass::NeedsDepthMaskedAlphaTest(sprite.Type, sprite.SubType, BITMAP_FORMATION_MARK);
+    SpritePass::ScopedDepthMaskAlphaTest depthMaskGuard(
+        depthMasked, []() { EnableAlphaTest(); }, []() { DisableDepthMask(); });
+    if (!depthMasked)
+    {
+        if (sprite.SubType == 1)
+            EnableAlphaBlendMinus();
+        else if (sprite.SubType == 3)
+            EnableAlphaBlend2();
+    }
+    RenderSprite(&sprite, sprite.Owner);
 }
 }  // namespace
 
@@ -77,8 +78,7 @@ int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* O
 
 void RenderSprite(OBJECT* o, OBJECT* Owner)
 {
-    o->AnimationFrame = UpdateAnimationFrame(o->AnimationFrame, o->Visible);
-    float Scale       = o->AnimationFrame * o->Scale;
+    float Scale = o->AnimationFrame * o->Scale;
 
     BITMAP_t* pBitmap = Bitmaps.GetTexture(o->Type);
     if (pBitmap == nullptr)
@@ -144,59 +144,58 @@ void RenderSprite(OBJECT* o, OBJECT* Owner)
     }
 }
 
+void MoveSprites()
+{
+    Render::Effects::SpritePass::AdvanceSprites(Sprites, Render::Effects::Pools::sprites, FPS_ANIMATION_FACTOR);
+}
+
+void RetireSprites()
+{
+    Render::Effects::SpritePass::RetireSprites(Sprites, Render::Effects::Pools::sprites);
+}
+
 void RenderSprites(BYTE byRenderOneMore)
 {
     using namespace Render::Effects;
     const bool suppress = !g_pOption->GetRenderAllEffects() || IsSpritesDisabledDebug();
     std::array<JointTrail::Draw, MAX_SPRITES> order;
-    int count = 0;
-    auto active = Pools::sprites.Visit(Sprites);
-    for (const int i : active)
+    const int count = SpritePass::BuildDrawOrder(Sprites, Pools::sprites, byRenderOneMore, BITMAP_FORMATION_MARK,
+                                                 suppress, order.data());
+    if (count == 0)
     {
-        auto& p = Sprites[i];
-        if (byRenderOneMore == 1 && p.Position[2] > 350.f) continue;
-        if (suppress || (byRenderOneMore == 2 && p.Position[2] <= 300.f))
-        {
-            if (byRenderOneMore != 1) p.Live = false;
-            continue;
-        }
-        order[count++] = {i, p.Type, p.Type != BITMAP_FORMATION_MARK && p.SubType == 0};
+        return;
     }
-    JointTrail::GroupAdditive(order.data(), count);
+
     BillboardStream stream;
-    int texture = -1;
-    const BITMAP_t* bitmap = nullptr;
+    int             texture = -1;
+    const BITMAP_t* bitmap  = nullptr;
     for (int k = 0; k < count; ++k)
     {
         auto& p = Sprites[order[k].index];
-        if (order[k].commutative)
+        if (!order[k].commutative)
         {
-            if (texture != p.Type || !bitmap)
-            {
-                stream.Close();
-                texture = p.Type;
-                bitmap = Bitmaps.GetTexture(texture);
-                EnableAlphaBlend();
-                if (bitmap) stream.Begin(texture);
-            }
+            stream.Close();
+            texture = -1;
+            RenderNonCommutativeSprite(p);
+            continue;
+        }
+        if (texture != p.Type || !bitmap)
+        {
+            stream.Close();
+            texture = p.Type;
+            bitmap  = Bitmaps.GetTexture(texture);
+            EnableAlphaBlend();
             if (bitmap)
-            {
-                p.AnimationFrame = UpdateAnimationFrame(p.AnimationFrame, p.Visible);
-                const float scale = p.AnimationFrame * p.Scale;
-                const float alpha = bitmap->Components == 3 || texture == BITMAP_BLOOD+1 || texture == BITMAP_FONT_HIT
-                                      ? 1.f : p.Light[0];
-                stream.Emit(p.Position, bitmap->Width*scale, bitmap->Height*scale, p.Angle[2], p.Light, alpha);
-            }
+                stream.Begin(texture);
         }
-        else
+        if (bitmap)
         {
-            stream.Close(); texture = -1;
-            if (p.Type == BITMAP_FORMATION_MARK || p.SubType == 2) EnableAlphaTest();
-            else if (p.SubType == 1) EnableAlphaBlendMinus();
-            else if (p.SubType == 3) EnableAlphaBlend2();
-            RenderSprite(&p, p.Owner);
+            const float scale = p.AnimationFrame * p.Scale;
+            const bool  opaqueAlpha =
+                bitmap->Components == 3 || texture == BITMAP_BLOOD + 1 || texture == BITMAP_FONT_HIT;
+            const float alpha = opaqueAlpha ? 1.f : p.Light[0];
+            stream.Emit(p.Position, bitmap->Width * scale, bitmap->Height * scale, p.Angle[2], p.Light, alpha);
         }
-        if (byRenderOneMore == 0 || byRenderOneMore == 2) p.Live = false;
     }
 }
 

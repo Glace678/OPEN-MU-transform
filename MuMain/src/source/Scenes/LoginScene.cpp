@@ -416,6 +416,7 @@ void NewMoveLogInScene()
         MoveEffects();
         MoveJoints();
         MoveParticles();
+        MoveSprites();
         MoveBoids();
         ThePetProcess().UpdatePets();
     }
@@ -558,6 +559,7 @@ bool NewRenderLogInScene(HDC hDC)
 
     BeginSprite();
     RenderSprites();
+    RetireSprites();
     RenderParticles();
     EndSprite();
     BeginBitmap();

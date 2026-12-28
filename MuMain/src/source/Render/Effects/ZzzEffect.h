@@ -26,7 +26,9 @@ void CreateBlood(OBJECT* o);
 
 int  CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* Owner, float Rotation = 0.f,
                   int SubType = 0);
+void MoveSprites();
 void RenderSprites(BYTE byRenderOneMore = 0);
+void RetireSprites();
 void CheckSprites();
 
 void AnimationFlag();

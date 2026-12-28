@@ -174,6 +174,7 @@ void NewMoveCharacterScene()
     MoveEffects();
     MoveJoints();
     MoveParticles();
+    MoveSprites();
     MoveBoids();
 
     ThePetProcess().UpdatePets();
@@ -343,6 +344,7 @@ static void RenderCharacterSceneUI()
 {
     BeginSprite();
     RenderSprites();
+    RetireSprites();
     RenderParticles();
     RenderPoints();
     EndSprite();
