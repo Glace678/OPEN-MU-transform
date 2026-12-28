@@ -1328,11 +1328,10 @@ void DestroyTexture(TextureHandle handle)
         return;
     GLuint id = handle.id;
     glDeleteTextures(1, &id);
-    // Matches BindState.h's documented contract: a delete affecting a cached bind must
-    // invalidate the cache, or a later Gen reusing this numeric id would be wrongly treated as
-    // already-bound (the exact bug class that produced DXP-22's "infinity shadow").
-    InvalidateTextureCache();
-    InvalidateActiveTextureUnitCache();
+    // Invalidate only cached slots holding this deleted id so a later Gen reusing the numeric id
+    // cannot hit a stale cache entry, while leaving unaffected slots and s_lastActiveSlot intact
+    // (glDeleteTextures never changes GL_ACTIVE_TEXTURE).
+    InvalidateTextureCacheForId(id);
 }
 
 void BindTexture(TextureHandle handle, int slot)

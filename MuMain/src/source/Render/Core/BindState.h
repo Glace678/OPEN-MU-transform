@@ -33,12 +33,12 @@ void UnbindAllShaders();
 // created/destroyed on every character/equipment switch there).
 void InvalidateProgramCache();
 void InvalidateTextureCache();
+void InvalidateTextureCacheForId(GLuint texture);
 void InvalidateVAOCache();
 
 // GLP-05: resets the cached active texture unit to "unknown", forcing the next BindTexture2D
-// call to reissue glActiveTexture regardless of what slot it requests. Called alongside
-// InvalidateTextureCache() (RHI_GL_Impl::DestroyTexture) and on context recreation, as defensive
-// belt-and-suspenders for the bind-state monopoly rather than because texture deletion itself
-// changes the active unit -- it doesn't; glDeleteTextures affects binding, not glActiveTexture
-// state.
+// call to reissue glActiveTexture regardless of what slot it requests. Retained for full-context
+// resets and context recreation rather than per-texture deletion (RHI_GL_Impl::DestroyTexture
+// uses InvalidateTextureCacheForId instead, because glDeleteTextures affects bindings only and
+// never modifies GL_ACTIVE_TEXTURE).
 void InvalidateActiveTextureUnitCache();

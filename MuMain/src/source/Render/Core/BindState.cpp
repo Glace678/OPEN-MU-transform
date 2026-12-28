@@ -140,6 +140,17 @@ void InvalidateTextureCache()
         s_lastTexture[i] = kInvalidCacheSentinel;
 }
 
+void InvalidateTextureCacheForId(GLuint texture)
+{
+    if (texture == 0)
+        return;
+    for (int i = 0; i < kMaxCachedTextureSlots; ++i)
+    {
+        if (s_lastTexture[i] == texture)
+            s_lastTexture[i] = kInvalidCacheSentinel;
+    }
+}
+
 void InvalidateVAOCache()
 {
     s_lastVAO = kInvalidCacheSentinel;
