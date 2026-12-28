@@ -904,6 +904,14 @@ bool RenderRetainedRun(const Tail::Draw* run, int n, unsigned pass, unsigned bat
 
 }
 
+namespace Render::Effects::Ribbon
+{
+void ResetDefaultDevice()
+{
+    s_RibbonGpu.Reset();
+}
+} // namespace Render::Effects::Ribbon
+
 void RenderJoints(BYTE bRenderOneMore)
 {
     s_RibbonGpu.Maintain(WorldTime, Render::Effects::Step::mapGeneration, gMapManager.WorldActive,

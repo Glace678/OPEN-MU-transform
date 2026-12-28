@@ -16,8 +16,10 @@
 #include "Render/RHI/UniformRingRecovery.h"
 #include "Render/Textures/ZzzOpenglUtil.h"  // PlatformSwapBuffers()
 #include "Render/Core/BindState.h"
+#include "Render/Core/GLContextEpoch.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/ImmediateRenderer.h"  // GLP-19 -- IR::Flush() before texture content changes          // BindVAO() / InvalidateVAOCache()
+#include "Render/Effects/JointRibbonGpu.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Platform/PlatformDetect.h"
 #include "Core/Utilities/Log/ErrorReport.h"
@@ -187,6 +189,7 @@ bool Init(void* /*nativeWindowHandle*/, int width, int height)
     g_Width       = width;
     g_Height      = height;
     g_Initialized = true;
+    MuGL::ContextEpoch::Advance();
 
     ProbeCaps();  // GLP-08 -- nothing consumes g_Caps yet; ErrorReport::WriteOpenGLInfo() logs it.
 
@@ -195,11 +198,13 @@ bool Init(void* /*nativeWindowHandle*/, int width, int height)
 
 void Shutdown()
 {
+    Render::Effects::Ribbon::ResetDefaultDevice();
     IR::Destroy();  // Drop deferred draws and release device-owned streaming buffers before the context disappears.
     DestroyLayoutArrays();
     DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
     // device ownership itself moves behind RHI -- nothing owned here to release.
+    MuGL::ContextEpoch::Advance();
     g_Initialized = false;
     g_Caps = Caps{};
     g_GenerateMipmap = nullptr;

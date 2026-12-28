@@ -1,5 +1,5 @@
 // 职责：管理 GPU 刀光的程序、上下文和按绘制批次复用的几何。
-// 入口：Ready、Maintain、Upload、Draw。
+// 入口：Ready、Maintain、Upload、Draw、Reset。
 // 上游：ZzzEffectJoint 将符合叠加条件的连续刀光组织成批次。
 // 下游：OpenGL 与原有透传着色器，失败则回到已有流式绘制。
 // 不变量：上下文切换不会删除属于其他设备的 GL 名称。
@@ -8,6 +8,7 @@
 
 #include "Core/Utilities/FrameProfiler.h"
 #include "Render/Core/BindState.h"
+#include "Render/Core/GLContextEpoch.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/ImmediateRenderer.h"
 #include "Render/Shaders/PassthroughShader.h"
@@ -96,18 +97,44 @@ void main() {
     }
 }
 )";
+
+void DrainRibbonGlErrors()
+{
+#if defined(MU_RIBBON_GL_CHECK)
+    while (glGetError() != GL_NO_ERROR) {}
+#endif
+}
+
+bool CheckRibbonGlError()
+{
+#if defined(MU_RIBBON_GL_CHECK)
+    return glGetError() == GL_NO_ERROR;
+#else
+    return true;
+#endif
+}
+
+ContextStamp CurrentStamp(GLuint standardProgram)
+{
+    return ContextStamp{
+        SDL_GL_GetCurrentContext(),
+        SDL_GL_GetCurrentWindow(),
+        MuGL::ContextEpoch::Current(),
+        standardProgram,
+    };
+}
 } // namespace
 
 bool Device::Load()
 {
 #define LOAD(name) if (!(name = reinterpret_cast<decltype(name)>(MuGL::GetProcAddress("gl" #name)))) return false;
     LOAD(CreateShader) LOAD(ShaderSource) LOAD(CompileShader) LOAD(GetShaderiv) LOAD(DeleteShader)
-    LOAD(CreateProgram) LOAD(AttachShader) LOAD(LinkProgram) LOAD(GetProgramiv) LOAD(DeleteProgram) LOAD(IsProgram)
+    LOAD(CreateProgram) LOAD(AttachShader) LOAD(LinkProgram) LOAD(GetProgramiv) LOAD(DeleteProgram)
     LOAD(GetUniformLocation) LOAD(Uniform1f) LOAD(Uniform1i) LOAD(Uniform4fv)
     LOAD(GetUniformBlockIndex) LOAD(UniformBlockBinding)
     LOAD(GenVertexArrays) LOAD(DeleteVertexArrays)
-    LOAD(GenBuffers) LOAD(DeleteBuffers) LOAD(BindBuffer) LOAD(BufferData)
-    LOAD(GetBufferParameteriv) LOAD(VertexAttribPointer) LOAD(EnableVertexAttribArray)
+    LOAD(GenBuffers) LOAD(DeleteBuffers) LOAD(BindBuffer) LOAD(BufferData) LOAD(BufferSubData)
+    LOAD(VertexAttribPointer) LOAD(EnableVertexAttribArray)
 #undef LOAD
     return true;
 }
@@ -176,6 +203,17 @@ void Device::Release(Batch& batch)
     InvalidateVAOCache();
 }
 
+void Device::ReleaseAll()
+{
+    if (!program) return;
+    BindVAO(0);
+    BindProgram(0);
+    for (auto& pass : batches)
+        for (auto& batch : pass) Release(batch);
+    DeleteProgram(program);
+    InvalidateProgramCache();
+}
+
 void Device::Trim(std::size_t pass, std::size_t retained)
 {
     auto& list = batches[pass];
@@ -185,42 +223,49 @@ void Device::Trim(std::size_t pass, std::size_t retained)
     list.resize(retained);
 }
 
+void Device::Reset()
+{
+    const auto current = CurrentStamp(boundContext.standardProgram);
+    if (current.SameContext(boundContext))
+        ReleaseAll();
+    boundContext = {};
+    lastUse.fill(0.);
+    program = 0;
+    for (auto& pass : batches) pass.clear();
+}
+
 bool Device::Ready()
 {
     // A/B option also gives older/mobile drivers a manual escape hatch.
     static const bool forceLegacy = std::getenv("MU_LEGACY_JOINT_STREAM") != nullptr;
     if (forceLegacy) return false;
-    const auto current = SDL_GL_GetCurrentContext();
-    if (!current) return false;
+    const auto currentContext = SDL_GL_GetCurrentContext();
+    if (!currentContext) return false;
     const GLuint original = PassthroughShader::Instance().GetProgram();
     if (!original) return false;
-    auto* const currentWindow = SDL_GL_GetCurrentWindow();
-    if (current != context || currentWindow != window || original != standardProgram ||
-        (program && !IsProgram(program)))
-    {
-        // Context-owned names are never deleted from a different context.
-        // A broken/reset context cannot carry any old geometry keys forward.
-        if (current == context && currentWindow == window && program && IsProgram(program))
-        {
-            BindVAO(0);
-            BindProgram(0);
-            for (auto& pass : batches)
-                for (auto& batch : pass) Release(batch);
-            DeleteProgram(program);
-        }
-        context = current; window = currentWindow; standardProgram = original;
-        lastUse.fill(0.);
-        program = 0;
-        for (auto& pass : batches) pass.clear();
-        return Load() && Initialize();
-    }
-    return program != 0;
+    const ContextStamp current{
+        currentContext,
+        SDL_GL_GetCurrentWindow(),
+        MuGL::ContextEpoch::Current(),
+        original,
+    };
+    const auto action = EvaluateContext(boundContext, current);
+    if (action == ContextAction::Keep)
+        return program != 0;
+    // Context-owned names are never deleted from a different context or epoch.
+    if (action == ContextAction::RebuildSameContext)
+        ReleaseAll();
+    boundContext = current;
+    lastUse.fill(0.);
+    program = 0;
+    for (auto& pass : batches) pass.clear();
+    return Load() && Initialize();
 }
 
 void Device::Maintain(double now, std::uint64_t generation, int currentWorld, int currentScene)
 {
-    if (!program || SDL_GL_GetCurrentContext() != context ||
-        SDL_GL_GetCurrentWindow() != window || !IsProgram(program)) return;
+    if (!program || !CurrentStamp(boundContext.standardProgram).SameContext(boundContext))
+        return;
     const bool sceneChanged = generation != mapGeneration || currentWorld != world || currentScene != scene;
     mapGeneration = generation;
     world = currentWorld;
@@ -244,46 +289,73 @@ Device::Batch& Device::Get(unsigned pass, unsigned run)
     return list[run];
 }
 
+bool Device::CreateBatch(Batch& batch)
+{
+    GenVertexArrays(1, &batch.vao);
+    GenBuffers(1, &batch.vbo);
+    GenBuffers(1, &batch.ebo);
+    if (!batch.vao || !batch.vbo || !batch.ebo)
+    {
+        Release(batch);
+        return false;
+    }
+    BindVAO(batch.vao);
+    BindBuffer(GL_ARRAY_BUFFER, batch.vbo);
+    VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+    VertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(Vertex),
+                        reinterpret_cast<const void*>(offsetof(Vertex, info)));
+    EnableVertexAttribArray(0);
+    EnableVertexAttribArray(1);
+    BindBuffer(GL_ELEMENT_ARRAY_BUFFER, batch.ebo);
+    if (!CheckRibbonGlError())
+    {
+        Release(batch);
+        return false;
+    }
+    return true;
+}
+
+bool Device::UploadBuffer(GLenum target, GLuint buffer, std::size_t& capacity, const void* data, std::size_t bytes)
+{
+    constexpr auto maxBytes = static_cast<std::size_t>(std::numeric_limits<GLint>::max());
+    return StreamOrphanUpload(
+        capacity, bytes, maxBytes,
+        [&](std::size_t orphanCapacity) {
+            BindBuffer(target, buffer);
+            BufferData(target, static_cast<GLsizeiptr>(orphanCapacity), nullptr, GL_STREAM_DRAW);
+            FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+            FrameProfiler::TagBufferOrphan();
+            return CheckRibbonGlError();
+        },
+        [&](std::size_t writeBytes) {
+            BufferSubData(target, 0, static_cast<GLsizeiptr>(writeBytes), data);
+            FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+            return CheckRibbonGlError();
+        });
+}
+
 bool Device::Upload(Batch& batch, const Mesh& mesh, std::span<const Key> key)
 {
     IR::Flush(IR::FlushCause::Draw);
-    // An error on entry can indicate a lost context. Never cache that draw
-    // as resident; let the established renderer handle this pass instead.
-    if (glGetError() != GL_NO_ERROR) return false;
+    DrainRibbonGlErrors();
     if (!batch.vao)
     {
-        GenVertexArrays(1, &batch.vao);
-        GenBuffers(1, &batch.vbo); GenBuffers(1, &batch.ebo);
-        if (!batch.vao || !batch.vbo || !batch.ebo) { Release(batch); return false; }
-        BindVAO(batch.vao);
-        BindBuffer(GL_ARRAY_BUFFER, batch.vbo);
-        VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
-        VertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(Vertex),
-                            reinterpret_cast<const void*>(offsetof(Vertex, info)));
-        EnableVertexAttribArray(0); EnableVertexAttribArray(1);
-        BindBuffer(GL_ELEMENT_ARRAY_BUFFER, batch.ebo);
-        if (glGetError() != GL_NO_ERROR) { Release(batch); return false; }
+        if (!CreateBatch(batch)) return false;
     }
-    else BindVAO(batch.vao);
-    batch.ready = false;
-    auto send = [&](GLenum target, GLuint buf, const void* ptr, std::size_t bytes) {
-        if (bytes > static_cast<std::size_t>(std::numeric_limits<GLint>::max())) return false;
-        BindBuffer(target, buf);
-        BufferData(target, static_cast<GLsizeiptr>(bytes), ptr, GL_STREAM_DRAW);
-        // Size alone is not an error test: failed reallocation may leave
-        // an old buffer of exactly the requested size alive.
-        if (glGetError() != GL_NO_ERROR) return false;
-        GLint resident{-1};
-        GetBufferParameteriv(target, GL_BUFFER_SIZE, &resident);
-        return resident >= 0 && static_cast<std::size_t>(resident) == bytes && glGetError() == GL_NO_ERROR;
-    };
-    bool ok = send(GL_ARRAY_BUFFER, batch.vbo, mesh.vertices.data(), mesh.vertices.size() * sizeof(Vertex));
-    if (ok && batch.indices != mesh.indices)
+    else
     {
-        const std::size_t indexBytes = mesh.indices.size() * sizeof(std::uint16_t);
-        ok = send(GL_ELEMENT_ARRAY_BUFFER, batch.ebo, mesh.indices.data(), indexBytes);
-        if (ok) batch.indices = mesh.indices;
+        BindVAO(batch.vao);
     }
+    batch.ready = false;
+    const std::size_t vertexBytes = mesh.vertices.size() * sizeof(Vertex);
+    const std::size_t indexBytes = mesh.indices.size() * sizeof(std::uint16_t);
+    auto uploadVbo = [&]() {
+        return UploadBuffer(GL_ARRAY_BUFFER, batch.vbo, batch.vboCapacity, mesh.vertices.data(), vertexBytes);
+    };
+    auto uploadEbo = [&]() {
+        return UploadBuffer(GL_ELEMENT_ARRAY_BUFFER, batch.ebo, batch.eboCapacity, mesh.indices.data(), indexBytes);
+    };
+    const bool ok = UploadGeometry(batch.indices, mesh.indices, uploadVbo, uploadEbo);
     BindBuffer(GL_ARRAY_BUFFER, 0);
     if (!ok) return false;
     batch.key.assign(key.begin(), key.end());

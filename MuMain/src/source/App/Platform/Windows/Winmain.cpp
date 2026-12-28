@@ -46,7 +46,9 @@
 #include "Render/Core/GlobalUBO.h"
 #include "Render/Core/SceneUBO.h"
 #include "Render/Core/BoneUBO.h"
+#include "Render/Core/GLContextEpoch.h"
 #include "Render/Core/ImmediateRenderer.h"
+#include "Render/Effects/JointRibbonGpu.h"
 #include "Render/Shaders/PassthroughShader.h"
 #include "Render/Shaders/TerrainShader.h"
 #include "Render/Shaders/BMDMeshShader.h"
@@ -263,6 +265,8 @@ GLvoid KillGLWindow(GLvoid)
     // when a fullscreen window is destroyed).
     if (g_sdlGLContext)
     {
+        Render::Effects::Ribbon::ResetDefaultDevice();
+        MuGL::ContextEpoch::Advance();
         SDL_GL_DestroyContext(g_sdlGLContext);
         g_sdlGLContext = nullptr;
         g_hRC          = nullptr;
@@ -3502,6 +3506,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
                 g_sdlGLContext = SDL_GL_CreateContext(g_sdlWindow);
                 if (g_sdlGLContext)
                 {
+                    MuGL::ContextEpoch::Advance();
                     g_ErrorReport.Write(L"> GL %d.%d core context created.\r\n", kCoreVersionAttempts[i].major,
                                         kCoreVersionAttempts[i].minor);
                     break;
@@ -3529,6 +3534,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         if (g_sdlWindow)
         {
             g_sdlGLContext = SDL_GL_CreateContext(g_sdlWindow);
+            if (g_sdlGLContext)
+            {
+                MuGL::ContextEpoch::Advance();
+            }
         }
     }
 
