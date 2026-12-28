@@ -34,6 +34,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME sprite_texture_${case}
             COMMAND sprite_texture_lifecycle_tests "--test-case=sprite_texture_${case}")
     endforeach()
+
+    add_executable(rhi_buffer_upload_tests RHIBufferUploadTests.cpp
+        "${sprite_src}/Render/RHI/RHI.cpp"
+        "${sprite_src}/Render/RHI/RHI_GL.cpp"
+    )
+    target_include_directories(rhi_buffer_upload_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(rhi_buffer_upload_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+    target_compile_options(rhi_buffer_upload_tests PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(rhi_buffer_upload_tests PRIVATE "LINKER:--gc-sections")
+    target_link_libraries(rhi_buffer_upload_tests PRIVATE mu_test_main SDL3::SDL3 OpenGL::GL)
+    foreach(case IN ITEMS rhi_zero_byte_and_null_uploads rhi_append_buffer_state_and_wrap_growth)
+        add_test(NAME ${case}
+            COMMAND rhi_buffer_upload_tests "--test-case=${case}")
+        set_tests_properties(${case} PROPERTIES TIMEOUT 60
+            ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
+    endforeach()
 endif()
 
 # Standalone transformers deliberately do not load GL or start the game.

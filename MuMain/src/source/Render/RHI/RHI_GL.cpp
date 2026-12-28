@@ -337,16 +337,14 @@ bool LoadUniformBufferGLFunctions()
     return loaded;
 }
 
-// Allocated capacity per vertex/index buffer, for UpdateBuffer's auto-grow path --
-// mirrors ImmediateRenderer.cpp's g_VBOCapacity pattern (grow to 2x needed size on overflow).
-std::unordered_map<uint32_t, GLsizeiptr> g_BufferCapacity;
-
-// Running write offset per buffer, AppendBuffer-only (ring-buffer bookkeeping formerly owned
-// by ImmediateRenderer.cpp's g_VBOWriteOffset, DXP-26). Not touched by UpdateBuffer.
-std::unordered_map<uint32_t, GLsizeiptr> g_BufferWriteOffset;
-
-// GLP-25: how many times each buffer has wrapped so far THIS frame. Reset from BeginFrame().
-std::unordered_map<uint32_t, uint32_t> g_BufferWrapCount;
+// Per-buffer capacity, AppendBuffer ring write offset (DXP-26), and per-frame wrap tally (GLP-25).
+struct BufferState
+{
+    GLsizeiptr capacity    = 0;
+    GLsizeiptr writeOffset = 0;
+    uint32_t   wrapCount   = 0;
+};
+std::unordered_map<uint32_t, BufferState> g_BufferStates;
 
 // Wrap this many times in one frame and the buffer is undersized for the frame's streaming
 // volume (as opposed to for one large append) -- grow instead of respecifying at the same size.
@@ -358,8 +356,8 @@ constexpr GLsizeiptr kMaxWrapGrowthCapacity = 16 * 1024 * 1024;
 
 void ResetAppendWrapCounters()
 {
-    for (auto& kv : g_BufferWrapCount)
-        kv.second = 0;
+    for (auto& kv : g_BufferStates)
+        kv.second.wrapCount = 0;
 }
 
 BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t sizeBytes, BufferUsage usage)
@@ -373,12 +371,7 @@ BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t siz
                     usage == BufferUsage::Static ? GL_STATIC_DRAW : GL_STREAM_DRAW);
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     fn_glBindBuffer(target, 0);
-    g_BufferCapacity[id] = (GLsizeiptr)sizeBytes;
-    if (usage == BufferUsage::Dynamic)
-    {
-        g_BufferWriteOffset[id] = 0;
-        g_BufferWrapCount[id] = 0;
-    }
+    g_BufferStates[id] = BufferState{(GLsizeiptr)sizeBytes, 0, 0};
     return BufferHandle{id};
 }
 }
@@ -403,12 +396,12 @@ void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
         return;
     if (IsUboReservation(handle))
         return;  // uniform-block handle misrouted here -- see UpdateUniformBlock
-    GLsizeiptr& capacity = g_BufferCapacity[handle.id];
+    BufferState& state = g_BufferStates[handle.id];
     fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
-    if ((GLsizeiptr)sizeBytes > capacity)
+    if ((GLsizeiptr)sizeBytes > state.capacity)
     {
-        capacity = (GLsizeiptr)sizeBytes * 2;
-        fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
+        state.capacity = (GLsizeiptr)sizeBytes * 2;
+        fn_glBufferData(GL_ARRAY_BUFFER, state.capacity, nullptr, GL_STREAM_DRAW);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
         FrameProfiler::TagBufferOrphan();
     }
@@ -426,48 +419,45 @@ void OrphanArrayBuffer(GLsizeiptr capacity)
     FrameProfiler::TagBufferOrphan();
 }
 
-void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
-    GLsizeiptr& capacity, GLsizeiptr& writeOffset)
+void MakeWritableAppendRange(BufferState& state, GLsizeiptr bytes)
 {
-    if (bytes > capacity)
+    if (bytes > state.capacity)
     {
         // A single append may exceed the cap used for adaptive wrap growth.
-        capacity = bytes * 2;
-        OrphanArrayBuffer(capacity);
-        writeOffset = 0;
+        state.capacity = bytes * 2;
+        OrphanArrayBuffer(state.capacity);
+        state.writeOffset = 0;
         return;
     }
-    if (writeOffset + bytes <= capacity)
+    if (state.writeOffset + bytes <= state.capacity)
         return;
 
     // One large upload per frame can orphan *every* frame yet never reach a second wrap in any
     // single frame. On the first real wrap, reserve room for a pair of such batches. Small normal
     // wraps keep the existing threshold; never overwrite live storage or enlarge the growth cap.
-    auto& wraps = g_BufferWrapCount[handle.id];
-    ++wraps;
-    const bool pairDoesNotFit = bytes > capacity / 2;
-    if ((pairDoesNotFit || wraps == kWrapsBeforeGrow) && capacity < kMaxWrapGrowthCapacity)
-        capacity = (std::min)(capacity * 2, kMaxWrapGrowthCapacity);
-    OrphanArrayBuffer(capacity);
-    writeOffset = 0;
+    ++state.wrapCount;
+    const bool pairDoesNotFit = bytes > state.capacity / 2;
+    if ((pairDoesNotFit || state.wrapCount == kWrapsBeforeGrow) && state.capacity < kMaxWrapGrowthCapacity)
+        state.capacity = (std::min)(state.capacity * 2, kMaxWrapGrowthCapacity);
+    OrphanArrayBuffer(state.capacity);
+    state.writeOffset = 0;
 }
 }
 
 size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
 {
     // Never reset a ring while the current backing allocation is still in flight.
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (!handle.IsValid() || sizeBytes == 0 || data == nullptr || !LoadBufferGLFunctions())
         return 0;
     if (IsUboReservation(handle))
         return 0;  // uniform-block handle misrouted here -- see UpdateUniformBlock
 
-    GLsizeiptr&      capacity    = g_BufferCapacity[handle.id];
-    GLsizeiptr&      writeOffset = g_BufferWriteOffset[handle.id];
-    const GLsizeiptr neededSize  = (GLsizeiptr)sizeBytes;
+    BufferState&     state      = g_BufferStates[handle.id];
+    const GLsizeiptr neededSize = (GLsizeiptr)sizeBytes;
 
     fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
 
-    MakeWritableAppendRange(handle, neededSize, capacity, writeOffset);
+    MakeWritableAppendRange(state, neededSize);
 
     // The ring moves forward or orphans on wrap, allowing the map to skip waiting
     // for previous draws. Fallback uploads remain available if the driver rejects mapping.
@@ -475,18 +465,18 @@ size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
         data, sizeBytes,
         [&]() -> void* {
             return fn_glMapBufferRange && fn_glUnmapBuffer
-                       ? fn_glMapBufferRange(GL_ARRAY_BUFFER, writeOffset, neededSize,
-                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)
+                       ? fn_glMapBufferRange(GL_ARRAY_BUFFER, state.writeOffset, neededSize,
+                                             GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT |
+                                                 GL_MAP_INVALIDATE_RANGE_BIT)
                        : nullptr;
         },
         [] { return fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE; },
-        [&] { writeOffset = 0; OrphanArrayBuffer(capacity); },
-        [&] { fn_glBufferSubData(GL_ARRAY_BUFFER, writeOffset, neededSize, data); });
+        [&] { state.writeOffset = 0; OrphanArrayBuffer(state.capacity); },
+        [&] { fn_glBufferSubData(GL_ARRAY_BUFFER, state.writeOffset, neededSize, data); });
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
-    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-    const GLsizeiptr offsetWritten = writeOffset;
-    writeOffset += neededSize;
+    const GLsizeiptr offsetWritten = state.writeOffset;
+    state.writeOffset += neededSize;
     return (size_t)offsetWritten;
 }
 
@@ -507,9 +497,7 @@ void DestroyBuffer(BufferHandle handle)
         return;
     GLuint id = handle.id;
     fn_glDeleteBuffers(1, &id);
-    g_BufferCapacity.erase(handle.id);
-    g_BufferWriteOffset.erase(handle.id);
-    g_BufferWrapCount.erase(handle.id);  // GLP-25 -- same lifetime as the two maps above
+    g_BufferStates.erase(handle.id);
     // The VAO layout cache stores the GL name of the bound buffer. Names are recycled by the
     // driver, so a new buffer could reuse the name and be mistaken for an already configured one.
     ForgetVertexLayoutBufferId(handle.id);
@@ -887,7 +875,7 @@ static void OrphanUniformRing(UboRing& ring, GLsizeiptr& writeOffset)
 void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
 {
     // GLP-09: sub-allocate from the slot ring and establish the binding via glBindBufferRange.
-    if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
+    if (!handle.IsValid() || sizeBytes == 0 || data == nullptr || !LoadUniformBufferGLFunctions())
         return;
 
     if (!UboRingAvailable())
