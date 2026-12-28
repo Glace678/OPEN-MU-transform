@@ -36,9 +36,12 @@ namespace RHI_GL_Impl
 
 namespace
 {
-int  g_Width       = 0;
-int  g_Height      = 0;
-bool g_Initialized = false;
+int   g_Width                = 0;
+int   g_Height               = 0;
+bool  g_Initialized          = false;
+bool  g_PolygonOffsetEnabled = false;
+float g_PolygonOffsetFactor  = 0.0f;
+float g_PolygonOffsetUnits   = 0.0f;
 
 // ---- GLP-08: capability probe ----
 Caps g_Caps;
@@ -200,9 +203,12 @@ void Shutdown()
     DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
     // device ownership itself moves behind RHI -- nothing owned here to release.
-    g_Initialized = false;
-    g_Caps = Caps{};
-    g_GenerateMipmap = nullptr;
+    g_Initialized          = false;
+    g_PolygonOffsetEnabled = false;
+    g_PolygonOffsetFactor  = 0.0f;
+    g_PolygonOffsetUnits   = 0.0f;
+    g_Caps                 = Caps{};
+    g_GenerateMipmap       = nullptr;
 }
 
 void BeginFrame()
@@ -226,6 +232,7 @@ void EndFrame()
 
 void SetViewport(int x, int y, int w, int h)
 {
+    IR::Flush(IR::FlushCause::Other);
     // Deliberately raw glViewport, NOT glViewport2() -- glViewport2 also
     // recomputes camera/perspective state (CameraProjection::SetViewport),
     // which is a game-level concern, not a device-level one. RHI::SetViewport
@@ -244,19 +251,13 @@ void OnResize(int /*width*/, int /*height*/)
 
 void Clear(bool color, bool depth, float r, float g, float b, float a)
 {
-    if (color)
-    {
-        glClearColor(r, g, b, a);
-    }
     GLbitfield mask = 0;
-    if (color)
-        mask |= GL_COLOR_BUFFER_BIT;
-    if (depth)
-        mask |= GL_DEPTH_BUFFER_BIT;
-    if (mask != 0)
-    {
-        glClear(mask);
-    }
+    if (color) mask |= GL_COLOR_BUFFER_BIT;
+    if (depth) mask |= GL_DEPTH_BUFFER_BIT;
+    if (mask == 0) return;
+    IR::Flush(IR::FlushCause::Other);
+    if (color) glClearColor(r, g, b, a);
+    glClear(mask);
 }
 
 // ---- Buffers + Uniform blocks ----
@@ -1044,17 +1045,22 @@ void SetFogEnabled(bool enabled)
 
 void SetPolygonOffset(bool enabled, float factor, float units)
 {
-    // GL_POLYGON_OFFSET_FILL is core-profile-safe (unlike GL_ALPHA_TEST/GL_FOG/GL_TEXTURE_2D
-    // above), so no g_CoreProfile guard here -- matches PlanarShadowShader.cpp's existing raw
-    // usage, the one caller of this today.
+    if (enabled == g_PolygonOffsetEnabled &&
+        (!enabled || (g_PolygonOffsetFactor == factor && g_PolygonOffsetUnits == units)))
+        return;
+    IR::Flush(IR::FlushCause::Other);
     if (enabled)
     {
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(factor, units);
+        if (!g_PolygonOffsetEnabled) glEnable(GL_POLYGON_OFFSET_FILL);
+        if (g_PolygonOffsetFactor != factor || g_PolygonOffsetUnits != units) glPolygonOffset(factor, units);
+        g_PolygonOffsetEnabled = true;
+        g_PolygonOffsetFactor  = factor;
+        g_PolygonOffsetUnits   = units;
     }
     else
     {
         glDisable(GL_POLYGON_OFFSET_FILL);
+        g_PolygonOffsetEnabled = false;
     }
 }
 
@@ -1345,6 +1351,7 @@ bool ReadDepthPixel(int x, int y, float* outDepth)
 {
     if (!outDepth)
         return false;
+    IR::Flush(IR::FlushCause::Other);
     glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, outDepth);
     return true;
 }
@@ -1353,6 +1360,7 @@ bool ReadColorFramebuffer(int x, int y, int w, int h, void* outRGB)
 {
     if (!outRGB || w <= 0 || h <= 0)
         return false;
+    IR::Flush(IR::FlushCause::Other);
 
     // glReadPixels is bottom-up; the RHI contract is top-down (RHI.h's ReadColorFramebuffer
     // comment) so every caller gets the same row order on both backends. Read directly into

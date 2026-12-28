@@ -206,6 +206,76 @@ void CheckMixedDrawCount()
     }
 }
 
+void CheckPendingBatchFlushOrdering()
+{
+    IR::Destroy();
+    IR::Create();
+    ResetState();
+    PassthroughShader::Instance().SetUseTexture(false);
+    FrameProfiler::g_CountersEnabled = true;
+    FrameProfiler::CounterValue(Counter::IRDraws) = 0;
+    FrameProfiler::CounterValue(Counter::IRBreakOther) = 0;
+
+    const auto queueQuad = []() {
+        IR::Color4f(1.f, 1.f, 1.f, 1.f);
+        IR::Begin(GL_QUADS);
+        PassthroughShader::Instance().SetUseTexture(false);
+        IRFixture::Quad(8.f, 8.f, 40.f, 40.f);
+        IR::End();
+    };
+
+    // Pending IR batch must flush before SetViewport, Clear, and ReadColorFramebuffer.
+    IRMeter::Begin();
+    queueQuad();
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 0, "IR batch should still be pending after End");
+    RHI::SetViewport(0, 0, Width, Height);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 1, "SetViewport did not flush pending IR batch");
+
+    queueQuad();
+    RHI::Clear(true, true, 0.f, 0.f, 0.f, 1.f);
+    IRMeter::End();
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 2, "Clear did not flush pending IR batch");
+    Require(IRMeter::uploadedBytes > 0, "pending IR batch did not upload before Clear");
+
+    Pixels pixels{};
+    Require(RHI::ReadColorFramebuffer(0, 0, Width, Height, pixels.data()), "readback after Clear failed");
+    Require(!Lit(pixels, 20, 20), "pending IR batch rendered after Clear instead of before");
+
+    // ReadColorFramebuffer must flush a pending IR batch before reading pixels.
+    queueQuad();
+    Require(RHI::ReadColorFramebuffer(0, 0, Width, Height, pixels.data()), "readback with pending batch failed");
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 3, "ReadColorFramebuffer did not flush pending batch");
+    Require(Lit(pixels, 20, 20), "ReadColorFramebuffer missed pending IR quad");
+
+    // ReadDepthPixel must flush a pending IR batch before reading depth.
+    RHI::SetDepthTestEnabled(true);
+    RHI::SetDepthWriteEnabled(true);
+    RHI::Clear(true, true, 0.f, 0.f, 0.f, 1.f);
+    queueQuad();
+    float depth = 1.f;
+    Require(RHI::ReadDepthPixel(20, 20, &depth), "ReadDepthPixel failed");
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 4, "ReadDepthPixel did not flush pending batch");
+    Require(depth < 1.f, "ReadDepthPixel missed pending IR quad depth");
+    RHI::SetDepthTestEnabled(false);
+
+    // SetPolygonOffset must return early when unchanged and flush on state change.
+    RHI::SetPolygonOffset(false);
+    queueQuad();
+    RHI::SetPolygonOffset(false);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 4, "unchanged SetPolygonOffset(false) flushed");
+    RHI::SetPolygonOffset(true, -1.f, -1.f);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 5, "SetPolygonOffset(true) did not flush");
+    queueQuad();
+    RHI::SetPolygonOffset(true, -1.f, -1.f);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 5, "unchanged SetPolygonOffset(true) flushed");
+    RHI::SetPolygonOffset(true, -2.f, -2.f);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 6, "SetPolygonOffset param change did not flush");
+    queueQuad();
+    RHI::SetPolygonOffset(false);
+    Require(FrameProfiler::CounterValue(Counter::IRDraws) == 7, "SetPolygonOffset disable did not flush");
+    Require(glGetError() == GL_NO_ERROR, "GL error during pending batch flush ordering check");
+}
+
 struct Sample
 {
     double microseconds;
@@ -281,6 +351,7 @@ int main()
         CheckLargePerFrameAppends();
         CheckMixedDrawCount();
         CheckSharedGlyphUploadOrder(device.texture);
+        CheckPendingBatchFlushOrdering();
         Benchmark();
         device.Close();
         std::fputs("IR_FRAME_OK\n", stderr);
