@@ -131,28 +131,8 @@ bool SEASON3B::CNewUISiegeWarBase::Render()
             m_bSecond = true;
         }
 
-        if (m_bSecond)
-        {
-            if (m_iMinute < 10)
-            {
-                mu_swprintf(szText, L"%d:0%d", m_iHour, m_iMinute);
-            }
-            else
-            {
-                mu_swprintf(szText, L"%d:%d", m_iHour, m_iMinute);
-            }
-        }
-        else
-        {
-            if (m_iMinute < 10)
-            {
-                mu_swprintf(szText, L"%d 0%d", m_iHour, m_iMinute);
-            }
-            else
-            {
-                mu_swprintf(szText, L"%d %d", m_iHour, m_iMinute);
-            }
-        }
+        const wchar_t sep = m_bSecond ? L':' : L' ';
+        mu_swprintf(szText, L"%d%lc%02d", m_iHour, sep, m_iMinute);
         g_pRenderText->RenderText(m_TimeUIPos.x, m_TimeUIPos.y + 10, szText, 134, 0, RT3_SORT_CENTER);
     }
 
