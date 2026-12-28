@@ -17,6 +17,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(sprite_texture_lifecycle_tests SpriteTextureLifecycleTests.cpp
         "${sprite_src}/Render/Sprites/Sprite.cpp"
         "${sprite_src}/Render/Sprites/GlobalBitmap.cpp"
+        "${sprite_src}/Render/Sprites/ModelBitmapBatch.cpp"
         "${sprite_src}/Render/HD/HDClientAsset.cpp"
         "${sprite_src}/Render/Core/RenderConfig.cpp"
         "${sprite_src}/Core/Input/Input.cpp"
@@ -35,7 +36,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(sprite_texture_lifecycle_tests PRIVATE mu_test_main MuHDCore OpenGL::GL)
 
     # Separate processes make the late-static-destruction case independent of other fixtures.
-    foreach(case IN ITEMS unload_reload forced_retirement replace_occupied_slot bulk_release static_shutdown)
+    foreach(case IN ITEMS unload_reload forced_retirement replace_occupied_slot bulk_release static_shutdown
+            filename_index_case_insensitive nonamed_wraparound_and_exhaustion model_batch_case_dedup)
         add_test(NAME sprite_texture_${case}
             COMMAND sprite_texture_lifecycle_tests "--test-case=sprite_texture_${case}")
     endforeach()

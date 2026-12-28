@@ -309,64 +309,20 @@ void CBitmapCache::Update()
 
     if (m_ManageTimer.IsTime())
     {
-        auto mi = m_mapCacheMain.begin();
-        for (; mi != m_mapCacheMain.end();)
+        for (auto* cache : {&m_mapCacheMain, &m_mapCachePlayer, &m_mapCacheInterface, &m_mapCacheEffect})
         {
-            BITMAP_t* pBitmap = (*mi).second;
-            if (pBitmap->dwCallCount > 0)
+            for (auto mi = cache->begin(); mi != cache->end();)
             {
-                pBitmap->dwCallCount = 0;
-                mi++;
-            }
-            else
-            {
-                mi = m_mapCacheMain.erase(mi);
-            }
-        }
-
-        mi = m_mapCachePlayer.begin();
-        for (; mi != m_mapCachePlayer.end();)
-        {
-            BITMAP_t* pBitmap = (*mi).second;
-
-            if (pBitmap->dwCallCount > 0)
-            {
-                pBitmap->dwCallCount = 0;
-                mi++;
-            }
-            else
-            {
-                mi = m_mapCachePlayer.erase(mi);
-            }
-        }
-
-        mi = m_mapCacheInterface.begin();
-        for (; mi != m_mapCacheInterface.end();)
-        {
-            BITMAP_t* pBitmap = (*mi).second;
-            if (pBitmap->dwCallCount > 0)
-            {
-                pBitmap->dwCallCount = 0;
-                mi++;
-            }
-            else
-            {
-                mi = m_mapCacheInterface.erase(mi);
-            }
-        }
-
-        mi = m_mapCacheEffect.begin();
-        for (; mi != m_mapCacheEffect.end();)
-        {
-            BITMAP_t* pBitmap = (*mi).second;
-            if (pBitmap->dwCallCount > 0)
-            {
-                pBitmap->dwCallCount = 0;
-                mi++;
-            }
-            else
-            {
-                mi = m_mapCacheEffect.erase(mi);
+                BITMAP_t* pBitmap = mi->second;
+                if (pBitmap->dwCallCount > 0)
+                {
+                    pBitmap->dwCallCount = 0;
+                    ++mi;
+                }
+                else
+                {
+                    mi = cache->erase(mi);
+                }
             }
         }
 
@@ -474,9 +430,11 @@ GLuint CGlobalBitmap::LoadImage(const std::wstring& filename, GLuint uiFilter, G
     else
     {
         GLuint uiNewTextureIndex = GenerateTextureIndex();
+        if (uiNewTextureIndex == BITMAP_UNKNOWN)
+            return BITMAP_UNKNOWN;
         if (true == LoadImage(uiNewTextureIndex, filename, uiFilter, uiWrapMode))
         {
-            m_listNonamedIndex.push_back(uiNewTextureIndex);
+            m_setNonamedIndex.insert(uiNewTextureIndex);
 
             return uiNewTextureIndex;
         }
@@ -557,13 +515,20 @@ void CGlobalBitmap::UnloadImage(GLuint uiBitmapIndex, bool bForce)
         return;
     }
 
+    const auto filenameKey = FoldFilename(bitmap.FileName);
     bitmap.Ref = 0;
     Render::Sprites::DetachSpriteTexture(*this, bitmap);
     // RHI also invalidates its cached bindings to the retired texture.
     RHI::DestroyTexture(RHI::TextureHandle{bitmap.TextureNumber});
     m_mapBitmap.erase(slot);
+    if (!filenameKey.empty())
+    {
+        const auto indexed = m_mapFilenameIndex.find(filenameKey);
+        if (indexed != m_mapFilenameIndex.end() && indexed->second == uiBitmapIndex)
+            m_mapFilenameIndex.erase(indexed);
+    }
     if (uiBitmapIndex >= BITMAP_NONAMED_TEXTURES_BEGIN && uiBitmapIndex <= BITMAP_NONAMED_TEXTURES_END)
-        m_listNonamedIndex.remove(uiBitmapIndex);
+        m_setNonamedIndex.erase(uiBitmapIndex);
     m_BitmapCache.Remove(uiBitmapIndex);
 }
 void CGlobalBitmap::UnloadAllImages()
@@ -596,7 +561,8 @@ void CGlobalBitmap::UnloadAllImages()
     }
 
     m_mapBitmap.clear();
-    m_listNonamedIndex.clear();
+    m_mapFilenameIndex.clear();
+    m_setNonamedIndex.clear();
     m_BitmapCache.RemoveAll();
 
     Init();
@@ -640,13 +606,13 @@ BITMAP_t* CGlobalBitmap::FindTexture(GLuint uiBitmapIndex)
 
 BITMAP_t* CGlobalBitmap::FindTexture(const std::wstring& filename)
 {
-    for (auto& pair : m_mapBitmap)
-    {
-        BITMAP_t* pBitmap = pair.second.get();
-        if (0 == wcsicmp(filename.c_str(), pBitmap->FileName))
-            return pBitmap;
-    }
-    return nullptr;
+    if (filename.empty())
+        return nullptr;
+    const auto indexed = m_mapFilenameIndex.find(FoldFilename(filename));
+    if (indexed == m_mapFilenameIndex.end())
+        return nullptr;
+    const auto slot = m_mapBitmap.find(indexed->second);
+    return (slot != m_mapBitmap.end()) ? slot->second.get() : nullptr;
 }
 
 BITMAP_t* CGlobalBitmap::FindTextureByName(const std::wstring& name)
@@ -691,23 +657,33 @@ void CGlobalBitmap::Manage()
 GLuint CGlobalBitmap::GenerateTextureIndex()
 {
     GLuint uiAvailableTextureIndex = FindAvailableTextureIndex(m_uiTextureIndexStream);
-    if (uiAvailableTextureIndex >= BITMAP_NONAMED_TEXTURES_END)
+    if (uiAvailableTextureIndex == BITMAP_UNKNOWN || uiAvailableTextureIndex >= m_uiNonamedIndexEnd)
     {
         m_uiAlternate++;
         m_uiTextureIndexStream  = BITMAP_NONAMED_TEXTURES_BEGIN;
         uiAvailableTextureIndex = FindAvailableTextureIndex(m_uiTextureIndexStream);
+        if (uiAvailableTextureIndex == BITMAP_UNKNOWN || uiAvailableTextureIndex >= m_uiNonamedIndexEnd)
+            return BITMAP_UNKNOWN;
     }
     return m_uiTextureIndexStream = uiAvailableTextureIndex;
 }
 GLuint CGlobalBitmap::FindAvailableTextureIndex(GLuint uiSeed)
 {
-    if (m_uiAlternate > 0)
+    if (uiSeed >= m_uiNonamedIndexEnd)
+        return BITMAP_UNKNOWN;
+
+    if (m_uiAlternate == 0)
     {
-        auto li = std::find(m_listNonamedIndex.begin(), m_listNonamedIndex.end(), uiSeed + 1);
-        if (li != m_listNonamedIndex.end())
-            return FindAvailableTextureIndex(uiSeed + 1);
+        const GLuint next = uiSeed + 1;
+        return (next < m_uiNonamedIndexEnd) ? next : BITMAP_UNKNOWN;
     }
-    return uiSeed + 1;
+
+    for (GLuint candidate = uiSeed + 1; candidate < m_uiNonamedIndexEnd; ++candidate)
+    {
+        if (!m_setNonamedIndex.contains(candidate) && !m_mapBitmap.contains(candidate))
+            return candidate;
+    }
+    return BITMAP_UNKNOWN;
 }
 
 CGlobalBitmap::BitmapPtr CGlobalBitmap::PrepareBitmap(const BitmapLoadRequest& request, bool allowHd)
@@ -879,6 +855,9 @@ bool CGlobalBitmap::RegisterTexture(GLuint index, std::unique_ptr<BITMAP_t> bitm
     }
 
     slot->second->TextureNumber = uploaded.id;
+    const auto filenameKey = FoldFilename(slot->second->FileName);
+    if (!filenameKey.empty())
+        m_mapFilenameIndex[filenameKey] = index;
     // Raw/out-of-enum indexes are used by tools and extensions for CPU readback.
     if (index > BITMAP_UNKNOWN && index <= BITMAP_NONAMED_TEXTURES_END && !IsMutableBitmap(index))
     {

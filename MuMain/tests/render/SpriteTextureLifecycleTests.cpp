@@ -10,10 +10,13 @@
 #include <array>
 #include <cerrno>
 #include <cstdlib>
+#include <cwctype>
 #include <doctest.h>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <system_error>
+#include <vector>
 
 CErrorReport g_ErrorReport;
 CGlobalBitmap Bitmaps;
@@ -93,6 +96,8 @@ struct TinyBitmaps
     }
 
     void LeaveStoreForShutdown() { retireAtShutdown = true; }
+
+    std::wstring PathFor(const char* name) const { return (directory / name).wstring() + L".tga"; }
 
 private:
     std::filesystem::path directory = MakeTemporaryDirectory();
@@ -305,4 +310,137 @@ TEST_CASE("sprite_texture_static_shutdown")
 
     // The global store will now tear down after the lazily constructed registry.
     files.LeaveStoreForShutdown();
+}
+
+namespace
+{
+std::wstring ToLowerAscii(std::wstring text)
+{
+    for (wchar_t& ch : text)
+    {
+        if (ch >= L'A' && ch <= L'Z')
+            ch = static_cast<wchar_t>(ch + (L'a' - L'A'));
+    }
+    return text;
+}
+
+std::wstring ToUpperAscii(std::wstring text)
+{
+    for (wchar_t& ch : text)
+    {
+        if (ch >= L'a' && ch <= L'z')
+            ch = static_cast<wchar_t>(ch - (L'a' - L'A'));
+    }
+    return text;
+}
+
+class BoundedGlobalBitmap : public CGlobalBitmap
+{
+public:
+    void SetNonamedEnd(GLuint endIndex) { m_uiNonamedIndexEnd = endIndex; }
+    GLuint ProbeAvailable(GLuint seed) { return FindAvailableTextureIndex(seed); }
+};
+}
+
+TEST_CASE("sprite_texture_filename_index_case_insensitive")
+{
+    TinyBitmaps files;
+    const auto mixed = files.Write("MixedCase", 2, 4);
+    const auto replacement = files.Write("Replacement", 4, 2);
+
+    REQUIRE(Bitmaps.LoadImage(kLoginSlot, mixed));
+    CHECK(Bitmaps.FindTexture(L"") == nullptr);
+    CHECK(Bitmaps.FindTexture(ToLowerAscii(mixed)) == Bitmaps.FindTexture(kLoginSlot));
+    CHECK(Bitmaps.FindTexture(ToUpperAscii(mixed)) == Bitmaps.FindTexture(kLoginSlot));
+
+    // Unloading an earlier slot must not drop the index entry after another slot takes ownership.
+    REQUIRE(Bitmaps.LoadImage(kOtherSlot, mixed));
+    Bitmaps.UnloadImage(kLoginSlot, true);
+    CHECK(Bitmaps.FindTexture(ToLowerAscii(mixed)) == Bitmaps.FindTexture(kOtherSlot));
+
+    REQUIRE(Bitmaps.LoadImage(kOtherSlot, replacement));
+    CHECK(Bitmaps.FindTexture(ToLowerAscii(mixed)) == nullptr);
+    CHECK(Bitmaps.FindTexture(ToUpperAscii(replacement)) == Bitmaps.FindTexture(kOtherSlot));
+
+    Bitmaps.UnloadImage(kOtherSlot, true);
+    CHECK(Bitmaps.FindTexture(ToUpperAscii(replacement)) == nullptr);
+}
+
+TEST_CASE("sprite_texture_nonamed_wraparound_and_exhaustion")
+{
+    TinyBitmaps files;
+    BoundedGlobalBitmap store;
+    CHECK(store.ProbeAvailable(BITMAP_NONAMED_TEXTURES_END - 1) == BITMAP_UNKNOWN);
+    CHECK(store.ProbeAvailable(BITMAP_NONAMED_TEXTURES_END) == BITMAP_UNKNOWN);
+
+    store.SetNonamedEnd(BITMAP_NONAMED_TEXTURES_BEGIN + 4);
+    const auto first = store.LoadImage(files.Write("slot1", 2, 2));
+    const auto second = store.LoadImage(files.Write("slot2", 2, 2));
+    const auto third = store.LoadImage(files.Write("slot3", 2, 2));
+    CHECK(first == BITMAP_NONAMED_TEXTURES_BEGIN + 1);
+    CHECK(second == BITMAP_NONAMED_TEXTURES_BEGIN + 2);
+    CHECK(third == BITMAP_NONAMED_TEXTURES_BEGIN + 3);
+
+    const auto overflow = store.LoadImage(files.Write("slot4", 2, 2));
+    CHECK(overflow == BITMAP_UNKNOWN);
+    CHECK(store.FindTexture(BITMAP_UNKNOWN) == nullptr);
+
+    const std::array<ModelBitmapRequest, 2> exhaustedBatch{{
+        {files.Write("batch_full_a", 2, 2)},
+        {files.Write("batch_full_b", 2, 2)},
+    }};
+    std::array<GLuint, 2> exhaustedIds{0, 0};
+    store.LoadModelImages(exhaustedBatch, [&](std::size_t idx, GLuint id) { exhaustedIds[idx] = id; }, 2);
+    CHECK(exhaustedIds[0] == BITMAP_UNKNOWN);
+    CHECK(exhaustedIds[1] == BITMAP_UNKNOWN);
+
+    store.UnloadImage(second, true);
+    const auto reused = store.LoadImage(files.Write("slot_reused", 2, 2));
+    CHECK(reused == second);
+    CHECK(store.LoadImage(files.Write("slot_full_again", 2, 2)) == BITMAP_UNKNOWN);
+
+    // Dense wraparound across 2,000 occupied slots must complete iteratively without recursion.
+    store.UnloadAllImages();
+    constexpr GLuint kDenseSlots = 2001;
+    store.SetNonamedEnd(BITMAP_NONAMED_TEXTURES_BEGIN + kDenseSlots + 1);
+    GLuint lastSlot = BITMAP_UNKNOWN;
+    for (GLuint i = 0; i < kDenseSlots; ++i)
+    {
+        const auto name = "dense_" + std::to_string(i);
+        lastSlot = store.LoadImage(files.Write(name.c_str(), 1, 1));
+        REQUIRE(lastSlot == BITMAP_NONAMED_TEXTURES_BEGIN + 1 + i);
+    }
+    store.UnloadImage(lastSlot, true);
+    const auto wrapped = store.LoadImage(files.Write("dense_wrapped", 1, 1));
+    CHECK(wrapped == lastSlot);
+}
+
+TEST_CASE("sprite_texture_model_batch_case_dedup")
+{
+    TinyBitmaps files;
+    const auto fooMixed = files.Write("Foo", 2, 4);
+    const auto barMixed = files.Write("Bar", 4, 2);
+    const auto fooLower = files.PathFor("foo");
+
+    const auto uploadsBeforePair = graphics.uploads;
+    const std::array<ModelBitmapRequest, 2> pairBatch{{{fooMixed}, {fooLower}}};
+    std::array<GLuint, 2> pairIds{BITMAP_UNKNOWN, BITMAP_UNKNOWN};
+    Bitmaps.LoadModelImages(pairBatch, [&](std::size_t idx, GLuint id) { pairIds[idx] = id; }, 2);
+    REQUIRE(pairIds[0] != BITMAP_UNKNOWN);
+    CHECK(pairIds[1] == pairIds[0]);
+    CHECK(Bitmaps.FindTexture(pairIds[0])->Ref == 2);
+    CHECK(graphics.uploads == uploadsBeforePair + 1);
+
+    Bitmaps.UnloadAllImages();
+    const auto uploadsBeforeParallel = graphics.uploads;
+    const std::array<ModelBitmapRequest, 3> parallelBatch{{{fooMixed}, {barMixed}, {fooLower}}};
+    std::array<GLuint, 3> parallelIds{BITMAP_UNKNOWN, BITMAP_UNKNOWN, BITMAP_UNKNOWN};
+    Bitmaps.LoadModelImages(parallelBatch, [&](std::size_t idx, GLuint id) { parallelIds[idx] = id; }, 2);
+    REQUIRE(parallelIds[0] != BITMAP_UNKNOWN);
+    REQUIRE(parallelIds[1] != BITMAP_UNKNOWN);
+    CHECK(parallelIds[0] != parallelIds[1]);
+    CHECK(parallelIds[2] == parallelIds[0]);
+    CHECK(Bitmaps.FindTexture(parallelIds[0])->Ref == 2);
+    CHECK(Bitmaps.FindTexture(parallelIds[1])->Ref == 1);
+    CHECK(graphics.uploads == uploadsBeforeParallel + 2);
 }

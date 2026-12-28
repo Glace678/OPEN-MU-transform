@@ -11,10 +11,14 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <span>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <setjmp.h>
 #include <cstdint>
+#include <cwctype>
 #include "Core/Time/Timer.h"
 
 #define MAX_BITMAP_FILE_NAME 256
@@ -80,7 +84,7 @@ class CBitmapCache
     type_cache_map m_mapCacheEffect;
 
     QUICK_CACHE m_QuickCache[NUMBER_OF_QUICK_CACHE];
-    BITMAP_t*   m_pNullBitmap;
+    BITMAP_t*   m_pNullBitmap = nullptr;
 
     CTimer2 m_ManageTimer;
 
@@ -122,12 +126,14 @@ struct ModelBitmapRequest
 
 class CGlobalBitmap
 {
-    using BitmapPtr       = std::unique_ptr<BITMAP_t>;
-    using type_bitmap_map = std::map<GLuint, BitmapPtr>;
-    using type_index_list = std::list<GLuint>;
+    using BitmapPtr         = std::unique_ptr<BITMAP_t>;
+    using type_bitmap_map   = std::map<GLuint, BitmapPtr>;
+    using type_index_set    = std::unordered_set<GLuint>;
+    using type_filename_map = std::unordered_map<std::wstring, GLuint>;
 
-    type_bitmap_map m_mapBitmap;
-    type_index_list m_listNonamedIndex;
+    type_bitmap_map   m_mapBitmap;
+    type_index_set    m_setNonamedIndex;
+    type_filename_map m_mapFilenameIndex;
 
     GLuint        m_uiAlternate, m_uiTextureIndexStream;
 
@@ -170,6 +176,21 @@ public:
     inline BITMAP_t& operator[](GLuint uiBitmapIndex) { return *GetTexture(uiBitmapIndex); }
 
 protected:
+    GLuint m_uiNonamedIndexEnd = BITMAP_NONAMED_TEXTURES_END;
+
+    static std::wstring FoldFilename(std::wstring_view filename)
+    {
+        std::wstring folded;
+        folded.reserve(filename.size());
+        for (wchar_t ch : filename)
+        {
+            if (ch >= L'A' && ch <= L'Z')
+                folded.push_back(static_cast<wchar_t>(ch + (L'a' - L'A')));
+            else
+                folded.push_back(static_cast<wchar_t>(std::towlower(static_cast<std::wint_t>(ch))));
+        }
+        return folded;
+    }
     GLuint GenerateTextureIndex();
     GLuint FindAvailableTextureIndex(GLuint uiSeed);
 
