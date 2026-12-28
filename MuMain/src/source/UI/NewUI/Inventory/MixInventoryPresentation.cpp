@@ -70,68 +70,66 @@ void CNewUIMixInventory::RenderMixHeading(wchar_t (&szText)[256], float fPos_x, 
     }
 }
 
-void CNewUIMixInventory::RenderMixTitle(wchar_t (&szText)[256], float fPos_x, float fPos_y, float& fLine_y)
+void CNewUIMixInventory::RenderMixTitle(wchar_t (&)[256], float fPos_x, float fPos_y, float& fLine_y)
 {
+    const wchar_t* title = nullptr;
     switch (g_MixRecipeMgr.GetMixInventoryType())
     {
         case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
-            mu_swprintf(szText, L"%ls", I18N::Game::RegularCombination);
+            title = I18N::Game::RegularCombination;
             break;
         case SEASON3A::MIXTYPE_GOBLIN_CHAOSITEM:
-            mu_swprintf(szText, L"%ls", I18N::Game::ChaosWeaponCombination);
+            title = I18N::Game::ChaosWeaponCombination;
             break;
         case SEASON3A::MIXTYPE_GOBLIN_ADD380:
-            mu_swprintf(szText, L"%ls", I18N::Game::ItemOptionCombination);
+            title = I18N::Game::ItemOptionCombination;
             break;
         case SEASON3A::MIXTYPE_CASTLE_SENIOR:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Store1640);
+            title = I18N::Game::Store1640;
             break;
         case SEASON3A::MIXTYPE_TRAINER:
-            mu_swprintf(szText, L"%ls", I18N::Game::ResurrectSpirit);
+            title = I18N::Game::ResurrectSpirit;
             break;
         case SEASON3A::MIXTYPE_OSBOURNE:
+        case SEASON3A::MIXTYPE_ELPIS:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Refine);
+            title = I18N::Game::Refine;
             break;
         case SEASON3A::MIXTYPE_JERRIDON:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Restore);
-            break;
-        case SEASON3A::MIXTYPE_ELPIS:
-            fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Refine);
+            title = I18N::Game::Restore;
             break;
         case SEASON3A::MIXTYPE_CHAOS_CARD:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::ChaosCardCombination);
+            title = I18N::Game::ChaosCardCombination;
             break;
         case SEASON3A::MIXTYPE_CHERRYBLOSSOM:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::SpiritOfCherryBlossoms);
+            title = I18N::Game::SpiritOfCherryBlossoms;
             break;
         case SEASON3A::MIXTYPE_EXTRACT_SEED:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Extraction);
+            title = I18N::Game::Extraction;
             break;
         case SEASON3A::MIXTYPE_SEED_SPHERE:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Assembly);
+            title = I18N::Game::Assembly;
             break;
         case SEASON3A::MIXTYPE_ATTACH_SOCKET:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Application);
+            title = I18N::Game::Application;
             break;
         case SEASON3A::MIXTYPE_DETACH_SOCKET:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Destruction);
+            title = I18N::Game::Destruction;
             break;
         default:
             fLine_y += 5.0f;
-            mu_swprintf(szText, L"%ls", I18N::Game::Chaos);
+            title = I18N::Game::Chaos;
             break;
     }
-    g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, szText, 160.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, title, 160.0f, 0, RT3_SORT_CENTER);
 }
 
 void CNewUIMixInventory::RenderMixRecipeName(wchar_t (&szText)[256], float fPos_x, float fPos_y, float& fLine_y)
@@ -179,6 +177,7 @@ void CNewUIMixInventory::RenderMixSuccessRate(wchar_t (&szText)[256], float fPos
             {
                 g_pRenderText->SetTextColor(210, 230, 255, 255);
                 g_pRenderText->SetBgColor(40, 40, 40, 128);
+                const wchar_t* actionLabel = nullptr;
                 switch (g_MixRecipeMgr.GetMixInventoryType())
                 {
                     case SEASON3A::MIXTYPE_GOBLIN_NORMAL:
@@ -186,23 +185,22 @@ void CNewUIMixInventory::RenderMixSuccessRate(wchar_t (&szText)[256], float fPos
                     case SEASON3A::MIXTYPE_GOBLIN_ADD380:
                     case SEASON3A::MIXTYPE_EXTRACT_SEED:
                     case SEASON3A::MIXTYPE_SEED_SPHERE:
-                        swprintf_s(szText, _countof(szText), I18N::Game::SSuccessRateD, I18N::Game::Combining,
-                                   g_MixRecipeMgr.GetSuccessRate());
+                        actionLabel = I18N::Game::Combining;
                         break;
                     case SEASON3A::MIXTYPE_TRAINER:
-                        swprintf_s(szText, _countof(szText), I18N::Game::SSuccessRateD, I18N::Game::Resurrection,
-                                   g_MixRecipeMgr.GetSuccessRate());
+                        actionLabel = I18N::Game::Resurrection;
                         break;
                     case SEASON3A::MIXTYPE_OSBOURNE:
-                        swprintf_s(szText, _countof(szText), I18N::Game::SSuccessRateD, I18N::Game::Refine,
-                                   g_MixRecipeMgr.GetSuccessRate());
-                        break;
                     case SEASON3A::MIXTYPE_ELPIS:
-                        swprintf_s(szText, _countof(szText), I18N::Game::SSuccessRateD, I18N::Game::Refine,
-                                   g_MixRecipeMgr.GetSuccessRate());
+                        actionLabel = I18N::Game::Refine;
                         break;
                 }
-                g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, szText);
+                if (actionLabel != nullptr)
+                {
+                    swprintf_s(szText, _countof(szText), I18N::Game::SSuccessRateD, actionLabel,
+                               g_MixRecipeMgr.GetSuccessRate());
+                    g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, szText);
+                }
             }
             fLine_y += 20;
             break;
@@ -300,8 +298,7 @@ void CNewUIMixInventory::RenderMixRecipeDetails(wchar_t (&szText)[256], float fP
         g_pRenderText->SetTextColor(255, 50, 20, 255);
         g_pRenderText->SetBgColor(40, 40, 40, 128);
 
-        swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::PleaseUploadTheAssemblyItems);
-        g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, szText);
+        g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, I18N::Game::PleaseUploadTheAssemblyItems);
         iTextPos_y++;
     }
     else
@@ -312,8 +309,8 @@ void CNewUIMixInventory::RenderMixRecipeDetails(wchar_t (&szText)[256], float fP
         swprintf_s(szText, _countof(szText), I18N::Game::AssemblyPredictionS, L" ");
         g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y, szText);
 
-        swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ImproperItemsForCombination);
-        g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y + (++iTextPos_y) * 15, szText);
+        g_pRenderText->RenderText(fPos_x, fPos_y + fLine_y + (++iTextPos_y) * 15,
+                                  I18N::Game::ImproperItemsForCombination);
     }
 
     RenderMixRecipeAdvice(szText, fPos_x, fPos_y, fLine_y, iTextPos_y + 1);
@@ -408,53 +405,52 @@ bool CNewUIMixInventory::RenderMixCraftDescription(wchar_t (&szText)[256], float
         case SEASON3A::MIXTYPE_OSBOURNE: {
             g_pRenderText->SetBgColor(0, 0, 0, 0);
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::RefineTheItemToCreate);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::TheRefiningStone);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, I18N::Game::RefineTheItemToCreate, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, I18N::Game::TheRefiningStone, 160.0f, 0,
+                                      RT3_SORT_CENTER);
             swprintf_s(szText, _countof(szText), I18N::Game::SForOnlyS, I18N::Game::Refine,
                        I18N::Game::WeaponsOrShields);
             g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 2 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Allowed);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 3 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 3 * 13, I18N::Game::Allowed, 160.0f, 0, RT3_SORT_CENTER);
             g_pRenderText->SetTextColor(255, 0, 0, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ItemWillDisappearWhenFailed);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, I18N::Game::ItemWillDisappearWhenFailed, 160.0f,
+                                      0, RT3_SORT_CENTER);
         }
         return true;
         case SEASON3A::MIXTYPE_JERRIDON: {
             g_pRenderText->SetBgColor(0, 0, 0, 0);
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::RestorationIsDeletingThe);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ReinforcementOption);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::OfTheWeapons);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 2 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ForRestoringReinforcedItem);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 3 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ReinforcementOptionHasToBe);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::DeletedThroughRestoration);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 5 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, I18N::Game::RestorationIsDeletingThe, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, I18N::Game::ReinforcementOption, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 2 * 13, I18N::Game::OfTheWeapons, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 3 * 13, I18N::Game::ForRestoringReinforcedItem, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, I18N::Game::ReinforcementOptionHasToBe, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 5 * 13, I18N::Game::DeletedThroughRestoration, 160.0f, 0,
+                                      RT3_SORT_CENTER);
         }
         return true;
         case SEASON3A::MIXTYPE_ELPIS:
             g_pRenderText->SetBgColor(0, 0, 0, 0);
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::GettingThroughRefiningProcess);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::OfJewelOfHarmonyOrignal);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::GemstoneWillGiveMorePower);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 2 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, I18N::Game::GettingThroughRefiningProcess, 160.0f,
+                                      0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 1 * 13, I18N::Game::OfJewelOfHarmonyOrignal, 160.0f, 0,
+                                      RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 2 * 13, I18N::Game::GemstoneWillGiveMorePower, 160.0f, 0,
+                                      RT3_SORT_CENTER);
             return true;
         default:
             return false;
     }
 }
 
-void CNewUIMixInventory::RenderMixEventDescription(wchar_t (&szText)[256], float fPos_x, float fPos_y)
+void CNewUIMixInventory::RenderMixEventDescription(wchar_t (&)[256], float fPos_x, float fPos_y)
 {
     switch (g_MixRecipeMgr.GetMixInventoryType())
     {
@@ -462,55 +458,55 @@ void CNewUIMixInventory::RenderMixEventDescription(wchar_t (&szText)[256], float
             g_pRenderText->SetBgColor(0, 0, 0, 0);
 
             g_pRenderText->SetTextColor(255, 40, 20, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Warning2223);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 4 * 13, I18N::Game::Warning2223, 160.0f, 0,
+                                      RT3_SORT_CENTER);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::CombinationsCanBeUsedOnceAtATime);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 6 * 13, szText, 200.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 6 * 13, I18N::Game::CombinationsCanBeUsedOnceAtATime,
+                                      200.0f, 0, RT3_SORT_LEFT);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::MoreThan2X4SpaceInInventoryIsNeeded);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 7 * 13, szText, 200.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 7 * 13,
+                                      I18N::Game::MoreThan2X4SpaceInInventoryIsNeeded, 200.0f, 0, RT3_SORT_LEFT);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::YouCanAchieveSpecialItemsWithCombinations);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 8 * 13, szText, 200.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 8 * 13,
+                                      I18N::Game::YouCanAchieveSpecialItemsWithCombinations, 200.0f, 0, RT3_SORT_LEFT);
         }
         break;
         case SEASON3A::MIXTYPE_CHERRYBLOSSOM: {
             g_pRenderText->SetBgColor(0, 0, 0, 0);
 
             g_pRenderText->SetTextColor(255, 40, 20, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Warning2223);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 250 + 0 * 13, I18N::Game::Warning2223, 160.0f, 0,
+                                      RT3_SORT_CENTER);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::_255GoldenCherryBlossomBranches);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 2 * 13, szText, 160.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 2 * 13, I18N::Game::_255GoldenCherryBlossomBranches,
+                                      160.0f, 0, RT3_SORT_LEFT);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls",
-                       I18N::Game::OnlyTheSameTypeOfCherryBlossomsBranchesCanBeUploaded);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 3 * 13, szText, 180.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 3 * 13,
+                                      I18N::Game::OnlyTheSameTypeOfCherryBlossomsBranchesCanBeUploaded, 180.0f, 0,
+                                      RT3_SORT_LEFT);
 
             g_pRenderText->SetTextColor(255, 255, 255, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::MoreThan2X4SpaceInInventoryIsNeeded);
-            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 4 * 13, szText, 200.0f, 0, RT3_SORT_LEFT);
+            g_pRenderText->RenderText(fPos_x - 10, fPos_y + 250 + 4 * 13,
+                                      I18N::Game::MoreThan2X4SpaceInInventoryIsNeeded, 200.0f, 0, RT3_SORT_LEFT);
         }
         break;
         case SEASON3A::MIXTYPE_ATTACH_SOCKET:
             g_pRenderText->SetBgColor(0, 0, 0, 0);
             g_pRenderText->SetTextColor(200, 200, 200, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::SelectApplicableSocket);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 280 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 280 + 0 * 13, I18N::Game::SelectApplicableSocket, 160.0f, 0,
+                                      RT3_SORT_CENTER);
             m_SocketListBox.Render();
             break;
         case SEASON3A::MIXTYPE_DETACH_SOCKET:
             g_pRenderText->SetBgColor(0, 0, 0, 0);
             g_pRenderText->SetTextColor(200, 200, 200, 255);
-            swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::SelectDestructibleSocket);
-            g_pRenderText->RenderText(fPos_x, fPos_y + 280 + 0 * 13, szText, 160.0f, 0, RT3_SORT_CENTER);
+            g_pRenderText->RenderText(fPos_x, fPos_y + 280 + 0 * 13, I18N::Game::SelectDestructibleSocket, 160.0f, 0,
+                                      RT3_SORT_CENTER);
             m_SocketListBox.Render();
             break;
         default:
