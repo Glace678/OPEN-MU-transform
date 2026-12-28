@@ -46,6 +46,7 @@ struct TerrainDrawBucket
     GLuint texOverlay     = 0;
     bool   baseIsWater    = false;
     bool   overlayIsWater = false;
+    bool   alphaTest      = false;
     // Per-texture UV scale (upstream c6603879, merged 2026-08-12). Carried on the bucket rather
     // than applied per tile because GLP-16 moved the draw out of the tile walk. This is safe
     // without widening the bucket key: the scale is derived purely from the two bound textures'
@@ -83,13 +84,14 @@ static std::vector<TerrainFlushRange> g_TerrainFlushRanges;
 
 static RHI::BufferHandle g_TerrainDynamicEBO;
 
-static TerrainDrawBucket& GetTerrainBucket(GLuint texBase, GLuint texOverlay, bool baseIsWater, bool overlayIsWater)
+static TerrainDrawBucket& GetTerrainBucket(GLuint texBase, GLuint texOverlay, bool baseIsWater, bool overlayIsWater,
+                                           bool alphaTest)
 {
     for (int i = 0; i < g_TerrainBucketCount; i++)
     {
         TerrainDrawBucket& b = g_TerrainBuckets[i];
         if (b.texBase == texBase && b.texOverlay == texOverlay && b.baseIsWater == baseIsWater &&
-            b.overlayIsWater == overlayIsWater)
+            b.overlayIsWater == overlayIsWater && b.alphaTest == alphaTest)
             return b;
     }
     if (g_TerrainBucketCount >= (int)g_TerrainBuckets.size())
@@ -99,6 +101,7 @@ static TerrainDrawBucket& GetTerrainBucket(GLuint texBase, GLuint texOverlay, bo
     b.texOverlay         = texOverlay;
     b.baseIsWater        = baseIsWater;
     b.overlayIsWater     = overlayIsWater;
+    b.alphaTest          = alphaTest;
     b.indices.clear();
     return b;
 }
@@ -162,6 +165,11 @@ void Render::Terrain::FlushTerrainBuckets()
     {
         TerrainDrawBucket& b = g_TerrainBuckets[range.bucketIndex];
 
+        if (b.alphaTest)
+            EnableAlphaTest();
+        else
+            DisableAlphaBlend();
+
         TerrainShader::Instance().SetBaseTexture(b.texBase);
         TerrainShader::Instance().SetOverlayTexture(b.texOverlay);
         // Upstream c6603879's per-texture UV scale, applied once per bucket instead of once per
@@ -175,6 +183,7 @@ void Render::Terrain::FlushTerrainBuckets()
         RHI::DrawIndexed(RHI::Topology::TriangleList, (uint32_t)range.indexCount,
                          baseIndex + (uint32_t)range.indexOffset);
     }
+    DisableAlphaBlend();
     FrameProfiler::GpuTimerEnd(FrameProfiler::Pass::Terrain);
     PopTerrainDebugGroup();
 
@@ -223,11 +232,13 @@ std::optional<Render::Terrain::TileUvLayer> ReadShaderTileLayer(int texture, boo
     return TileUvLayer{bitmap->TextureNumber, *scale, scrollWater};
 }
 
-void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers)
+} // namespace
+
+void Render::Terrain::AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers, bool alphaTest)
 {
     const auto& base = layers.base;
     const auto& overlay = layers.overlay;
-    auto& bucket = GetTerrainBucket(base.texture, overlay.texture, base.scrollWater, overlay.scrollWater);
+    auto& bucket = GetTerrainBucket(base.texture, overlay.texture, base.scrollWater, overlay.scrollWater, alphaTest);
     // Two static VBO triangles keep their winding. Shader positions are in world units.
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex1));
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex2));
@@ -241,15 +252,45 @@ void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers)
     bucket.overlayUVScale[1] = overlay.scale.v / TERRAIN_SCALE;
 }
 
-void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
+bool Render::Terrain::TerrainTextureUsesAlphaCutout(int texture)
+{
+    const int world = gMapManager.WorldActive;
+    if (world == WD_39KANTURU_3RD)
+        return texture == 3;
+    if (world >= WD_45CURSEDTEMPLE_LV1 && world <= WD_45CURSEDTEMPLE_LV6)
+        return texture == 4;
+    if (world == WD_51HOME_6TH_CHAR)
+        return texture == 2;
+    if (world >= WD_69EMPIREGUARDIAN1 && world <= WD_74NEW_CHARACTER_SCENE)
+        return texture == 10;
+#ifdef ASG_ADD_MAP_KARUTAN
+    if (IsKarutanMap())
+        return texture == 12;
+#endif  // ASG_ADD_MAP_KARUTAN
+    return false;
+}
+
+bool Render::Terrain::ShouldSkipShaderTerrainTile(int texture)
+{
+    return gMapManager.WorldActive == WD_39KANTURU_3RD && texture == 100;
+}
+
+void Render::Terrain::QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
 {
     if (xi < 0 || xi >= TERRAIN_SIZE - 1 || yi < 0 || yi >= TERRAIN_SIZE - 1)
         return;
-    int        tex1         = TerrainMappingLayer1[TerrainIndex1];
-    int        tex2         = TerrainMappingLayer2[TerrainIndex1];
-    const int  originalTex1 = tex1;
-    const int  originalTex2 = tex2;
-    const bool allCornersOpaque = AllTerrainCornersOpaque();
+    int        tex1              = TerrainMappingLayer1[TerrainIndex1];
+    int        tex2              = TerrainMappingLayer2[TerrainIndex1];
+    const int  originalTex1      = tex1;
+    const int  originalTex2      = tex2;
+    const bool allCornersOpaque  = AllTerrainCornersOpaque();
+    const int  activeBaseTexture = allCornersOpaque ? originalTex2 : originalTex1;
+
+    // Defer Kanturu 3rd texture 100 to RenderTerrain_After() so it never writes early opaque depth.
+    if (ShouldSkipShaderTerrainTile(activeBaseTexture))
+        return;
+
+    const bool alphaTest = TerrainTextureUsesAlphaCutout(activeBaseTexture);
 
     // A fully opaque second layer uses no scrolling base texture.
     const bool baseIsWater =
@@ -296,8 +337,11 @@ void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
         overlay->scrollWater = overlayIsWater;
     const auto layers = Render::Terrain::ResolveTileUvLayers(base, overlay);
     if (layers)
-        AppendShaderTerrainTile(*layers);
+        AppendShaderTerrainTile(*layers, alphaTest);
 }
+
+namespace
+{
 
 void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
 {
@@ -408,7 +452,7 @@ void RenderTerrainFace(float xf, float yf, int xi, int yi, float lodf)
     }
     if (TerrainShader::Instance().IsCreated())
     {
-        QueueShaderTerrainTile(xf, yf, xi, yi);
+        Render::Terrain::QueueShaderTerrainTile(xf, yf, xi, yi);
         return;
     }
     DrawLegacyTerrainTile(xf, yf, xi, yi);
@@ -589,6 +633,24 @@ void RenderTerrainTile_After(float xf, float yf, int xi, int yi, float lodf, int
         if ((TerrainWall[TerrainIndex1] & TW_NOGROUND) != TW_NOGROUND)
             RenderTerrainFace_After(xf, yf, xi, yi, lodf);
     }
+}
+
+std::vector<Render::Terrain::TerrainBucketSummary> Render::Terrain::SnapshotTerrainBuckets()
+{
+    std::vector<TerrainBucketSummary> summaries;
+    summaries.reserve(static_cast<std::size_t>(g_TerrainBucketCount));
+    for (int i = 0; i < g_TerrainBucketCount; ++i)
+    {
+        const TerrainDrawBucket& b = g_TerrainBuckets[i];
+        summaries.push_back(TerrainBucketSummary{
+            b.texBase, b.texOverlay, b.baseIsWater, b.overlayIsWater, b.alphaTest, b.indices.size()});
+    }
+    return summaries;
+}
+
+void Render::Terrain::ResetTerrainBuckets()
+{
+    g_TerrainBucketCount = 0;
 }
 
 void Render::Terrain::ReleaseTerrainBuckets()

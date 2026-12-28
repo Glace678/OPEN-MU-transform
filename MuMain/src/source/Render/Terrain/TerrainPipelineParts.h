@@ -6,6 +6,11 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "TerrainTileUv.h"
 #include "TerrainVisibility.h"
 
 extern int TerrainFlag;
@@ -44,9 +49,25 @@ bool FaceTexture(int texture, float x, float y, bool water, bool scale);
 
 namespace Render::Terrain
 {
+struct TerrainBucketSummary
+{
+    std::uint32_t texBase        = 0;
+    std::uint32_t texOverlay     = 0;
+    bool          baseIsWater    = false;
+    bool          overlayIsWater = false;
+    bool          alphaTest      = false;
+    std::size_t   indexCount     = 0;
+};
+
 void BindCurrentTerrainLightBuffer();
 void PushTerrainDebugGroup(const char* label);
 void PopTerrainDebugGroup();
+bool TerrainTextureUsesAlphaCutout(int texture);
+bool ShouldSkipShaderTerrainTile(int texture);
+void AppendShaderTerrainTile(const TileUvLayers& layers, bool alphaTest);
+void QueueShaderTerrainTile(float xf, float yf, int xi, int yi);
+std::vector<TerrainBucketSummary> SnapshotTerrainBuckets();
+void ResetTerrainBuckets();
 void FlushTerrainBuckets();
 void ReleaseTerrainBuckets();
 void PrepareTerrainWind();
