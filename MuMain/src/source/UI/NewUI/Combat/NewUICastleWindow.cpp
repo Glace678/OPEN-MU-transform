@@ -943,9 +943,13 @@ void CNewUICastleWindow::RenderCastleItem(int nPosX, int nPosY, LPPMSG_NPCDBLIST
     EnableAlphaTest();
 }
 
-void CNewUICastleWindow::InsertComma(wchar_t* pszText, DWORD dwNumber, size_t cchText)
+namespace
 {
-    if (pszText == nullptr || cchText == 0)
+template <typename FormatReplacementFn>
+void ReplaceFirstMatchingSubstring(wchar_t* pszText, size_t cchText, const wchar_t* pszPrimaryTarget,
+                                   const wchar_t* pszFallbackTarget, FormatReplacementFn&& formatReplacement)
+{
+    if (pszText == nullptr || cchText == 0 || pszPrimaryTarget == nullptr)
     {
         return;
     }
@@ -953,13 +957,12 @@ void CNewUICastleWindow::InsertComma(wchar_t* pszText, DWORD dwNumber, size_t cc
     wchar_t szTemp[256] = {};
     wcsncpy_s(szTemp, _countof(szTemp), pszText, _TRUNCATE);
 
-    wchar_t szNumber[32] = {};
-    swprintf_s(szNumber, _countof(szNumber), L"%u", dwNumber);
-    wchar_t* pszTextFound = wcsstr(szTemp, szNumber);
-    if (pszTextFound == nullptr)
+    const wchar_t* pszMatchedTarget = pszPrimaryTarget;
+    wchar_t*       pszTextFound     = wcsstr(szTemp, pszMatchedTarget);
+    if (pszTextFound == nullptr && pszFallbackTarget != nullptr)
     {
-        swprintf_s(szNumber, _countof(szNumber), L"%d", static_cast<int>(dwNumber));
-        pszTextFound = wcsstr(szTemp, szNumber);
+        pszMatchedTarget = pszFallbackTarget;
+        pszTextFound     = wcsstr(szTemp, pszMatchedTarget);
     }
     if (pszTextFound == nullptr)
     {
@@ -967,39 +970,33 @@ void CNewUICastleWindow::InsertComma(wchar_t* pszText, DWORD dwNumber, size_t cc
     }
 
     wchar_t* pszTextBegin = szTemp;
-    wchar_t* pszTextNext  = pszTextFound + wcslen(szNumber);
+    wchar_t* pszTextNext  = pszTextFound + wcslen(pszMatchedTarget);
     *pszTextFound         = L'\0';
 
     wchar_t szFormatted[64] = {};
-    ConvertGold(dwNumber, szFormatted);
+    formatReplacement(szFormatted);
 
     _snwprintf_s(pszText, cchText, _TRUNCATE, L"%ls%ls%ls", pszTextBegin, szFormatted, pszTextNext);
+}
+}  // namespace
+
+void CNewUICastleWindow::InsertComma(wchar_t* pszText, DWORD dwNumber, size_t cchText)
+{
+    wchar_t szUnsigned[32] = {};
+    swprintf_s(szUnsigned, _countof(szUnsigned), L"%u", dwNumber);
+
+    wchar_t szSigned[32] = {};
+    swprintf_s(szSigned, _countof(szSigned), L"%d", static_cast<int>(dwNumber));
+
+    ReplaceFirstMatchingSubstring(pszText, cchText, szUnsigned, szSigned,
+                                  [dwNumber](wchar_t (&szFormatted)[64]) { ConvertGold(dwNumber, szFormatted); });
 }
 
 void CNewUICastleWindow::InsertComma64(wchar_t* pszText, __int64 iNumber, size_t cchText)
 {
-    if (pszText == nullptr || cchText == 0)
-    {
-        return;
-    }
-
     wchar_t szNumber[32] = {};
     swprintf_s(szNumber, _countof(szNumber), L"%I64d", iNumber);
 
-    wchar_t szTemp[256] = {};
-    wcsncpy_s(szTemp, _countof(szTemp), pszText, _TRUNCATE);
-    wchar_t* pszTextFound = wcsstr(szTemp, szNumber);
-    if (pszTextFound == nullptr)
-    {
-        return;
-    }
-
-    wchar_t* pszTextBegin = szTemp;
-    wchar_t* pszTextNext  = pszTextFound + wcslen(szNumber);
-    *pszTextFound         = L'\0';
-
-    wchar_t szFormatted[64] = {};
-    ConvertGold64(iNumber, szFormatted);
-
-    _snwprintf_s(pszText, cchText, _TRUNCATE, L"%ls%ls%ls", pszTextBegin, szFormatted, pszTextNext);
+    ReplaceFirstMatchingSubstring(pszText, cchText, szNumber, nullptr,
+                                  [iNumber](wchar_t (&szFormatted)[64]) { ConvertGold64(iNumber, szFormatted); });
 }
