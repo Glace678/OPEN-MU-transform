@@ -8,6 +8,11 @@
 void MoveMainScene();
 bool RenderMainScene();
 
+// Weather pass selection: sprite snow maps render inside BeginSprite() under the identity view
+// matrix; 3D-plane weather maps render once outside BeginSprite() under the camera view matrix.
+bool IsSpriteWeatherMap();
+bool ShouldRenderSpriteLeaves();
+
 // DXP-23 diagnostic: force-disable the Effects render pass (RenderEffectShadows/RenderBoids/
 // RenderEffects/RenderBlurs) regardless of build config, to test whether effects overdraw is
 // contributing to the GPU-stall (Present bucket) cost or the reported HUD blink. Console-toggled

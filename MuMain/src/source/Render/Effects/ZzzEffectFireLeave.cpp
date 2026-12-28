@@ -589,6 +589,7 @@ void RenderLeaves()
     }
 
     glColor3f(1.f, 1.f, 1.f);
+    const bool isSpriteWeatherMap = (gMapManager.WorldActive == WD_2DEVIAS || IsIceCity() || IsSantaTown());
 #ifdef DEVIAS_XMAS_EVENT
     int iMaxLeaves;
     if (World == WD_2DEVIAS)
@@ -602,45 +603,34 @@ void RenderLeaves()
 #endif  // DEVIAS_XMAS_EVENT
     {
         PARTICLE* o = &Leaves[i];
-        if (o->Live && Bitmaps.FindTexture(o->Type))
+        if (!o->Live || !Bitmaps.FindTexture(o->Type))
+            continue;
+
+        if (o->Type == BITMAP_RAIN && gMapManager.WorldActive == WD_34CRYWOLF_1ST && weather != 1)
+            continue;
+
+        BindTexture(o->Type);
+        if (isSpriteWeatherMap)
         {
-            BindTexture(o->Type);
-            if (gMapManager.WorldActive == WD_2DEVIAS || IsIceCity() || IsSantaTown())
-            {
-                RenderSprite(o->Type, o->Position, o->Scale, o->Scale, o->Light);
-            }
-            else
-            {
-                GlobalUBO::Instance().PushModel();
-                GlobalUBO::Instance().SetModel(o->Position, 1.0f);
-
-                float Matrix[3][4];
-                AngleMatrix(o->Angle, Matrix);
-
-                if (gMapManager.InChaosCastle() == true)
-                    RenderPlane3D(o->TurningForce[0], o->TurningForce[1], Matrix);
-                else
-                {
-                    if (o->Type == BITMAP_RAIN)
-                    {
-                        if (gMapManager.WorldActive == WD_34CRYWOLF_1ST)
-                        {
-                            if (weather == 1)
-                                RenderPlane3D(1.f, 20.f, Matrix);
-                        }
-                        else
-                            RenderPlane3D(1.f, 20.f, Matrix);
-                    }
-                    else if (o->Type == BITMAP_FIRE_SNUFF)
-                        RenderPlane3D(o->Scale * 2.f, o->Scale * 4.f, Matrix);
-                    else
-                    {
-                        RenderPlane3D(3.f, 3.f, Matrix);
-                    }
-                }
-
-                GlobalUBO::Instance().PopModel();
-            }
+            RenderSprite(o->Type, o->Position, o->Scale, o->Scale, o->Light);
+            continue;
         }
+
+        // Bake o->Position into the 3x4 transform so RenderPlane3D emits world-space vertices
+        // under an identity GlobalUBO model matrix, allowing IR to batch consecutive quads.
+        float Matrix[3][4];
+        AngleMatrix(o->Angle, Matrix);
+        Matrix[0][3] = o->Position[0];
+        Matrix[1][3] = o->Position[1];
+        Matrix[2][3] = o->Position[2];
+
+        if (gMapManager.InChaosCastle())
+            RenderPlane3D(o->TurningForce[0], o->TurningForce[1], Matrix);
+        else if (o->Type == BITMAP_RAIN)
+            RenderPlane3D(1.f, 20.f, Matrix);
+        else if (o->Type == BITMAP_FIRE_SNUFF)
+            RenderPlane3D(o->Scale * 2.f, o->Scale * 4.f, Matrix);
+        else
+            RenderPlane3D(3.f, 3.f, Matrix);
     }
 }

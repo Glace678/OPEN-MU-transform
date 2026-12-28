@@ -90,12 +90,16 @@ static bool RequireLeavesEffect()
            IsUnitedMarketPlace();
 }
 
-static bool ShouldRenderLeaves()
+bool IsSpriteWeatherMap()
 {
-    return (gMapManager.WorldActive == WD_2DEVIAS && HeroTile != 3 && HeroTile < 10) || IsIceCity() || IsSantaTown() ||
-           gMapManager.IsPKField() || IsDoppelGanger2() || gMapManager.IsEmpireGuardian1() ||
-           gMapManager.IsEmpireGuardian2() || gMapManager.IsEmpireGuardian3() || gMapManager.IsEmpireGuardian4() ||
-           IsUnitedMarketPlace();
+    return gMapManager.WorldActive == WD_2DEVIAS || IsIceCity() || IsSantaTown();
+}
+
+bool ShouldRenderSpriteLeaves()
+{
+    if (gMapManager.WorldActive == WD_2DEVIAS)
+        return HeroTile != 3 && HeroTile < 10;
+    return IsIceCity() || IsSantaTown();
 }
 
 /**
@@ -536,7 +540,7 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
     RenderFishs();
     RenderMount();
 
-    if (renderWeatherEffects)
+    if (renderWeatherEffects && !IsSpriteWeatherMap())
         RenderLeaves();
 
     if (!gMapManager.InChaosCastle())
@@ -565,7 +569,7 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
     CheckSprites();
     BeginSprite();
 
-    if (ShouldRenderLeaves())
+    if (renderWeatherEffects && ShouldRenderSpriteLeaves())
     {
         RenderLeaves();
     }
@@ -613,7 +617,7 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
         CheckSprites();
         BeginSprite();
 
-        if (gMapManager.WorldActive == WD_2DEVIAS && HeroTile != 3 && HeroTile < 10)
+        if (renderWeatherEffects && gMapManager.WorldActive == WD_2DEVIAS && HeroTile != 3 && HeroTile < 10)
             RenderLeaves();
 
         {

@@ -11,6 +11,7 @@ namespace IRMeter
 {
 inline thread_local std::size_t uploadedBytes{};
 inline thread_local std::size_t heapCalls{};
+inline thread_local std::size_t uboUpdates{};
 inline thread_local bool counting{};
 inline void Allocation(bool success)
 {
@@ -21,6 +22,7 @@ inline void Begin()
 {
     uploadedBytes = 0;
     heapCalls = 0;
+    uboUpdates = 0;
     counting = true;
 }
 inline void End() { counting = false; }
@@ -29,18 +31,32 @@ inline void End() { counting = false; }
 // GCC/Clang's Linux ABI encodes size_t as unsigned long (LP64) or unsigned int (ILP32).
 #if __SIZEOF_SIZE_T__ == 8
 #define IR_APPEND_LINK_NAME "_ZN3RHI12AppendBufferENS_6HandleINS_9BufferTagEEEPKvm"
+#define IR_UBO_UPDATE_LINK_NAME "_ZN3RHI18UpdateUniformBlockENS_6HandleINS_9BufferTagEEEPKvm"
 #else
 #define IR_APPEND_LINK_NAME "_ZN3RHI12AppendBufferENS_6HandleINS_9BufferTagEEEPKvj"
+#define IR_UBO_UPDATE_LINK_NAME "_ZN3RHI18UpdateUniformBlockENS_6HandleINS_9BufferTagEEEPKvj"
 #endif
 extern "C" std::size_t RealRhiAppend(RHI::BufferHandle, const void*, std::size_t) asm("__real_" IR_APPEND_LINK_NAME);
 extern "C" std::size_t MeterRhiAppend(RHI::BufferHandle, const void*, std::size_t) asm("__wrap_" IR_APPEND_LINK_NAME);
+extern "C" void RealRhiUpdateUniformBlock(RHI::BufferHandle, const void*, std::size_t)
+    asm("__real_" IR_UBO_UPDATE_LINK_NAME);
+extern "C" void MeterRhiUpdateUniformBlock(RHI::BufferHandle, const void*, std::size_t)
+    asm("__wrap_" IR_UBO_UPDATE_LINK_NAME);
 #undef IR_APPEND_LINK_NAME
+#undef IR_UBO_UPDATE_LINK_NAME
 
 extern "C" std::size_t MeterRhiAppend(RHI::BufferHandle handle, const void* data, std::size_t bytes)
 {
     if (IRMeter::counting)
         IRMeter::uploadedBytes += bytes;
     return RealRhiAppend(handle, data, bytes);
+}
+
+extern "C" void MeterRhiUpdateUniformBlock(RHI::BufferHandle handle, const void* data, std::size_t bytes)
+{
+    if (IRMeter::counting)
+        ++IRMeter::uboUpdates;
+    RealRhiUpdateUniformBlock(handle, data, bytes);
 }
 
 extern "C" void* __real_malloc(std::size_t);
