@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 
@@ -41,6 +42,16 @@ class ActiveSlots
 public:
     const std::uint64_t& Generation(int id) const { return leases[id]; }
     double Born(int id) const { return births[id]; }
+    void RebaselineBirths(double now)
+    {
+        if (!std::isfinite(now))
+            return;
+        for (int i = 0; i < count; ++i)
+        {
+            const Id id = active[i];
+            births[id] = std::min(births[id], now);
+        }
+    }
     template<class Slot> int Acquire(const Slot* slots, double epoch)
     {
         // Map unload may clear Live directly. Do not scan a completely full

@@ -1080,11 +1080,18 @@ void MoveEffects()
     }
 
     using namespace Render::Effects::Step;
-    Run(effects, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag), [] {
-        for (int i : Render::Effects::Pools::effects.Visit(Effects))
-            MoveEffect(&Effects[i], i);
-        g_SkillEffects.MoveEffects();
-    });
+    Run(
+        effects, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag),
+        [] {
+            for (int i : Render::Effects::Pools::effects.Visit(Effects))
+                MoveEffect(&Effects[i], i);
+            g_SkillEffects.MoveEffects();
+        },
+        [](double now) {
+            Render::Effects::Pools::effects.RebaselineBirths(now);
+            for (double& birth : s_SkillBirth)
+                birth = std::min(birth, now);
+        });
 }
 
 void CreateMyGensInfluenceGroundEffect()

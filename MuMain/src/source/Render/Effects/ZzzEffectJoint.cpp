@@ -68,6 +68,7 @@ int                                  s_StepJointIndex = -1;
 int                                  s_LastJointWorld = -1;
 int                                  s_LastJointScene = -1;
 std::uint64_t                        s_JointEpoch{};
+double                               s_LastJointTime = -1.;
 
 class JointReferenceStep
 {
@@ -747,8 +748,9 @@ void EmitTailGlints(JOINT* joint)
 
 void MoveJoints()
 {
+    const bool rolledBack = std::isfinite(WorldTime) && WorldTime < s_LastJointTime;
     if (s_LastJointWorld != gMapManager.WorldActive || s_LastJointScene != static_cast<int>(SceneFlag) ||
-        s_JointEpoch != Render::Effects::Step::mapGeneration)
+        s_JointEpoch != Render::Effects::Step::mapGeneration || rolledBack)
     {
         s_JointEpoch     = Render::Effects::Step::mapGeneration;
         s_LastJointWorld = gMapManager.WorldActive;
@@ -756,7 +758,15 @@ void MoveJoints()
         s_JointClock     = {};
         s_JointLights.clear();
         s_JointSprites.clear();
+        if (rolledBack)
+        {
+            for (int i : Render::Effects::Pools::joints.Visit(Joints))
+                s_JointHistory[i].createdMs = std::min(s_JointHistory[i].createdMs, WorldTime);
+            Render::Effects::Pools::joints.RebaselineBirths(WorldTime);
+        }
     }
+    if (std::isfinite(WorldTime))
+        s_LastJointTime = WorldTime;
 
     bool stepped = false;
     s_JointClock.Advance(WorldTime, [&stepped](double tickMs) {

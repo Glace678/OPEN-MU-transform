@@ -39,6 +39,8 @@ public:
     template<class Step>
     void Advance(double now, const Step& step)
     {
+        if (!std::isfinite(now))
+            return;
         constexpr int maxCatchUp = 5;
         if (!initialized_ || now < lastFrame_)
         {
