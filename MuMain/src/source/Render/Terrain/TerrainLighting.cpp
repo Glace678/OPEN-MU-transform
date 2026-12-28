@@ -34,6 +34,18 @@ void MarkDynamicLight(int y, int x, int n)
     MarkUpload(y, x, n);
 }
 
+void SelectTerrainSunVector(vec3_t out)
+{
+    if (gMapManager.InBattleCastle())
+    {
+        Vector(0.5f, -1.f, 1.f, out);
+    }
+    else
+    {
+        Vector(0.5f, -0.5f, 0.5f, out);
+    }
+}
+
 void RebuildBakedLight()
 {
     ++Render::Effects::Step::mapGeneration;
@@ -46,14 +58,7 @@ void RebuildBakedLight()
 void CreateTerrainLight()
 {
     vec3_t Light;
-    if (gMapManager.InBattleCastle())
-    {
-        Vector(0.5f, -1.f, 1.f, Light);
-    }
-    else
-    {
-        Vector(0.5f, -0.5f, 0.5f, Light);
-    }
+    SelectTerrainSunVector(Light);
     for (int y = 0; y < TERRAIN_SIZE; y++)
     {
         for (int x = 0; x < TERRAIN_SIZE; x++)
@@ -86,7 +91,7 @@ void CreateTerrainLight_Part(int xi, int yi)
         yi = 4;
 
     vec3_t Light;
-    Vector(0.5f, -0.5f, 0.5f, Light);
+    SelectTerrainSunVector(Light);
     for (int y = yi - 4; y < yi + 4; y++)
     {
         for (int x = xi - 4; x < xi + 4; x++)
@@ -98,9 +103,14 @@ void CreateTerrainLight_Part(int xi, int yi)
             else if (Luminosity > 1.f)
                 Luminosity = 1.f;
             for (int i = 0; i < 3; i++)
-                BackTerrainLight[Index][i] = TerrainLight[Index][i] * Luminosity;
+            {
+                const float baked             = TerrainLight[Index][i] * Luminosity;
+                BackTerrainLight[Index][i]    = baked;
+                PrimaryTerrainLight[Index][i] = baked;
+            }
         }
         s_RestoreLight.Mark(y, xi - 4, 8);
+        MarkUpload(y, xi - 4, 8);
     }
 }
 
