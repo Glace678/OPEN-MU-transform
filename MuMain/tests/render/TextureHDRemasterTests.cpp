@@ -212,12 +212,60 @@ void JpegTests()
             "bounded sharpening must steepen edge contrast without overshoot");
 }
 
+void NarrowAndMaskEdgeTests()
+{
+    std::string error;
+    const std::array<std::pair<int, int>, 9> narrowSizes{{{1, 1}, {1, 2}, {2, 1}, {2, 2}, {1, 3}, {3, 1},
+                                                          {2, 3}, {3, 2}, {4, 4}}};
+    constexpr std::array<Byte, 3> alphas{0, 128, 255};
+    for (const auto& [w, h] : narrowSizes)
+    {
+        Bytes tga(22);
+        tga[0] = 0x2b;
+        tga[6] = 2;
+        tga[16] = static_cast<Byte>(w);
+        tga[18] = static_cast<Byte>(h);
+        tga[20] = 32;
+        tga[21] = 8;
+        for (int y = h - 1; y >= 0; --y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const Byte alpha = alphas[(x + y) % 3];
+                PushPixel(tga, {static_cast<Byte>(30 + 50 * x), static_cast<Byte>(40 + 45 * y),
+                                static_cast<Byte>(220 - 30 * (x + y)), alpha});
+            }
+        }
+        for (const int scale : {2, 4})
+        {
+            Bytes outA, outB;
+            Require(mu::hd::RemasterTexture(tga, "Narrow/edge.OZT", scale, 4096, outA, error),
+                    "narrow OZT remaster succeeds");
+            Require(mu::hd::RemasterTexture(tga, "Narrow/edge.OZT", scale, 4096, outB, error) && outA == outB,
+                    "narrow OZT remaster is deterministic");
+            Require(outA.size() == 22 + static_cast<std::size_t>(w * scale) * (h * scale) * 4,
+                    "narrow OZT output size matches scale");
+        }
+
+        const auto ozj = Jpeg(w, h);
+        for (const int scale : {2, 4})
+        {
+            Bytes outA, outB;
+            Require(mu::hd::RemasterTexture(ozj, "Narrow/edge.OZJ", scale, 4096, outA, error),
+                    "narrow OZJ remaster succeeds");
+            Require(mu::hd::RemasterTexture(ozj, "Narrow/edge.OZJ", scale, 4096, outB, error) && outA == outB,
+                    "narrow OZJ remaster is deterministic");
+        }
+    }
+}
+
 int main()
 {
     try
     {
         RgbaTests();
         JpegTests();
+        NarrowAndMaskEdgeTests();
         std::cout << "C++ native HD texture wire and visual-preservation fixtures passed\n";
         return 0;
     }

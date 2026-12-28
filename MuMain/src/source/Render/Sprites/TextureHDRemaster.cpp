@@ -355,35 +355,108 @@ std::array<int, 4> InterpolationWeights(int rawX, int rawY, int den, int diagona
     return weight;
 }
 
-void SharpenBounded(const Bytes& base, const Bytes& minBound, const Bytes& maxBound, Bytes& out,
-                    int width, int height, int channels, const Bytes* mask = nullptr)
+template <int Channels>
+void SumHorizontalRow(const Byte* row, int width, std::uint16_t* outRow)
 {
-    for (int y = 0; y < height; ++y)
+    constexpr int rgbChannels = 3;
+    if (width < 5)
     {
-        const std::array<int, 5> ys{std::max(0, y - 2), std::max(0, y - 1), y,
-                                    std::min(height - 1, y + 1), std::min(height - 1, y + 2)};
         for (int x = 0; x < width; ++x)
         {
-            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
-            const auto dst = idx * channels;
-            if (mask && !(*mask)[idx])
-                continue;
             const std::array<int, 5> xs{std::max(0, x - 2), std::max(0, x - 1), x,
                                         std::min(width - 1, x + 1), std::min(width - 1, x + 2)};
-            for (int c = 0; c < 3; ++c)
+            for (int c = 0; c < rgbChannels; ++c)
             {
-                int sum25 = 0;
-                for (int ny : ys)
-                    for (int nx : xs)
-                        sum25 += base[(static_cast<std::size_t>(ny) * width + nx) * channels + c];
-                const int center = base[dst + c];
-                const int detail = 25 * center - sum25;
-                const int sharpened = center + (detail * 3 + (detail >= 0 ? 32 : -32)) / 64;
-                const int minimum = minBound[idx * 3 + c];
-                const int maximum = maxBound[idx * 3 + c];
-                out[dst + c] = static_cast<Byte>(std::clamp(sharpened, minimum, maximum));
+                const int sum = row[xs[0] * Channels + c] + row[xs[1] * Channels + c] + row[xs[2] * Channels + c]
+                    + row[xs[3] * Channels + c] + row[xs[4] * Channels + c];
+                outRow[static_cast<std::size_t>(x) * rgbChannels + c] = static_cast<std::uint16_t>(sum);
             }
         }
+        return;
+    }
+
+    const auto sumTaps = [&](int x, int x0, int x1, int x2, int x3, int x4) {
+        const auto dst = static_cast<std::size_t>(x) * rgbChannels;
+        for (int c = 0; c < rgbChannels; ++c)
+        {
+            const int sum = row[x0 * Channels + c] + row[x1 * Channels + c] + row[x2 * Channels + c]
+                + row[x3 * Channels + c] + row[x4 * Channels + c];
+            outRow[dst + c] = static_cast<std::uint16_t>(sum);
+        }
+    };
+    sumTaps(0, 0, 0, 0, 1, 2);
+    sumTaps(1, 0, 0, 1, 2, 3);
+    for (int x = 2; x < width - 2; ++x)
+    {
+        const auto dst = static_cast<std::size_t>(x) * rgbChannels;
+        const Byte* center = row + static_cast<std::size_t>(x) * Channels;
+        for (int c = 0; c < rgbChannels; ++c)
+        {
+            const int sum = center[-2 * Channels + c] + center[-Channels + c] + center[c]
+                + center[Channels + c] + center[2 * Channels + c];
+            outRow[dst + c] = static_cast<std::uint16_t>(sum);
+        }
+    }
+    sumTaps(width - 2, width - 4, width - 3, width - 2, width - 1, width - 1);
+    sumTaps(width - 1, width - 3, width - 2, width - 1, width - 1, width - 1);
+}
+
+template <int Channels>
+void SharpenRow(const std::array<const std::uint16_t*, 5>& rows, const Byte* minRow, const Byte* maxRow,
+                const Byte* maskRow, Byte* outRow, int width)
+{
+    constexpr int rgbChannels = 3;
+    for (int x = 0; x < width; ++x)
+    {
+        if (maskRow && !maskRow[x])
+            continue;
+        const auto hOffset = static_cast<std::size_t>(x) * rgbChannels;
+        Byte* pixel = outRow + static_cast<std::size_t>(x) * Channels;
+        for (int c = 0; c < rgbChannels; ++c)
+        {
+            const auto hIdx = hOffset + c;
+            const int sum25 = rows[0][hIdx] + rows[1][hIdx] + rows[2][hIdx] + rows[3][hIdx] + rows[4][hIdx];
+            const int center = pixel[c];
+            const int detail = 25 * center - sum25;
+            const int sharpened = center + (detail * 3 + (detail >= 0 ? 32 : -32)) / 64;
+            pixel[c] = static_cast<Byte>(std::clamp(sharpened, static_cast<int>(minRow[hIdx]),
+                                                    static_cast<int>(maxRow[hIdx])));
+        }
+    }
+}
+
+template <int Channels>
+void SharpenBounded(Bytes& pixels, const Bytes& minBound, const Bytes& maxBound,
+                    int width, int height, const Bytes* mask = nullptr)
+{
+    if (width <= 0 || height <= 0)
+        return;
+    // Separable 5x5 box sum stored in a 5-row uint16_t ring buffer (max 5*255=1275).
+    // Each row's horizontal sum is computed strictly before that row is sharpened in-place.
+    constexpr int ringRows = 5;
+    const auto rowSums = static_cast<std::size_t>(width) * 3;
+    const auto rowBytes = static_cast<std::size_t>(width) * Channels;
+    std::vector<std::uint16_t> ring(static_cast<std::size_t>(ringRows) * rowSums);
+    const auto slotPtr = [&](int row) { return ring.data() + static_cast<std::size_t>(row % ringRows) * rowSums; };
+    const int preloadRows = std::min(height, 2);
+    for (int row = 0; row < preloadRows; ++row)
+        SumHorizontalRow<Channels>(pixels.data() + static_cast<std::size_t>(row) * rowBytes, width, slotPtr(row));
+
+    for (int y = 0; y < height; ++y)
+    {
+        if (y + 2 < height)
+        {
+            const int nextRow = y + 2;
+            SumHorizontalRow<Channels>(pixels.data() + static_cast<std::size_t>(nextRow) * rowBytes,
+                                       width, slotPtr(nextRow));
+        }
+        const std::array<const std::uint16_t*, 5> rows{
+            slotPtr(std::max(0, y - 2)), slotPtr(std::max(0, y - 1)), slotPtr(y),
+            slotPtr(std::min(height - 1, y + 1)), slotPtr(std::min(height - 1, y + 2))};
+        const auto rowOffset = static_cast<std::size_t>(y) * width;
+        const Byte* maskRow = mask ? mask->data() + rowOffset : nullptr;
+        SharpenRow<Channels>(rows, minBound.data() + rowOffset * 3, maxBound.data() + rowOffset * 3,
+                             maskRow, pixels.data() + rowOffset * Channels, width);
     }
 }
 
@@ -468,7 +541,6 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
     const auto slopes = Diagonals<SignalChannels::Rgb>(im);
     const int den = 2 * scale, divisor = 16 * den * den;
     const auto bounds = MeasureRgbNeighborhood(im, original);
-    Bytes base(out.pixels.size());
     Bytes minBound(out.pixels.size()), maxBound(out.pixels.size());
     for (int oy = 0; oy < out.height; ++oy)
     {
@@ -491,13 +563,12 @@ void UpscaleRgb(const Image& im, std::span<const Byte> original, Image& out, int
                     sum += im.pixels[p[k] + c] * weights[k];
                 minBound[dst + c] = allBlack ? 0 : bounds.low[p[0] + c];
                 maxBound[dst + c] = allBlack ? 0 : bounds.high[p[0] + c];
-                base[dst + c] = static_cast<Byte>(std::clamp((sum + divisor / 2) / divisor,
+                out.pixels[dst + c] = static_cast<Byte>(std::clamp((sum + divisor / 2) / divisor,
                     static_cast<int>(minBound[dst + c]), static_cast<int>(maxBound[dst + c])));
             }
         }
     }
-    out.pixels = base;
-    SharpenBounded(base, minBound, maxBound, out.pixels, out.width, out.height, 3);
+    SharpenBounded<3>(out.pixels, minBound, maxBound, out.width, out.height);
 }
 
 void UpscaleRgba(const Image& im, Image& out, int scale)
@@ -530,8 +601,7 @@ void UpscaleRgba(const Image& im, Image& out, int scale)
             opaqueMask[pixIdx] = sample.allOpaque ? 1 : 0;
         }
     }
-    const Bytes base = out.pixels;
-    SharpenBounded(base, minBound, maxBound, out.pixels, out.width, out.height, 4, &opaqueMask);
+    SharpenBounded<4>(out.pixels, minBound, maxBound, out.width, out.height, &opaqueMask);
 }
 
 void ExtendTransparentRGB(Image& im, int radius)
