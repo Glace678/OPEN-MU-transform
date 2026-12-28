@@ -1,12 +1,10 @@
-﻿// <copyright file="GuildWarScore.cs" company="MUnique">
+// <copyright file="GuildWarScore.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
 namespace MUnique.OpenMU.GameLogic.GuildWar;
 
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
-using System.Threading;
 
 /// <summary>
 /// The score of a guild war.
@@ -65,38 +63,16 @@ public class GuildWarScore : INotifyPropertyChanged
     /// </summary>
     /// <param name="value">The value.</param>
     public void IncreaseFirstGuildScore(byte value = 1)
-    {
-        PropertyChangedEventHandler? handler;
-        bool endedNow;
-        lock (this._scoreLock)
-        {
-            if (this.HasEnded)
-            {
-                return;
-            }
-
-            this._firstGuildScore += value;
-            handler = this.PropertyChanged;
-            endedNow = this.HasEnded;
-            if (endedNow)
-            {
-                this.Winners = GuildWarTeam.First;
-                this.PropertyChanged = null;
-            }
-        }
-
-        handler?.Invoke(this, new PropertyChangedEventArgs(nameof(this.FirstGuildScore)));
-        if (endedNow)
-        {
-            handler?.Invoke(this, new PropertyChangedEventArgs(nameof(this.HasEnded)));
-        }
-    }
+        => this.IncreaseScore(ref this._firstGuildScore, GuildWarTeam.First, nameof(this.FirstGuildScore), value);
 
     /// <summary>
-    /// Increases the score of the first guild.
+    /// Increases the score of the second guild.
     /// </summary>
     /// <param name="value">The value.</param>
     public void IncreaseSecondGuildScore(byte value = 1)
+        => this.IncreaseScore(ref this._secondGuildScore, GuildWarTeam.Second, nameof(this.SecondGuildScore), value);
+
+    private void IncreaseScore(ref uint targetScore, GuildWarTeam team, string scorePropertyName, byte value)
     {
         PropertyChangedEventHandler? handler;
         bool endedNow;
@@ -107,25 +83,20 @@ public class GuildWarScore : INotifyPropertyChanged
                 return;
             }
 
-            this._secondGuildScore += value;
+            targetScore += value;
             handler = this.PropertyChanged;
             endedNow = this.HasEnded;
             if (endedNow)
             {
-                this.Winners = GuildWarTeam.Second;
+                this.Winners = team;
                 this.PropertyChanged = null;
             }
         }
 
-        handler?.Invoke(this, new PropertyChangedEventArgs(nameof(this.SecondGuildScore)));
+        handler?.Invoke(this, new PropertyChangedEventArgs(scorePropertyName));
         if (endedNow)
         {
             handler?.Invoke(this, new PropertyChangedEventArgs(nameof(this.HasEnded)));
         }
-    }
-
-    private void RaisePropertyChanged([CallerMemberName] string propertyName = "")
-    {
-        this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
