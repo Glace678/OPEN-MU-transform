@@ -7,6 +7,7 @@
 #include "Render/Terrain/TerrainTileUv.h"
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
+#include "World/MapInfra/w_MapHeaders.h"
 
 #include <algorithm>
 #include <cmath>
@@ -164,4 +165,95 @@ TEST_CASE("An absent real bitmap cache entry does not prepare a legacy terrain d
         CHECK(corner[1] == 0.75f);
     }
     std::memcpy(TerrainTextureCoord, previous, sizeof(previous));
+}
+
+extern int EnableEvent;
+
+namespace
+{
+struct WaterWindFixture
+{
+    const int previousWorld = gMapManager.WorldActive;
+    const double previousTime = WorldTime;
+    const int previousEvent = EnableEvent;
+
+    ~WaterWindFixture()
+    {
+        gMapManager.WorldActive = previousWorld;
+        WorldTime = previousTime;
+        EnableEvent = previousEvent;
+        Render::Terrain::PrepareTerrainWind();
+    }
+};
+
+void CheckWaterWindColumnParity(
+    int worldActive, double worldTimeMs, int enableEvent, Render::Terrain::TileUvDensity density)
+{
+    using namespace Render::Terrain;
+    WaterWindFixture restore;
+    gMapManager.WorldActive = worldActive;
+    WorldTime = worldTimeMs;
+    EnableEvent = enableEvent;
+    PrepareTerrainWind();
+
+    const WaterWindParams wind = CurrentWaterWind();
+    const float windScale = WaterWindScale(density);
+    const float scaledAmplitude = wind.amplitude * windScale;
+    constexpr float invTerrainScale = 1.0f / TERRAIN_SCALE;
+
+    for (int col = 0; col < TERRAIN_SIZE; ++col)
+    {
+        const float posX = static_cast<float>(col) * TERRAIN_SCALE;
+        const float shaderCol = std::floor(posX * invTerrainScale + 0.5f);
+        CHECK(shaderCol == static_cast<float>(col));
+        const float shaderRippleV = std::sin(wind.phase + shaderCol * wind.radiansPerTile) * scaledAmplitude;
+        const float legacyRippleV = TerrainWindAtColumn(col, true) * windScale;
+        CHECK(shaderRippleV == doctest::Approx(legacyRippleV).epsilon(1e-4));
+    }
+}
+}
+
+TEST_CASE("BattleCastle inverts water scroll direction while other maps preserve positive scroll")
+{
+    using namespace Render::Terrain;
+    constexpr float scroll = 0.375f;
+    CHECK(SignedWaterScroll(WD_30BATTLECASTLE, scroll) == -scroll);
+    CHECK(SignedWaterScroll(WD_0LORENCIA, scroll) == scroll);
+    CHECK(SignedWaterScroll(WD_7ATLANSE, scroll) == scroll);
+    CHECK(SignedWaterScroll(WD_8TARKAN, scroll) == scroll);
+    CHECK(SignedWaterScroll(WD_34CRYWOLF_1ST, scroll) == scroll);
+    CHECK(SignedWaterScroll(WD_57ICECITY, scroll) == scroll);
+    CHECK(WaterWindScale(TileUvDensity::Standard) == doctest::Approx(0.002f));
+    CHECK(WaterWindScale(TileUvDensity::CompactWater) == doctest::Approx(0.008f));
+}
+
+TEST_CASE("Shader water wind ripple matches legacy TerrainWindAtColumn across map configurations")
+{
+    using Render::Terrain::TileUvDensity;
+    SUBCASE("BattleCastle standard water")
+    {
+        CheckWaterWindColumnParity(WD_30BATTLECASTLE, 123456.75, 0, TileUvDensity::Standard);
+    }
+    SUBCASE("Lorencia standard water with event wind")
+    {
+        CheckWaterWindColumnParity(WD_0LORENCIA, 987654.25, 1, TileUvDensity::Standard);
+    }
+    SUBCASE("Tarkan high-frequency water ripple")
+    {
+        CheckWaterWindColumnParity(WD_8TARKAN, 54321.5, 0, TileUvDensity::Standard);
+    }
+    SUBCASE("IceCity high-amplitude water ripple")
+    {
+        CheckWaterWindColumnParity(WD_57ICECITY, 24680.0, 0, TileUvDensity::Standard);
+    }
+    SUBCASE("Compact water density scale")
+    {
+        CheckWaterWindColumnParity(WD_7ATLANSE, 33333.0, 0, TileUvDensity::CompactWater);
+    }
+#ifdef ASG_ADD_MAP_KARUTAN
+    SUBCASE("Karutan uses dedicated water motion instead of grass motion")
+    {
+        CheckWaterWindColumnParity(WD_80KARUTAN1, 77777.5, 0, TileUvDensity::Standard);
+    }
+#endif
 }

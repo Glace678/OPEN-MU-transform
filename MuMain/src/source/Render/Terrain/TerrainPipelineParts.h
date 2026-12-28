@@ -49,8 +49,17 @@ void PushTerrainDebugGroup(const char* label);
 void PopTerrainDebugGroup();
 void FlushTerrainBuckets();
 void ReleaseTerrainBuckets();
+struct WaterWindParams
+{
+    float phase;
+    float radiansPerTile;
+    float amplitude;
+};
+
 void PrepareTerrainWind();
 float TerrainWindAtColumn(int column, bool forWater = false);
+WaterWindParams CurrentWaterWind();
+float SignedWaterScroll(int worldActive, float waterMove);
 TerrainVisibility::Padding GrassPadding();
 #ifdef _EDITOR
 void RenderTileGridDebugIfEnabled();
