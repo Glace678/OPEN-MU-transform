@@ -157,7 +157,7 @@ void RenderTerrainFrustrum(bool EditFlag)
         BindVAO(g_VAO_Terrain);
         Render::Terrain::BindCurrentTerrainLightBuffer();
     }
-    else
+    else if (!EditFlag)
     {
         // DXP-22 step 4: the tile loop below falls through to RenderFace/RenderFaceAlpha/
         // RenderFaceBlend's raw glBegin/glEnd fixed-function fallback whenever TerrainFlag ==
@@ -167,8 +167,7 @@ void RenderTerrainFrustrum(bool EditFlag)
         // shader program left bound from a prior draw would silently render these FFP tiles through
         // it instead of true fixed-function -- so force it back to 0 explicitly, once per pass
         // (not per-tile, which would reintroduce the TASK-24-style churn this whole task exists to
-        // remove). Safe to do unconditionally here even outside the grass case: at pass entry, once
-        // per frame, ordinary cache-miss cost either way. See DXP-22-bind-state-monopoly-perf.md.
+        // remove). CPU picking (EditFlag == true) does not draw FFP tiles and skips this reset.
         UnbindAllShaders();
     }
 
@@ -201,12 +200,12 @@ void RenderTerrainFrustrum_After(bool EditFlag)
 
 void RenderTerrain(bool EditFlag)
 {
-    Render::Terrain::VisibilityRuntime::BeginLightUpload(!EditFlag);
-    UploadTerrainLightVBO();
-    Render::Terrain::VisibilityRuntime::EndLightUpload();
-
     if (!EditFlag)
     {
+        Render::Terrain::VisibilityRuntime::BeginLightUpload(true);
+        UploadTerrainLightVBO();
+        Render::Terrain::VisibilityRuntime::EndLightUpload();
+
         constexpr double defaultPeriodMs = 20000.;
         constexpr double tarkanPeriodMs = 40000.;
         constexpr double barracksPeriodMs = 50000.;
@@ -216,11 +215,8 @@ void RenderTerrain(bool EditFlag)
         else if (gMapManager.WorldActive == WD_42CHANGEUP3RD_2ND)
             period = barracksPeriodMs;
         WaterMove = Render::Terrain::WaterScroll(WorldTime, period);
-    }
-
-    if (!EditFlag)
-    {
         DisableAlphaBlend();
+        Render::Terrain::PrepareTerrainWind();
     }
     else
     {
@@ -229,7 +225,6 @@ void RenderTerrain(bool EditFlag)
     }
 
     TerrainFlag = TERRAIN_MAP_NORMAL;
-    Render::Terrain::PrepareTerrainWind();
     RenderTerrainFrustrum(EditFlag);
     //
     if (EditFlag && SelectFlag)

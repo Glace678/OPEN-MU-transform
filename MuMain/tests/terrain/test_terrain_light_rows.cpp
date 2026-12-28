@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include "Render/Terrain/TerrainLightGrid.h"
 #include "Render/Terrain/TerrainLightRows.h"
 
 using namespace Render::Terrain::LightRows;
@@ -153,4 +154,54 @@ TEST_CASE("terrain light rows: a null or zero-length destination collects nothin
     Run runs[MaxRuns];
     CHECK(CollectRuns(0, nullptr, MaxRuns) == 0);
     CHECK(CollectRuns(0, runs, 0) == 0);
+}
+
+TEST_CASE("terrain light grid: picking skips upload so buffer index and off-screen chunks stay intact")
+{
+    using Render::Terrain::Lighting::DirtyGrid;
+    constexpr int maxUploadGapVertices = 8;
+
+    DirtyGrid pending[BufferCount]{};
+    int       bufferIndex = 0;
+
+    // Dirty one visible chunk (1, 1) and one off-screen chunk (12, 12) in both buffers.
+    for (int i = 0; i < BufferCount; ++i)
+    {
+        pending[i].Mark(20, 20, 4);
+        pending[i].Mark(200, 200, 4);
+    }
+
+    auto visibleOnly = [](int chunkX, int chunkY) { return chunkX == 1 && chunkY == 1; };
+
+    auto runUploadPass = [&](bool editFlag) {
+        int emittedVertices = 0;
+        if (editFlag)
+            return emittedVertices;
+        const int uploadIndex = bufferIndex;
+        bufferIndex ^= 1;
+        pending[uploadIndex].Consume(
+            visibleOnly, [&](int, int count) { emittedVertices += count; }, maxUploadGapVertices);
+        return emittedVertices;
+    };
+
+    // Normal render pass uploads only the visible chunk and flips bufferIndex 0 -> 1.
+    CHECK(runUploadPass(false) == 4);
+    CHECK(bufferIndex == 1);
+
+    // CPU picking pass (EditFlag == true) must not flip bufferIndex or flush off-screen chunks.
+    CHECK(runUploadPass(true) == 0);
+    CHECK(bufferIndex == 1);
+
+    // Next frame's render pass uploads from alternating buffer 1, not clobbering buffer 0.
+    CHECK(runUploadPass(false) == 4);
+    CHECK(bufferIndex == 0);
+
+    // Off-screen chunk (12, 12) must still be pending in both buffers until it becomes visible.
+    for (int i = 0; i < BufferCount; ++i)
+    {
+        int remaining = 0;
+        pending[i].Consume(
+            Render::Terrain::Lighting::AllChunks, [&](int, int count) { remaining += count; }, maxUploadGapVertices);
+        CHECK(remaining == 4);
+    }
 }
