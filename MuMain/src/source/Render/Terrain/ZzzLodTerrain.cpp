@@ -16,6 +16,7 @@
 #include "Engine/Object/ZzzCharacter.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "TerrainAnimation.h"
+#include "TerrainTileUv.h"
 #include "TerrainVisibilityRuntime.h"
 #include "Render/Core/BindState.h"
 #include "Render/Shaders/TerrainShader.h"
@@ -151,9 +152,14 @@ void RenderTerrainFrustrum(bool EditFlag)
     if (useShader)
     {
         TerrainShader::Instance().Bind();
-        // TASK-30 phase 2: WaterMove is recomputed once per frame in RenderTerrain() (map-dependent
-        // rate); set it once here rather than per-tile, matching how often the CPU value actually changes.
-        TerrainShader::Instance().SetWaterMove(WaterMove);
+        // TASK-30 phase 2 + OMU-14: WaterMove and water wind are recomputed once per frame in
+        // RenderTerrain() (map-dependent rate/direction); upload once per pass rather than per tile.
+        TerrainShader::Instance().SetWaterMove(
+            Render::Terrain::SignedWaterScroll(gMapManager.WorldActive, WaterMove));
+        const auto waterWind = Render::Terrain::CurrentWaterWind();
+        const float windScale = Render::Terrain::WaterWindScale(Render::Terrain::TileUvDensity::Standard);
+        TerrainShader::Instance().SetWaterWind(
+            waterWind.phase, waterWind.radiansPerTile, waterWind.amplitude * windScale);
         BindVAO(g_VAO_Terrain);
         Render::Terrain::BindCurrentTerrainLightBuffer();
     }

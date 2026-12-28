@@ -51,6 +51,23 @@ float Render::Terrain::TerrainWindAtColumn(int column, bool forWater)
     return s_GrassColumns[column];
 }
 
+Render::Terrain::WaterWindParams Render::Terrain::CurrentWaterWind()
+{
+    const GrassMotion* motion = &s_GrassMotion;
+#ifdef ASG_ADD_MAP_KARUTAN
+    if (s_IsKarutanTerrain)
+        motion = &s_KarutanWaterMotion;
+#endif
+    constexpr double tau = 6.2831853071795864769;
+    const double phase = std::fmod(WorldTime * motion->radiansPerMillisecond, tau);
+    return {static_cast<float>(phase), motion->radiansPerTile, motion->amplitude};
+}
+
+float Render::Terrain::SignedWaterScroll(int worldActive, float waterMove)
+{
+    return worldActive == WD_30BATTLECASTLE ? -waterMove : waterMove;
+}
+
 void Render::Terrain::PrepareTerrainWind()
 {
     s_GrassEvaluated.reset();

@@ -26,6 +26,7 @@ public:
     // global, itself recomputed once per frame in RenderTerrain()); the base/overlay water flags are
     // set once per tile draw, alongside SetBaseTexture()/SetOverlayTexture().
     void SetWaterMove(float waterMove);
+    void SetWaterWind(float phase, float radiansPerTile, float scaledAmplitude);
     void SetWaterFlags(bool baseIsWater, bool overlayIsWater);
 
     // Fixed-function alpha test threshold mirror (DXP-01). Called once per tile draw, alongside
@@ -57,6 +58,7 @@ private:
     GLint m_LocBaseTex        = -1;
     GLint m_LocOverlayTex     = -1;
     GLint m_LocWaterMove      = -1;
+    GLint m_LocWaterWind      = -1;
     GLint m_LocBaseIsWater    = -1;
     GLint m_LocOverlayIsWater = -1;
     GLint m_LocAlphaRef       = -1;
@@ -78,4 +80,5 @@ private:
     // glUniform2f pair on the (common) case of consecutive tiles sharing both textures.
     float m_LastBaseUVScale[2]    = {-12345.0f, -12345.0f};
     float m_LastOverlayUVScale[2] = {-12345.0f, -12345.0f};
+    float m_LastWaterWind[3]      = {-12345.0f, -12345.0f, -12345.0f};
 };

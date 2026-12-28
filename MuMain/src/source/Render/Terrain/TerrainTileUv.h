@@ -16,6 +16,14 @@ struct TileUvScale
 
 enum class TileUvDensity { Standard, CompactWater };
 
+constexpr float StandardWaterWindScale = 0.002f;
+constexpr float CompactWaterWindScale  = 0.008f;
+
+[[nodiscard]] constexpr float WaterWindScale(TileUvDensity density)
+{
+    return density == TileUvDensity::CompactWater ? CompactWaterWindScale : StandardWaterWindScale;
+}
+
 [[nodiscard]] inline std::optional<TileUvScale> MeasureTileUv(
     std::uint32_t texture, float widthPx, float heightPx, TileUvDensity density)
 {

@@ -410,7 +410,7 @@ bool FaceTexture(int texture, float tileX, float tileY, bool water, bool compact
         u -= WaterMove;
     else
         u += WaterMove;
-    const float windScale = compact ? 0.008f : 0.002f;
+    const float windScale = WaterWindScale(density);
     const float windLeft = TerrainWindAtColumn(TerrainIndex1 % TERRAIN_SIZE, true) * windScale;
     const float windRight = TerrainWindAtColumn(TerrainIndex2 % TERRAIN_SIZE, true) * windScale;
     TEXCOORD(TerrainTextureCoord[0], u, v + windLeft);

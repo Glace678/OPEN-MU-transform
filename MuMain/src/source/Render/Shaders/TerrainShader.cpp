@@ -9,6 +9,7 @@
 #include "Render/Core/RenderConfig.h"
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
+#include "Render/Terrain/TerrainConstants.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Utilities/Log/ErrorReport.h"
 #include <SDL3/SDL.h>
@@ -37,6 +38,7 @@ typedef void(APIENTRY* PFNGLUNIFORMBLOCKBINDINGPROC)(GLuint, GLuint, GLuint);
 typedef void(APIENTRY* PFNGLUNIFORM1IPROC)(GLint, GLint);
 typedef void(APIENTRY* PFNGLUNIFORM1FPROC)(GLint, GLfloat);
 typedef void(APIENTRY* PFNGLUNIFORM2FPROC)(GLint, GLfloat, GLfloat);
+typedef void(APIENTRY* PFNGLUNIFORM3FPROC)(GLint, GLfloat, GLfloat, GLfloat);
 typedef void(APIENTRY* PFNGLACTIVETEXTUREPROC)(GLenum);
 
 static PFNGLCREATESHADERPROC         fn_glCreateShader         = nullptr;
@@ -57,6 +59,7 @@ static PFNGLUNIFORMBLOCKBINDINGPROC  fn_glUniformBlockBinding  = nullptr;
 static PFNGLUNIFORM1IPROC            fn_glUniform1i            = nullptr;
 static PFNGLUNIFORM1FPROC            fn_glUniform1f            = nullptr;
 static PFNGLUNIFORM2FPROC            fn_glUniform2f            = nullptr;
+static PFNGLUNIFORM3FPROC            fn_glUniform3f            = nullptr;
 static PFNGLACTIVETEXTUREPROC        fn_glActiveTexture        = nullptr;
 
 static bool LoadGLShaderFunctions()
@@ -83,15 +86,19 @@ static bool LoadGLShaderFunctions()
     fn_glUniform1i            = (PFNGLUNIFORM1IPROC)MuGL::GetProcAddress("glUniform1i");
     fn_glUniform1f            = (PFNGLUNIFORM1FPROC)MuGL::GetProcAddress("glUniform1f");
     fn_glUniform2f            = (PFNGLUNIFORM2FPROC)MuGL::GetProcAddress("glUniform2f");
+    fn_glUniform3f            = (PFNGLUNIFORM3FPROC)MuGL::GetProcAddress("glUniform3f");
     fn_glActiveTexture        = (PFNGLACTIVETEXTUREPROC)MuGL::GetProcAddress("glActiveTexture");
 
     loaded = (fn_glCreateShader != nullptr && fn_glShaderSource != nullptr && fn_glCompileShader != nullptr &&
               fn_glGetShaderiv != nullptr && fn_glCreateProgram != nullptr && fn_glAttachShader != nullptr &&
               fn_glLinkProgram != nullptr && fn_glGetProgramiv != nullptr && fn_glDeleteShader != nullptr &&
               fn_glDeleteProgram != nullptr && fn_glGetUniformLocation != nullptr && fn_glUniform1i != nullptr &&
-              fn_glUniform1f != nullptr && fn_glUniform2f != nullptr && fn_glActiveTexture != nullptr);
+              fn_glUniform1f != nullptr && fn_glUniform2f != nullptr && fn_glUniform3f != nullptr &&
+              fn_glActiveTexture != nullptr);
     return loaded;
 }
+
+static_assert(TERRAIN_SCALE == 100.f, "Keep kInvTerrainScale in g_szTerrainVert in sync with TERRAIN_SCALE");
 
 static const char* g_szTerrainVert = MU_GLSL_SOURCE_PREFIX R"(
 
@@ -107,10 +114,12 @@ layout(location = 0) in vec3 a_Pos;
 layout(location = 1) in vec3 a_Light;
 layout(location = 2) in float a_Alpha;
 
-// TASK-30 phase 2: water UV scroll, ported from FaceTexture()'s CPU `suf += WaterMove` (U-axis only,
-// no V-axis scroll — matches legacy, which only ever offsets Water1/Water2 (both always 0) on U).
-// u_WaterMove is set once per frame; u_BaseIsWater/u_OverlayIsWater once per tile draw.
+// TASK-30 phase 2 + OMU-14: water UV scroll (signed per map on CPU) and per-column sinusoidal
+// V-axis wind ripple, matching FaceTexture()'s TerrainWindAtColumn(col, true) * windScale.
+// u_WaterMove and u_WaterWind (phase, radiansPerTile, scaledAmplitude) are set once per frame;
+// u_BaseIsWater/u_OverlayIsWater once per tile bucket draw.
 uniform float u_WaterMove;
+uniform vec3  u_WaterWind;
 uniform int   u_BaseIsWater;
 uniform int   u_OverlayIsWater;
 
@@ -130,8 +139,15 @@ out float v_Alpha;
 void main() {
     vec2 uvBase    = a_Pos.xy * u_BaseUVScale;
     vec2 uvOverlay = a_Pos.xy * u_OverlayUVScale;
-    v_UVBase    = (u_BaseIsWater    == 1) ? uvBase    + vec2(u_WaterMove, 0.0) : uvBase;
-    v_UVOverlay = (u_OverlayIsWater == 1) ? uvOverlay + vec2(u_WaterMove, 0.0) : uvOverlay;
+    float waterRippleV = 0.0;
+    if (u_BaseIsWater == 1 || u_OverlayIsWater == 1) {
+        const float kInvTerrainScale = 0.01;
+        float col = floor(a_Pos.x * kInvTerrainScale + 0.5);
+        waterRippleV = sin(u_WaterWind.x + col * u_WaterWind.y) * u_WaterWind.z;
+    }
+    vec2 waterOffset = vec2(u_WaterMove, waterRippleV);
+    v_UVBase    = (u_BaseIsWater    == 1) ? uvBase    + waterOffset : uvBase;
+    v_UVOverlay = (u_OverlayIsWater == 1) ? uvOverlay + waterOffset : uvOverlay;
     v_Light = a_Light;
     v_Alpha = a_Alpha;
     gl_Position = u_MVP * vec4(a_Pos, 1.0);
@@ -282,6 +298,7 @@ void TerrainShader::InitializeUniforms()
     m_LocBaseTex        = fn_glGetUniformLocation(m_Program, "u_BaseTex");
     m_LocOverlayTex     = fn_glGetUniformLocation(m_Program, "u_OverlayTex");
     m_LocWaterMove      = fn_glGetUniformLocation(m_Program, "u_WaterMove");
+    m_LocWaterWind      = fn_glGetUniformLocation(m_Program, "u_WaterWind");
     m_LocBaseIsWater    = fn_glGetUniformLocation(m_Program, "u_BaseIsWater");
     m_LocOverlayIsWater = fn_glGetUniformLocation(m_Program, "u_OverlayIsWater");
     m_LocAlphaRef       = fn_glGetUniformLocation(m_Program, "u_AlphaRef");
@@ -305,6 +322,12 @@ void TerrainShader::InitializeUniforms()
         fn_glUniform1f(m_LocWaterMove, 0.0f);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
     }
+    if (m_LocWaterWind != -1)
+    {
+        fn_glUniform3f(m_LocWaterWind, 0.0f, 0.0f, 0.0f);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    }
+    m_LastWaterWind[0] = m_LastWaterWind[1] = m_LastWaterWind[2] = 0.0f;
     if (m_LocBaseIsWater != -1)
     {
         fn_glUniform1i(m_LocBaseIsWater, 0);
@@ -410,6 +433,20 @@ void TerrainShader::SetWaterMove(float waterMove)
     {
         fn_glUniform1f(m_LocWaterMove, waterMove);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    }
+}
+
+void TerrainShader::SetWaterWind(float phase, float radiansPerTile, float scaledAmplitude)
+{
+    if (m_LocWaterWind != -1 && fn_glUniform3f &&
+        (phase != m_LastWaterWind[0] || radiansPerTile != m_LastWaterWind[1] ||
+         scaledAmplitude != m_LastWaterWind[2]))
+    {
+        fn_glUniform3f(m_LocWaterWind, phase, radiansPerTile, scaledAmplitude);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+        m_LastWaterWind[0] = phase;
+        m_LastWaterWind[1] = radiansPerTile;
+        m_LastWaterWind[2] = scaledAmplitude;
     }
 }
 
