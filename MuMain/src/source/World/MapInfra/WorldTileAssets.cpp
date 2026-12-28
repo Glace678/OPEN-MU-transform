@@ -8,6 +8,7 @@
 #include "World/MapInfra/w_MapHeaders.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Render/Sprites/GlobalBitmap.h"
+#include "Render/Terrain/TerrainPipelineParts.h"
 
 namespace World::Maps::Assets
 {
@@ -109,6 +110,7 @@ void LoadGrassAndWeather(CMapManager& manager, const wchar_t* worldName, int req
                 alternateGrass ? GL_LINEAR : GL_NEAREST, GL_REPEAT);
     LoadTexture(worldName, L"TileGrass02.tga", BITMAP_MAPGRASS + 1, GL_NEAREST, GL_REPEAT);
     LoadTexture(worldName, L"TileGrass03.tga", BITMAP_MAPGRASS + 2, GL_NEAREST, GL_REPEAT);
+    Render::Terrain::InvalidateGrassPaddingCache();
 
     const bool tgaLeaves = requestedMap == WD_0LORENCIA || requestedMap == WD_3NORIA || requestedMap == WD_63PK_FIELD;
     LoadWeatherTexture(worldName, tgaLeaves ? L"leaf01.tga" : L"leaf01.jpg", 1);

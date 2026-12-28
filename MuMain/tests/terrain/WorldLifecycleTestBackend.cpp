@@ -160,3 +160,9 @@ namespace Render::Sprites
 void DetachSpriteTexture(const CGlobalBitmap&, const BITMAP_t&) noexcept {}
 void DetachAllSpriteTextures(const CGlobalBitmap&) noexcept {}
 }
+
+// This weather-lifecycle test does not link TerrainWind.cpp; grass padding cache invalidation is a no-op.
+namespace Render::Terrain
+{
+void InvalidateGrassPaddingCache() {}
+}

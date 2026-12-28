@@ -32,6 +32,7 @@ bool s_IsKarutanTerrain = false;
 #endif
 std::array<float, TERRAIN_SIZE> s_GrassColumns;
 std::bitset<TERRAIN_SIZE> s_GrassEvaluated;
+Render::Terrain::GrassPaddingCache s_GrassPaddingCache{};
 
 }
 
@@ -69,13 +70,23 @@ void Render::Terrain::PrepareTerrainWind()
         s_GrassMotion = {10.f, speed, gMapManager.WorldActive == WD_8TARKAN ? 50.f : 5.f};
 }
 
+void Render::Terrain::InvalidateGrassPaddingCache()
+{
+    s_GrassPaddingCache.Invalidate();
+}
+
 Render::Terrain::TerrainVisibility::Padding Render::Terrain::GrassPadding()
 {
-    float maxHeight = 0.f;
-    // Same byte-sized lookup as rendering; avoid assuming that replacement
-    // textures have the original asset dimensions.
-    for (int layer = 0; layer <= 255; ++layer)
-        if (const BITMAP_t* bitmap = Bitmaps.FindTexture(BITMAP_MAPGRASS + layer))
-            maxHeight = std::max(maxHeight, bitmap->Height * 2.f);
+    static_assert(BITMAP_MAPGRASS < BITMAP_MAPGRASS_END, "BITMAP_MAPGRASS range must be non-empty");
+    static_assert(BITMAP_MAPGRASS_END < BITMAP_WATER_BEGIN, "BITMAP_MAPGRASS must not overlap BITMAP_WATER");
+
+    // Bound the scan to BITMAP_MAPGRASS..BITMAP_MAPGRASS_END-1 and cache per map/texture load
+    // so water, weather, and player slots neither alias grass height nor cause per-frame misses.
+    const float maxHeight = s_GrassPaddingCache.MaxHeight(
+        gMapManager.WorldActive, BITMAP_MAPGRASS, BITMAP_MAPGRASS_END,
+        [](int slot) -> float {
+            const BITMAP_t* bitmap = Bitmaps.FindTexture(static_cast<GLuint>(slot));
+            return bitmap ? bitmap->Height : 0.f;
+        });
     return {50.f, s_GrassMotion.amplitude, maxHeight};
 }
