@@ -35,11 +35,17 @@ public sealed class NarrativeLocale
 
     public static NarrativeLocale For(string? value)
     {
+        if (string.IsNullOrEmpty(value)) return new("en");
         if (TryCode(value, out var code)) return new(code);
-        if (value?.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase) == true || value?.StartsWith("zh-HK",
-            StringComparison.OrdinalIgnoreCase) == true) return new("zh-TW");
-        if (value?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true) return new("zh-CN");
-        return new(value is not null && TryCode(value.Split('-')[0], out code) ? code : "en");
+        if (value.StartsWith("zh-Hant", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("zh-HK", StringComparison.OrdinalIgnoreCase))
+        {
+            return new("zh-TW");
+        }
+
+        if (value.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return new("zh-CN");
+        var dash = value.IndexOf('-');
+        return new(dash > 0 && TryCode(value[..dash], out code) ? code : "en");
     }
 
     public string Text(string key, params object?[] args)

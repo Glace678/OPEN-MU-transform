@@ -36,6 +36,33 @@ using Basic = MUnique.OpenMU.Persistence.BasicModel;
 [TestFixture, NonParallelizable]
 public sealed class NarrativeWorldTests
 {
+    [TestCase(null, "en")]
+    [TestCase("", "en")]
+    [TestCase("-en", "en")]
+    [TestCase("-", "en")]
+    [TestCase("xx", "en")]
+    [TestCase("xx-YY", "en")]
+    [TestCase("zh-Hant", "zh-TW")]
+    [TestCase("zh-Hant-TW", "zh-TW")]
+    [TestCase("zh-HK", "zh-TW")]
+    [TestCase("zh-hk-Hans", "zh-TW")]
+    [TestCase("zh-TW", "zh-TW")]
+    [TestCase("zh-tw", "zh-TW")]
+    [TestCase("zh", "zh-CN")]
+    [TestCase("zh-SG", "zh-CN")]
+    [TestCase("zh-Hans-CN", "zh-CN")]
+    [TestCase("zh-CN", "zh-CN")]
+    [TestCase("en-US", "en")]
+    [TestCase("ja-JP", "ja")]
+    [TestCase("pt-BR", "pt")]
+    [TestCase("FR", "fr")]
+    public void NarrativeLocaleForResolvesFallbacksAndEdgeInputs(string? input, string expectedCode)
+    {
+        var locale = NarrativeLocale.For(input);
+        Assert.That(locale.Code, Is.EqualTo(expectedCode));
+        Assert.That(locale.Chinese, Is.EqualTo(expectedCode.StartsWith("zh-", StringComparison.Ordinal)));
+    }
+
     [Test]
     public async Task ActualRemoteHandlerNegotiatesWithoutChangingClassicAssetsAsync()
     {
