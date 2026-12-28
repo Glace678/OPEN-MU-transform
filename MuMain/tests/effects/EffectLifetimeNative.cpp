@@ -26,6 +26,13 @@ void HandPosition(PARTICLE*);
 namespace
 {
 namespace FX = Render::Effects;
+std::uint64_t nextRosterGeneration = 1;
+
+std::uint64_t NextRosterGeneration()
+{
+    return nextRosterGeneration++;
+}
+
 void Require(bool ok)
 {
     if (!ok)
@@ -47,8 +54,10 @@ void Sample(PARTICLE& particle, OBJECT& target, bool live, float expected)
 
 void CharacterSteps(int i, PARTICLE& particle, vec34_t* matrices)
 {
-    CHARACTER& actor  = CharactersClient[i % MAX_CHARACTERS_CLIENT];
-    CHARACTER& other  = i % 2 ? *Hero : CharacterView;
+    CHARACTER& actor       = CharactersClient[i % MAX_CHARACTERS_CLIENT];
+    CHARACTER& other       = i % 2 ? *Hero : CharacterView;
+    actor.RosterGeneration = NextRosterGeneration();
+    other.RosterGeneration = NextRosterGeneration();
     actor.Object.Live = other.Object.Live = true;
     actor.Dead = other.Dead = 0;
     actor.Object.Type = other.Object.Type = 0;
@@ -65,8 +74,8 @@ void CharacterSteps(int i, PARTICLE& particle, vec34_t* matrices)
     Sample(particle, other.Object, true, 121.f);
     other.Object.Live = false;
     Sample(particle, other.Object, false, 0.f);
-    ++other.Key;
-    other.Object.Live = true;
+    other.RosterGeneration = NextRosterGeneration();
+    other.Object.Live      = true;
     Sample(particle, other.Object, false, 0.f);
     actor.Object.BoneTransform = other.Object.BoneTransform = nullptr;
 }
@@ -114,22 +123,25 @@ void TypedTokens()
 
 void LinkedGeneration()
 {
-    OBJECT& root       = Effects[4];
-    auto&   parent     = CharacterView;
-    auto&   child      = CharactersClient[3];
+    OBJECT& root            = Effects[4];
+    auto&   parent          = CharacterView;
+    auto&   child           = CharactersClient[3];
+    parent.RosterGeneration = NextRosterGeneration();
+    child.RosterGeneration  = NextRosterGeneration();
     parent.Object.Live = child.Object.Live = true;
     parent.Dead = child.Dead = 0;
     parent.Object.Owner      = &child.Object;
     root.Live                = true;
     auto lease               = FX::OwnerLease::Capture(&parent.Object);
     Require(lease.ResolveSecondary(&parent.Object) == &child.Object);
-    ++child.Key;
+    child.RosterGeneration = NextRosterGeneration();
     Require(lease.ResolveSecondary(&parent.Object) == nullptr);
     Require(lease.SyncAndValidate(&parent.Object));
     Require(lease.ResolveSecondary(&parent.Object) == nullptr);
-    parent.Object.Owner = &Hero->Object;
-    Hero->Object.Live   = true;
-    Hero->Dead          = 0;
+    parent.Object.Owner    = &Hero->Object;
+    Hero->RosterGeneration = NextRosterGeneration();
+    Hero->Object.Live      = true;
+    Hero->Dead             = 0;
     Require(lease.SyncAndValidate(&parent.Object));
     Require(lease.ResolveSecondary(&parent.Object) == &Hero->Object);
     parent.Object.Owner = nullptr;
@@ -214,8 +226,9 @@ void WorldPoolsAndDeathAnimation()
     Items[2].Object.Live = false;
     Require(!itemLease.SyncAndValidate(&Items[2].Object));
 
-    auto& dying       = CharactersClient[5];
-    dying.Object.Live = true;
+    auto& dying            = CharactersClient[5];
+    dying.RosterGeneration = NextRosterGeneration();
+    dying.Object.Live      = true;
     dying.Dead        = 12;
     auto dyingLease   = FX::OwnerLease::Capture(&dying.Object);
     Require(dyingLease.Matches(&dying.Object));

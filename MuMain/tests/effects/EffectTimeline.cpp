@@ -84,9 +84,10 @@ void Init(OBJECT& o, int type)
 }
 void Seeds()
 {
-    Hero                = &CharacterView;
-    Hero->Object.Live   = true;
-    Hero->Key           = 51;
+    Hero                   = &CharacterView;
+    Hero->Object.Live      = true;
+    Hero->Key              = 51;
+    Hero->RosterGeneration = 1;
     const int ballistic = Pools::effects.Acquire(Effects, 0.);
     Init(Effects[ballistic], 9);
     Init(*g_SkillEffects.GetEffect(0), 9);
