@@ -337,12 +337,11 @@ bool LoadUniformBufferGLFunctions()
     return loaded;
 }
 
-// Allocated capacity per vertex/index buffer, for UpdateBuffer's auto-grow path --
-// mirrors ImmediateRenderer.cpp's g_VBOCapacity pattern (grow to 2x needed size on overflow).
+// Allocated capacity per vertex/index buffer, shared by UpdateBuffer and AppendBuffer.
 std::unordered_map<uint32_t, GLsizeiptr> g_BufferCapacity;
 
-// Running write offset per buffer, AppendBuffer-only (ring-buffer bookkeeping formerly owned
-// by ImmediateRenderer.cpp's g_VBOWriteOffset, DXP-26). Not touched by UpdateBuffer.
+// Running write offset per buffer (ring-buffer bookkeeping formerly owned by
+// ImmediateRenderer.cpp's g_VBOWriteOffset, DXP-26). Reset to 0 by UpdateBuffer on discard.
 std::unordered_map<uint32_t, GLsizeiptr> g_BufferWriteOffset;
 
 // GLP-25: how many times each buffer has wrapped so far THIS frame. Reset from BeginFrame().
@@ -381,6 +380,13 @@ BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t siz
     }
     return BufferHandle{id};
 }
+
+void OrphanArrayBuffer(GLsizeiptr capacity)
+{
+    fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
+    FrameProfiler::TagBufferOrphan();
+}
 }
 
 BufferHandle CreateVertexBuffer(const void* initialData, size_t sizeBytes, BufferUsage usage)
@@ -399,32 +405,24 @@ void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
     // Dynamic-only per the header contract; GL buffer objects have no fixed target, so
     // binding as GL_ARRAY_BUFFER here is valid regardless of whether this handle was created
     // via CreateVertexBuffer or CreateIndexBuffer.
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (!g_Initialized || !handle.IsValid() || !data || sizeBytes == 0 || !LoadBufferGLFunctions())
         return;
     if (IsUboReservation(handle))
         return;  // uniform-block handle misrouted here -- see UpdateUniformBlock
-    GLsizeiptr& capacity = g_BufferCapacity[handle.id];
+    const GLsizeiptr uploadBytes = static_cast<GLsizeiptr>(sizeBytes);
+    GLsizeiptr&      capacity    = g_BufferCapacity[handle.id];
+    const GLsizeiptr allocSize   = (std::max)(capacity, uploadBytes);
+    capacity                     = allocSize;
     fn_glBindBuffer(GL_ARRAY_BUFFER, handle.id);
-    if ((GLsizeiptr)sizeBytes > capacity)
-    {
-        capacity = (GLsizeiptr)sizeBytes * 2;
-        fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
-        FrameProfiler::TagBufferOrphan();
-    }
-    fn_glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)sizeBytes, data);
+    OrphanArrayBuffer(allocSize);
+    fn_glBufferSubData(GL_ARRAY_BUFFER, 0, uploadBytes, data);
     FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
     fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+    g_BufferWriteOffset[handle.id] = 0;
 }
 
 namespace
 {
-void OrphanArrayBuffer(GLsizeiptr capacity)
-{
-    fn_glBufferData(GL_ARRAY_BUFFER, capacity, nullptr, GL_STREAM_DRAW);
-    FrameProfiler::CountGLCall(FrameProfiler::Counter::BufferUpdates);
-    FrameProfiler::TagBufferOrphan();
-}
 
 void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
     GLsizeiptr& capacity, GLsizeiptr& writeOffset)
