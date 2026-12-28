@@ -3,6 +3,7 @@
 #include "Render/Effects/BillboardBasis.h"
 #include "Render/Effects/EffectStep.h"
 #include "Render/Terrain/TerrainLightGrid.h"
+#include "Render/Terrain/TerrainLightUpload.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -110,6 +111,123 @@ void lights()
     require(!maxMismatch && uploaded, "camera cut must expose exact data on both alternating buffers");
 }
 
+void lightUploadStream()
+{
+    for (int i = 0; i < 65536; ++i)
+        for (int c = 0; c < 3; ++c)
+            cpu[i][c] = baked[i][c] = 0.25f + static_cast<float>(c) * 0.1f;
+
+    std::memcpy(gpu[0], baked, sizeof baked);
+    std::memcpy(gpu[1], baked, sizeof baked);
+    // Paint sentinel values in gpu[0] to prove clean gaps inside [minOff, minOff + spanBytes)
+    // are never overwritten by StreamLightSpans.
+    for (int i = 0; i < 65536; ++i)
+    {
+        gpu[0][i][0] = 0.77f;
+        gpu[0][i][1] = 0.88f;
+        gpu[0][i][2] = 0.99f;
+    }
+
+    L::DirtyGrid grid;
+    const float rgb[3]{0.2f, 0.3f, 0.4f};
+    L::Paint(64.f, 64.f, rgb, 6, cpu, L::Clamp::Unit,
+             [&](int row, int first, int count) { grid.Mark(row, first, count); });
+
+    std::vector<L::LightVertexSpan> spans;
+    grid.Consume(L::AllChunks, [&](int first, int count) { spans.push_back({first, count}); }, 8);
+    require(spans.size() > 1, "radius-6 light should span multiple rows");
+
+    // 1. Mapped-range fast path: 1 map + 1 unmap + 0 subData; clean gaps stay at sentinel.
+    int mapCalls = 0, unmapCalls = 0, recoverCalls = 0, subDataCalls = 0;
+    std::size_t mappedOffset = 0, mappedLength = 0;
+    auto* gpuBytes = reinterpret_cast<unsigned char*>(gpu[0]);
+    const bool didUpload = L::StreamLightSpans(
+        spans, cpu, sizeof(RGB),
+        [&](std::size_t offset, std::size_t length) -> void* {
+            ++mapCalls;
+            mappedOffset = offset;
+            mappedLength = length;
+            return gpuBytes + offset;
+        },
+        [&]() { ++unmapCalls; return true; },
+        [&]() { ++recoverCalls; },
+        [&](std::size_t, std::size_t, const void*) { ++subDataCalls; });
+    require(didUpload && mapCalls == 1 && unmapCalls == 1 && recoverCalls == 0 && subDataCalls == 0,
+            "mapped-range upload should use exactly one map-unmap pair");
+    const std::size_t expectedMin = static_cast<std::size_t>(spans.front().firstVertex) * sizeof(RGB);
+    const std::size_t expectedEnd =
+        static_cast<std::size_t>(spans.back().firstVertex + spans.back().vertexCount) * sizeof(RGB);
+    require(mappedOffset == expectedMin && mappedLength == expectedEnd - expectedMin,
+            "mapped range bounds must match bounding dirty span");
+
+    std::vector<bool> isDirty(65536, false);
+    for (const auto& s : spans)
+        for (int v = s.firstVertex; v < s.firstVertex + s.vertexCount; ++v)
+            isDirty[v] = true;
+    for (int v = spans.front().firstVertex; v < spans.back().firstVertex + spans.back().vertexCount; ++v)
+    {
+        if (isDirty[v])
+            require(std::memcmp(gpu[0][v], cpu[v], sizeof(RGB)) == 0, "dirty vertex must match CPU");
+        else
+            require(gpu[0][v][0] == 0.77f && gpu[0][v][1] == 0.88f && gpu[0][v][2] == 0.99f,
+                    "clean gap vertex inside mapped range must remain untouched");
+    }
+
+    // 2. Null-map fallback: 0 unmap, per-span subData, clean gaps still preserved.
+    for (int i = 0; i < 65536; ++i)
+    {
+        gpu[1][i][0] = 0.66f;
+        gpu[1][i][1] = 0.55f;
+        gpu[1][i][2] = 0.44f;
+    }
+    mapCalls = unmapCalls = recoverCalls = subDataCalls = 0;
+    auto* gpu1Bytes = reinterpret_cast<unsigned char*>(gpu[1]);
+    const bool didFallback = L::StreamLightSpans(
+        spans, cpu, sizeof(RGB),
+        [&](std::size_t, std::size_t) -> void* { ++mapCalls; return nullptr; },
+        [&]() { ++unmapCalls; return true; },
+        [&]() { ++recoverCalls; },
+        [&](std::size_t offset, std::size_t length, const void* src) {
+            ++subDataCalls;
+            std::memcpy(gpu1Bytes + offset, src, length);
+        });
+    require(didFallback && mapCalls == 1 && unmapCalls == 0 && recoverCalls == 0 &&
+                subDataCalls == static_cast<int>(spans.size()),
+            "null map must fall back to per-span subData without calling unmap");
+    for (int v = spans.front().firstVertex; v < spans.back().firstVertex + spans.back().vertexCount; ++v)
+    {
+        if (isDirty[v])
+            require(std::memcmp(gpu[1][v], cpu[v], sizeof(RGB)) == 0, "fallback dirty vertex must match CPU");
+        else
+            require(gpu[1][v][0] == 0.66f && gpu[1][v][1] == 0.55f && gpu[1][v][2] == 0.44f,
+                    "fallback clean gap vertex must remain untouched");
+    }
+
+    // 3. Unmap failure (context loss / driver reset): invokes recoverStore once.
+    recoverCalls = subDataCalls = unmapCalls = 0;
+    const bool didRecover = L::StreamLightSpans(
+        spans, cpu, sizeof(RGB),
+        [&](std::size_t offset, std::size_t) -> void* { return gpuBytes + offset; },
+        [&]() { ++unmapCalls; return false; },
+        [&]() { ++recoverCalls; std::memcpy(gpu[0], cpu, sizeof cpu); },
+        [&](std::size_t, std::size_t, const void*) { ++subDataCalls; });
+    require(didRecover && unmapCalls == 1 && recoverCalls == 1 && subDataCalls == 0,
+            "unmap failure must invoke recoverStore once");
+    require(std::memcmp(gpu[0], cpu, sizeof cpu) == 0, "recovered store must match CPU");
+
+    // 4. Empty spans: no-op with zero callbacks.
+    spans.clear();
+    mapCalls = unmapCalls = recoverCalls = subDataCalls = 0;
+    const bool didEmpty = L::StreamLightSpans(
+        spans, cpu, sizeof(RGB),
+        [&](std::size_t, std::size_t) -> void* { ++mapCalls; return gpuBytes; },
+        [&]() { ++unmapCalls; return true; },
+        [&]() { ++recoverCalls; },
+        [&](std::size_t, std::size_t, const void*) { ++subDataCalls; });
+    require(!didEmpty && !mapCalls && !unmapCalls && !recoverCalls && !subDataCalls,
+            "empty spans must issue zero GL callbacks");
+}
+
 void clockTest()
 {
     bool live = true;
@@ -166,4 +284,4 @@ void geometry()
     require(frustum.TestSphere(high,0.f) && !frustum.TestSphere(ground,0.f) &&
             frustum.MayIntersectColumn(1.5,0,0) && !frustum.MayIntersectColumn(15,0,0),"height-blind caller conservative column");
 }
-int main(){ pools(); lights(); clockTest(); geometry(); std::cout<<"runtime contracts passed\n"; }
+int main(){ pools(); lights(); lightUploadStream(); clockTest(); geometry(); std::cout<<"runtime contracts passed\n"; }

@@ -7,12 +7,14 @@
 #include "TerrainPipelineParts.h"
 #include "TerrainVisibilityRuntime.h"
 #include "TerrainLighting.h"
+#include "TerrainLightUpload.h"
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/RenderConfig.h"
 #include "Render/Shaders/TerrainShader.h"
 #include <GL/gl.h>
 #include <array>
+#include <cstring>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -34,6 +36,8 @@ typedef void(APIENTRY* PFNGLDELETEBUFFERSPROC)(GLsizei, const GLuint*);
 typedef void(APIENTRY* PFNGLBINDBUFFERPROC)(GLenum, GLuint);
 typedef void(APIENTRY* PFNGLBUFFERDATAPROC)(GLenum, GLsizeiptr, const void*, GLenum);
 typedef void(APIENTRY* PFNGLBUFFERSUBDATAPROC)(GLenum, GLintptr, GLsizeiptr, const void*);
+typedef void*(APIENTRY* PFNGLMAPBUFFERRANGEPROC)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
+typedef GLboolean(APIENTRY* PFNGLUNMAPBUFFERPROC)(GLenum);
 typedef void(APIENTRY* PFNGLGENVERTEXARRAYSPROC)(GLsizei, GLuint*);
 typedef void(APIENTRY* PFNGLDELETEVERTEXARRAYSPROC)(GLsizei, const GLuint*);
 typedef void(APIENTRY* PFNGLBINDVERTEXARRAYPROC)(GLuint);
@@ -47,6 +51,9 @@ static PFNGLDELETEBUFFERSPROC           fn_glDeleteBuffers           = nullptr;
 static PFNGLBINDBUFFERPROC              fn_glBindBuffer              = nullptr;
 static PFNGLBUFFERDATAPROC              fn_glBufferData              = nullptr;
 static PFNGLBUFFERSUBDATAPROC           fn_glBufferSubData           = nullptr;
+// Optional fast path: missing glMapBufferRange/glUnmapBuffer falls back to glBufferSubData.
+static PFNGLMAPBUFFERRANGEPROC          fn_glMapBufferRange          = nullptr;
+static PFNGLUNMAPBUFFERPROC             fn_glUnmapBuffer             = nullptr;
 static PFNGLGENVERTEXARRAYSPROC         fn_glGenVertexArrays         = nullptr;
 static PFNGLDELETEVERTEXARRAYSPROC      fn_glDeleteVertexArrays      = nullptr;
 static PFNGLVERTEXATTRIBPOINTERPROC     fn_glVertexAttribPointer     = nullptr;
@@ -68,6 +75,8 @@ static bool LoadTerrainGLFunctions()
     fn_glBindBuffer              = (PFNGLBINDBUFFERPROC)MuGL::GetProcAddress("glBindBuffer");
     fn_glBufferData              = (PFNGLBUFFERDATAPROC)MuGL::GetProcAddress("glBufferData");
     fn_glBufferSubData           = (PFNGLBUFFERSUBDATAPROC)MuGL::GetProcAddress("glBufferSubData");
+    fn_glMapBufferRange          = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetProcAddress("glMapBufferRange");
+    fn_glUnmapBuffer             = (PFNGLUNMAPBUFFERPROC)MuGL::GetProcAddress("glUnmapBuffer");
     fn_glGenVertexArrays         = (PFNGLGENVERTEXARRAYSPROC)MuGL::GetProcAddress("glGenVertexArrays");
     fn_glDeleteVertexArrays      = (PFNGLDELETEVERTEXARRAYSPROC)MuGL::GetProcAddress("glDeleteVertexArrays");
     fn_glVertexAttribPointer     = (PFNGLVERTEXATTRIBPOINTERPROC)MuGL::GetProcAddress("glVertexAttribPointer");
@@ -235,21 +244,42 @@ void CreateTerrainVBO()
 
 void UploadTerrainLightVBO()
 {
-    if (g_VBO_TerrainLight[0] == 0 || !LoadTerrainGLFunctions()) return;
+    if (g_VBO_TerrainLight[0] == 0 || !LoadTerrainGLFunctions())
+        return;
+
     constexpr int maxUploadGapVertices = 8;
     const int index = g_TerrainLightBufIdx;
     g_TerrainLightBufIdx ^= 1;
-    bool bound = false;
-    Render::Terrain::Lighting::PendingLight(index).Consume(TerrainLightChunkMayDraw, [&](int first, int n) {
-        if (!bound)
-        {
-            fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[index]);
-            bound = true;
-        }
-        fn_glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(first * sizeof(vec3_t)),
-                           static_cast<GLsizeiptr>(n * sizeof(vec3_t)), PrimaryTerrainLight[first]);
-    }, maxUploadGapVertices); // Bridge up to 96 bytes rather than issue a second GL call.
-    if (bound) fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    static std::vector<Render::Terrain::Lighting::LightVertexSpan> pendingSpans;
+    pendingSpans.clear();
+    Render::Terrain::Lighting::PendingLight(index).Consume(
+        TerrainLightChunkMayDraw,
+        [](int first, int count) { pendingSpans.push_back({first, count}); },
+        maxUploadGapVertices);
+    if (pendingSpans.empty())
+        return;
+
+    fn_glBindBuffer(GL_ARRAY_BUFFER, g_VBO_TerrainLight[index]);
+    // Do not set GL_MAP_INVALIDATE_RANGE_BIT: clean vertices between dirty rows must persist.
+    constexpr GLbitfield mapAccess = GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
+    Render::Terrain::Lighting::StreamLightSpans(
+        pendingSpans, PrimaryTerrainLight, sizeof(vec3_t),
+        [](std::size_t offsetBytes, std::size_t lengthBytes) -> void* {
+            if (!fn_glMapBufferRange || !fn_glUnmapBuffer)
+                return nullptr;
+            return fn_glMapBufferRange(GL_ARRAY_BUFFER, static_cast<GLintptr>(offsetBytes),
+                                       static_cast<GLsizeiptr>(lengthBytes), mapAccess);
+        },
+        []() -> bool { return fn_glUnmapBuffer(GL_ARRAY_BUFFER) != GL_FALSE; },
+        []() {
+            fn_glBufferData(GL_ARRAY_BUFFER, sizeof(PrimaryTerrainLight), PrimaryTerrainLight, GL_STREAM_DRAW);
+        },
+        [](std::size_t offsetBytes, std::size_t copyBytes, const void* src) {
+            fn_glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(offsetBytes),
+                               static_cast<GLsizeiptr>(copyBytes), src);
+        });
+    fn_glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void Render::Terrain::BindCurrentTerrainLightBuffer()

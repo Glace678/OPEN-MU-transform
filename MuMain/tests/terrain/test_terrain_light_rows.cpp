@@ -1,6 +1,11 @@
 #include "doctest.h"
 
 #include "Render/Terrain/TerrainLightRows.h"
+#include "Render/Terrain/TerrainLightUpload.h"
+
+#include <array>
+#include <cstring>
+#include <vector>
 
 using namespace Render::Terrain::LightRows;
 
@@ -153,4 +158,136 @@ TEST_CASE("terrain light rows: a null or zero-length destination collects nothin
     Run runs[MaxRuns];
     CHECK(CollectRuns(0, nullptr, MaxRuns) == 0);
     CHECK(CollectRuns(0, runs, 0) == 0);
+}
+
+TEST_CASE("terrain light upload: mapped range copies dirty spans and preserves clean gaps")
+{
+    using Render::Terrain::Lighting::LightVertexSpan;
+    using Render::Terrain::Lighting::StreamLightSpans;
+    using RGB = std::array<float, 3>;
+
+    std::vector<RGB> cpu(512, RGB{0.1f, 0.2f, 0.3f});
+    std::vector<RGB> gpu(512, RGB{0.9f, 0.8f, 0.7f});
+    for (int v = 10; v < 14; ++v)
+        cpu[v] = RGB{1.0f, 0.0f, 0.0f};
+    for (int v = 266; v < 270; ++v)
+        cpu[v] = RGB{0.0f, 1.0f, 0.0f};
+
+    const std::vector<LightVertexSpan> spans{{10, 4}, {266, 4}};
+    int mapCalls = 0, unmapCalls = 0, recoverCalls = 0, subDataCalls = 0;
+    std::size_t mappedOffset = 0, mappedLength = 0;
+    auto* gpuBytes = reinterpret_cast<unsigned char*>(gpu.data());
+
+    const bool uploaded = StreamLightSpans(
+        spans, cpu.data(), sizeof(RGB),
+        [&](std::size_t offset, std::size_t length) -> void* {
+            ++mapCalls;
+            mappedOffset = offset;
+            mappedLength = length;
+            return gpuBytes + offset;
+        },
+        [&]() {
+            ++unmapCalls;
+            return true;
+        },
+        [&]() { ++recoverCalls; },
+        [&](std::size_t, std::size_t, const void*) { ++subDataCalls; });
+
+    CHECK(uploaded);
+    CHECK(mapCalls == 1);
+    CHECK(unmapCalls == 1);
+    CHECK(recoverCalls == 0);
+    CHECK(subDataCalls == 0);
+    CHECK(mappedOffset == 10 * sizeof(RGB));
+    CHECK(mappedLength == (270 - 10) * sizeof(RGB));
+
+    for (int v = 10; v < 14; ++v)
+        CHECK(gpu[v] == cpu[v]);
+    for (int v = 14; v < 266; ++v)
+        CHECK(gpu[v] == RGB{0.9f, 0.8f, 0.7f});
+    for (int v = 266; v < 270; ++v)
+        CHECK(gpu[v] == cpu[v]);
+}
+
+TEST_CASE("terrain light upload: null map falls back to per-span subData without unmap")
+{
+    using Render::Terrain::Lighting::LightVertexSpan;
+    using Render::Terrain::Lighting::StreamLightSpans;
+    using RGB = std::array<float, 3>;
+
+    std::vector<RGB> cpu(512, RGB{0.2f, 0.4f, 0.6f});
+    std::vector<RGB> gpu(512, RGB{0.5f, 0.5f, 0.5f});
+    for (int v = 20; v < 23; ++v)
+        cpu[v] = RGB{0.1f, 0.9f, 0.2f};
+    for (int v = 276; v < 280; ++v)
+        cpu[v] = RGB{0.3f, 0.7f, 0.8f};
+
+    const std::vector<LightVertexSpan> spans{{20, 3}, {276, 4}};
+    int mapCalls = 0, unmapCalls = 0, recoverCalls = 0, subDataCalls = 0;
+    auto* gpuBytes = reinterpret_cast<unsigned char*>(gpu.data());
+
+    const bool uploaded = StreamLightSpans(
+        spans, cpu.data(), sizeof(RGB),
+        [&](std::size_t, std::size_t) -> void* {
+            ++mapCalls;
+            return nullptr;
+        },
+        [&]() {
+            ++unmapCalls;
+            return true;
+        },
+        [&]() { ++recoverCalls; },
+        [&](std::size_t offset, std::size_t length, const void* src) {
+            ++subDataCalls;
+            std::memcpy(gpuBytes + offset, src, length);
+        });
+
+    CHECK(uploaded);
+    CHECK(mapCalls == 1);
+    CHECK(unmapCalls == 0);
+    CHECK(recoverCalls == 0);
+    CHECK(subDataCalls == 2);
+    for (int v = 20; v < 23; ++v)
+        CHECK(gpu[v] == cpu[v]);
+    for (int v = 23; v < 276; ++v)
+        CHECK(gpu[v] == RGB{0.5f, 0.5f, 0.5f});
+    for (int v = 276; v < 280; ++v)
+        CHECK(gpu[v] == cpu[v]);
+}
+
+TEST_CASE("terrain light upload: unmap failure triggers store recovery and empty spans no-op")
+{
+    using Render::Terrain::Lighting::LightVertexSpan;
+    using Render::Terrain::Lighting::StreamLightSpans;
+    using RGB = std::array<float, 3>;
+
+    std::vector<RGB> cpu(32, RGB{0.4f, 0.5f, 0.6f});
+    std::vector<RGB> gpu(32, RGB{0.0f, 0.0f, 0.0f});
+    auto* gpuBytes = reinterpret_cast<unsigned char*>(gpu.data());
+
+    int recoverCalls = 0, subDataCalls = 0;
+    const bool recovered = StreamLightSpans(
+        std::vector<LightVertexSpan>{{2, 3}}, cpu.data(), sizeof(RGB),
+        [&](std::size_t offset, std::size_t) -> void* { return gpuBytes + offset; },
+        []() { return false; },
+        [&]() {
+            ++recoverCalls;
+            gpu = cpu;
+        },
+        [&](std::size_t, std::size_t, const void*) { ++subDataCalls; });
+
+    CHECK(recovered);
+    CHECK(recoverCalls == 1);
+    CHECK(subDataCalls == 0);
+    CHECK(gpu == cpu);
+
+    int anyCall = 0;
+    const bool emptyResult = StreamLightSpans(
+        std::vector<LightVertexSpan>{}, cpu.data(), sizeof(RGB),
+        [&](std::size_t, std::size_t) -> void* { ++anyCall; return gpuBytes; },
+        [&]() { ++anyCall; return true; },
+        [&]() { ++anyCall; },
+        [&](std::size_t, std::size_t, const void*) { ++anyCall; });
+    CHECK_FALSE(emptyResult);
+    CHECK(anyCall == 0);
 }
