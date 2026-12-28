@@ -30,6 +30,110 @@ public class BatchRepositoryLoadingTests
     private const string EnvVarName = "OPENMU_OMU07_TEST_PG";
 
     /// <summary>
+    /// Verifies that <see cref="GenericRepositoryBase{T}.GetByIdsSequentialAsync"/> deduplicates IDs in
+    /// first-seen order, skips <see cref="Guid.Empty"/>, omits missing rows, and short-circuits empty inputs.
+    /// </summary>
+    [Test]
+    public async Task GetByIdsSequentialDeduplicatesSkipsEmptyAndOmitsMissingRowsAsync()
+    {
+        var repoProvider = new TestCachingRepositoryProvider(NullLoggerFactory.Instance);
+        var id1 = Guid.NewGuid();
+        var id2 = Guid.NewGuid();
+        var missingId = Guid.NewGuid();
+        var entity1 = new GameClientDefinition { Id = id1, Description = "Client-1" };
+        var entity2 = new GameClientDefinition { Id = id2, Description = "Client-2" };
+
+        var entities = new Dictionary<Guid, GameClientDefinition>
+        {
+            [id1] = entity1,
+            [id2] = entity2,
+        };
+
+        var repo = new SequentialFallbackStubRepository<GameClientDefinition>(
+            repoProvider,
+            NullLoggerFactory.Instance,
+            (id, _) => ValueTask.FromResult(entities.GetValueOrDefault(id)));
+
+        var emptyResult = await repo.GetByIdsAsync(Array.Empty<Guid>());
+        var onlyEmptyGuidResult = await repo.GetByIdsAsync([Guid.Empty, Guid.Empty]);
+
+        Assert.That(emptyResult, Is.Empty);
+        Assert.That(onlyEmptyGuidResult, Is.Empty);
+        Assert.That(repo.RequestedIds, Is.Empty);
+
+        var result = await repo.GetByIdsAsync([Guid.Empty, id1, missingId, id1, id2, Guid.Empty, id2, missingId]);
+
+        Assert.That(repo.RequestedIds, Is.EqualTo(new[] { id1, missingId, id2 }));
+        Assert.That(result.Count, Is.EqualTo(2));
+        Assert.That(result[id1], Is.SameAs(entity1));
+        Assert.That(result[id2], Is.SameAs(entity2));
+        Assert.That(result.ContainsKey(missingId), Is.False);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="GenericRepositoryBase{T}.GetByIdsSequentialAsync"/> propagates exceptions
+    /// and cancellation from <see cref="GenericRepositoryBase{T}.GetByIdAsync"/> without swallowing them.
+    /// </summary>
+    [Test]
+    public void GetByIdsSequentialPropagatesExceptionsAndCancellation()
+    {
+        var repoProvider = new TestCachingRepositoryProvider(NullLoggerFactory.Instance);
+        var id1 = Guid.NewGuid();
+        var id2 = Guid.NewGuid();
+        var id3 = Guid.NewGuid();
+
+        var throwingRepo = new SequentialFallbackStubRepository<GameClientDefinition>(
+            repoProvider,
+            NullLoggerFactory.Instance,
+            (id, _) => id == id2
+                ? throw new InvalidOperationException("boom")
+                : ValueTask.FromResult<GameClientDefinition?>(new GameClientDefinition { Id = id }));
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await throwingRepo.GetByIdsAsync([id1, id2, id3]));
+        Assert.That(ex?.Message, Is.EqualTo("boom"));
+        Assert.That(throwingRepo.RequestedIds, Is.EqualTo(new[] { id1, id2 }));
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var cancelingRepo = new SequentialFallbackStubRepository<GameClientDefinition>(
+            repoProvider,
+            NullLoggerFactory.Instance,
+            (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return ValueTask.FromResult<GameClientDefinition?>(null);
+            });
+
+        Assert.ThrowsAsync<OperationCanceledException>(
+            async () => await cancelingRepo.GetByIdsAsync([id1, id2], cts.Token));
+        Assert.That(cancelingRepo.RequestedIds, Is.EqualTo(new[] { id1 }));
+    }
+
+    /// <summary>
+    /// Verifies that JSON repositories delegating to <see cref="GenericRepositoryBase{T}.GetByIdsSequentialAsync"/>
+    /// return an empty dictionary without touching a database context when given empty or <see cref="Guid.Empty"/> inputs.
+    /// </summary>
+    [Test]
+    public async Task JsonRepositoriesGetByIdsShortCircuitEmptyInputsAsync()
+    {
+        var repoProvider = new TestCachingRepositoryProvider(NullLoggerFactory.Instance);
+        var accountRepo = new AccountRepository(repoProvider, NullLoggerFactory.Instance);
+        var configRepo = new GameConfigurationRepository(repoProvider, NullLoggerFactory.Instance, null);
+        var cachingConfigRepo = new CachingGameConfigurationRepository(repoProvider, NullLoggerFactory.Instance);
+
+        Guid[] emptyInputs = [Guid.Empty, Guid.Empty];
+
+        Assert.That(await accountRepo.GetByIdsAsync(Array.Empty<Guid>()), Is.Empty);
+        Assert.That(await accountRepo.GetByIdsAsync(emptyInputs), Is.Empty);
+        Assert.That(await configRepo.GetByIdsAsync(Array.Empty<Guid>()), Is.Empty);
+        Assert.That(await configRepo.GetByIdsAsync(emptyInputs), Is.Empty);
+        Assert.That(await cachingConfigRepo.GetByIdsAsync(Array.Empty<Guid>()), Is.Empty);
+        Assert.That(await cachingConfigRepo.GetByIdsAsync(emptyInputs), Is.Empty);
+    }
+
+    /// <summary>
     /// Verifies that <see cref="GenericRepositoryBase{T}.DeleteAsync(Guid)"/> opens a single context
     /// and does not hydrate dependent graphs.
     /// </summary>
@@ -563,6 +667,36 @@ public class BatchRepositoryLoadingTests
                 definition.ServerConfiguration = await this.RepositoryProvider.GetRepository<GameServerConfiguration>()!
                     .GetByIdAsync(definition.ServerConfigurationId.Value, cancellationToken).ConfigureAwait(false);
             }
+        }
+    }
+
+    private sealed class SequentialFallbackStubRepository<T> : CachingGenericRepository<T>
+        where T : class
+    {
+        private readonly Func<Guid, CancellationToken, ValueTask<T?>> _loadById;
+
+        public SequentialFallbackStubRepository(
+            IContextAwareRepositoryProvider repositoryProvider,
+            Microsoft.Extensions.Logging.ILoggerFactory loggerFactory,
+            Func<Guid, CancellationToken, ValueTask<T?>> loadById)
+            : base(repositoryProvider, loggerFactory)
+        {
+            this._loadById = loadById;
+        }
+
+        public List<Guid> RequestedIds { get; } = new();
+
+        public override ValueTask<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            this.RequestedIds.Add(id);
+            return this._loadById(id, cancellationToken);
+        }
+
+        public override ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsAsync(
+            IReadOnlyCollection<Guid> ids,
+            CancellationToken cancellationToken = default)
+        {
+            return this.GetByIdsSequentialAsync(ids, cancellationToken);
         }
     }
 
