@@ -52,6 +52,7 @@ void ReleaseTerrainBuckets();
 void PrepareTerrainWind();
 float TerrainWindAtColumn(int column, bool forWater = false);
 TerrainVisibility::Padding GrassPadding();
+void InvalidateGrassPaddingCache();
 #ifdef _EDITOR
 void RenderTileGridDebugIfEnabled();
 #endif

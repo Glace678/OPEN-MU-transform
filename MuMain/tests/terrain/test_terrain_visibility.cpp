@@ -243,10 +243,88 @@ void TestAnimation()
             "continuous wind across old wrap");
     std::cout << "30/60/144/240 FPS: 50 fixed ripple ticks in 2 s, identical ripple grid / wind / scroll\n";
 }
+
+void TestGrassPaddingCache()
+{
+    // Matches _TextureIndex.h: BITMAP_MAPGRASS_BEGIN=30286, BITMAP_MAPGRASS=30287,
+    // BITMAP_MAPGRASS_END=30316 (30 slots), BITMAP_WATER=30318, BITMAP_SKIN=30501.
+    constexpr int mapGrassBegin = 30286;
+    constexpr int mapGrass = 30287;
+    constexpr int mapGrassEnd = mapGrassBegin + 30;
+    constexpr int waterSlot = 30318;
+    constexpr int skinSlot = 30501;
+    constexpr int grassSlotCount = mapGrassEnd - mapGrass;
+
+    std::array<float, 320> slotHeights{};
+    const auto slotIndex = [](int slot) { return slot - mapGrass; };
+    slotHeights[slotIndex(mapGrass)] = 64.f;
+    slotHeights[slotIndex(mapGrass + 1)] = 48.f;
+    slotHeights[slotIndex(mapGrassEnd)] = 512.f;
+    slotHeights[slotIndex(waterSlot)] = 256.f;
+    slotHeights[slotIndex(skinSlot)] = 512.f;
+
+    int lookupCount = 0;
+    int maxQueriedSlot = -1;
+    const auto lookup = [&](int slot) -> float {
+        ++lookupCount;
+        if (slot > maxQueriedSlot)
+            maxQueriedSlot = slot;
+        const int idx = slotIndex(slot);
+        if (idx < 0 || idx >= static_cast<int>(slotHeights.size()))
+            return 0.f;
+        return slotHeights[idx];
+    };
+
+    Render::Terrain::GrassPaddingCache cache;
+    const float initialHeight = cache.MaxHeight(0, mapGrass, mapGrassEnd, lookup);
+    Require(initialHeight == 128.f, "grass padding stays bounded to BITMAP_MAPGRASS slots");
+    Require(lookupCount == grassSlotCount, "initial scan checks only valid grass slots");
+    Require(maxQueriedSlot == mapGrassEnd - 1, "scan never aliases BITMAP_MAPGRASS_END or water/player slots");
+
+    // Steady-state frame hits the cache with zero bitmap lookups.
+    const float cachedHeight = cache.MaxHeight(0, mapGrass, mapGrassEnd, lookup);
+    Require(cachedHeight == 128.f, "cached grass height is preserved on same world");
+    Require(lookupCount == grassSlotCount, "cached grass padding performs zero per-frame lookups");
+
+    // Switching active world invalidates the cache and picks up replacement/HD grass heights.
+    slotHeights[slotIndex(mapGrass + 2)] = 192.f;
+    const float switchedHeight = cache.MaxHeight(3, mapGrass, mapGrassEnd, lookup);
+    Require(switchedHeight == 384.f, "map switch invalidates cache and reflects tall/HD grass");
+    Require(lookupCount == grassSlotCount * 2, "map switch rescans bounded grass slots once");
+
+    // Explicit invalidation refreshes the cache even when staying on the same world.
+    slotHeights[slotIndex(mapGrass + 2)] = 96.f;
+    cache.Invalidate();
+    const float reloadedHeight = cache.MaxHeight(3, mapGrass, mapGrassEnd, lookup);
+    Require(reloadedHeight == 192.f, "explicit invalidation refreshes grass height on same world");
+    Require(lookupCount == grassSlotCount * 3, "explicit invalidation rescans bounded grass slots once");
+
+    // Maps without grass textures safely cache 0.f with no subsequent lookups.
+    slotHeights[slotIndex(mapGrass)] = 0.f;
+    slotHeights[slotIndex(mapGrass + 1)] = 0.f;
+    slotHeights[slotIndex(mapGrass + 2)] = 0.f;
+    const float emptyHeight = cache.MaxHeight(10, mapGrass, mapGrassEnd, lookup);
+    Require(emptyHeight == 0.f, "map without grass textures returns zero vertical padding");
+    Require(cache.MaxHeight(10, mapGrass, mapGrassEnd, lookup) == 0.f, "zero grass height stays cached");
+    Require(lookupCount == grassSlotCount * 4, "zero grass height avoids per-frame rescanning");
+
+    // Low-angle camera visibility check: bounded padAbove (128) visits fewer tiles than aliased bloat (1024).
+    Grid flatGrid;
+    const auto projection = Perspective(16.f / 9.f, 0.78f, 100.f, 3600.f, 0.f);
+    const auto lowAngleView = Look({12800., 12800., 180.}, 0.65, -0.05);
+    TerrainVisibility visibility;
+    const int boundedTiles = CheckMap(visibility, flatGrid, projection, lowAngleView, {50.f, 10.f, 128.f}, 0.f);
+    const int bloatedTiles = CheckMap(visibility, flatGrid, projection, lowAngleView, {50.f, 10.f, 1024.f}, 0.f);
+    Require(boundedTiles > 0 && boundedTiles < bloatedTiles,
+            "bounded grass padding yields tighter visible tile counts than aliased 1024-unit height");
+    std::cout << "Grass padding cache: slots=" << grassSlotCount << ", boundedTiles=" << boundedTiles
+              << ", bloatedTiles=" << bloatedTiles << '\n';
+}
 } // namespace
 
 int main()
 {
     TestFrusta();
     TestAnimation();
+    TestGrassPaddingCache();
 }

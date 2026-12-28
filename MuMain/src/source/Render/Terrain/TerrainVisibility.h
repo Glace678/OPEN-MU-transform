@@ -189,4 +189,35 @@ private:
                 {x1 * tileSize, y1 * tileSize + pad.y, heights.high + pad.above}};
     }
 };
+
+// Caches maximum grass height across [slotBegin, slotEnd) until invalidated or active world changes.
+class GrassPaddingCache
+{
+public:
+    void Invalidate() noexcept { dirty_ = true; }
+
+    template<class LookupHeight>
+    float MaxHeight(int activeWorld, int slotBegin, int slotEnd, const LookupHeight& lookupHeight)
+    {
+        if (!dirty_ && activeWorld == cachedWorld_)
+            return cachedMaxHeight_;
+
+        float maxHeight = 0.f;
+        for (int slot = slotBegin; slot < slotEnd; ++slot)
+        {
+            const float textureHeight = lookupHeight(slot);
+            if (textureHeight > 0.f)
+                maxHeight = std::max(maxHeight, textureHeight * 2.f);
+        }
+        cachedMaxHeight_ = maxHeight;
+        cachedWorld_ = activeWorld;
+        dirty_ = false;
+        return cachedMaxHeight_;
+    }
+
+private:
+    float cachedMaxHeight_ = 0.f;
+    int cachedWorld_ = -1;
+    bool dirty_ = true;
+};
 }
