@@ -92,3 +92,60 @@ TEST_CASE("skipped or interstitial frames cannot consume a screenshot before the
     CHECK(saved == 37);
     CHECK(passes == 2);
 }
+
+TEST_CASE("Same-frame byte-identical uniform update skips before growing a full segment")
+{
+    constexpr std::array<unsigned char, 16> kPayload{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    constexpr std::uint64_t                 kFrameIndex  = 42;
+    constexpr std::size_t                   kSegmentSize = 256;
+    std::size_t                             writeOffset  = kSegmentSize; // segment is already full
+    int                                     growCalls    = 0;
+
+    const RHI::Detail::UniformRingSkipState state{
+        7,
+        false,
+        kFrameIndex,
+        kPayload.data(),
+        kPayload.size(),
+    };
+
+    const bool skipped = RHI::Detail::CanSkipUniformUpload(state, kFrameIndex, kPayload.data(), kPayload.size());
+    if (!skipped && writeOffset + kPayload.size() > kSegmentSize)
+        ++growCalls;
+
+    CHECK(skipped);
+    CHECK(growCalls == 0);
+}
+
+TEST_CASE("Uniform dirty skip rejects cross-frame, changed payload, missing buffer, and pending replacement")
+{
+    constexpr std::array<unsigned char, 8> kCached{10, 20, 30, 40, 50, 60, 70, 80};
+    constexpr std::array<unsigned char, 8> kChanged{10, 20, 30, 40, 50, 60, 70, 81};
+    constexpr std::array<unsigned char, 4> kShorter{10, 20, 30, 40};
+    constexpr std::uint64_t                kFrameIndex = 9;
+
+    const RHI::Detail::UniformRingSkipState validState{
+        12,
+        false,
+        kFrameIndex,
+        kCached.data(),
+        kCached.size(),
+    };
+
+    CHECK(RHI::Detail::CanSkipUniformUpload(validState, kFrameIndex, kCached.data(), kCached.size()));
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(validState, kFrameIndex + 1, kCached.data(), kCached.size()));
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(validState, kFrameIndex, kChanged.data(), kChanged.size()));
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(validState, kFrameIndex, kShorter.data(), kShorter.size()));
+
+    RHI::Detail::UniformRingSkipState noBuffer = validState;
+    noBuffer.bufferId                          = 0;
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(noBuffer, kFrameIndex, kCached.data(), kCached.size()));
+
+    RHI::Detail::UniformRingSkipState pendingReplace = validState;
+    pendingReplace.replaceBeforeWrite                = true;
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(pendingReplace, kFrameIndex, kCached.data(), kCached.size()));
+
+    const RHI::Detail::UniformRingSkipState emptyState{12, false, kFrameIndex, nullptr, 0};
+    CHECK(RHI::Detail::CanSkipUniformUpload(emptyState, kFrameIndex, nullptr, 0));
+    CHECK_FALSE(RHI::Detail::CanSkipUniformUpload(validState, kFrameIndex, nullptr, kCached.size()));
+}

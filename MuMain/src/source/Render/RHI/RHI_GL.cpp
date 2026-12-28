@@ -739,14 +739,10 @@ void GrowRing(UboRing& ring, GLsizeiptr newSegmentSize)
         ring.fence[s] = nullptr;
 
     // GLP-10 shadow state describes a range inside the buffer we just destroyed, so it must
-    // NOT survive a growth. UpdateUniformBlock calls EnsureRingCapacity() (which lands here)
-    // BEFORE its content dirty-check -- without this reset, a same-frame byte-identical
-    // update immediately after a growth would take the skip path and return early, skipping
-    // both the write and the glBindBufferRange. The new buffer has never been written and
-    // deleting the old one unbound it, so that slot would read an unbound/stale UBO for the
-    // rest of the frame. Both halves of that sequence are ordinary: warm-up growth is
-    // expected (see EnsureRingCapacity), and byte-identical successive uploads are exactly
-    // what GLP-10 exists to skip (BMDFlagsCB, body + armor pieces).
+    // NOT survive a growth or replacement. UpdateUniformBlock checks the dirty cache before
+    // EnsureRingCapacity() to avoid growing on duplicate same-frame writes, but any path that
+    // does grow or replace storage (first use, sync-failure replacement, or real overflow)
+    // allocates an unwritten buffer and unbinds the old one, so cached bytes must be cleared.
     ring.lastBytes.clear();
     ring.lastOffset     = -1;
     ring.lastFrameIndex = UINT64_MAX;
@@ -901,16 +897,27 @@ void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
         return;
     const int bindingSlot = it->second;
 
+    // GLP-10: skip growth, write, and bind when this live slot already uploaded
+    // identical bytes earlier this frame and does not require buffer replacement.
+    if (auto ringIt = g_UboRings.find(bindingSlot); ringIt != g_UboRings.end())
+    {
+        const UboRing& existing = ringIt->second;
+        const RHI::Detail::UniformRingSkipState skipState{
+            static_cast<std::uint32_t>(existing.bufferId),
+            existing.replaceBeforeWrite,
+            existing.lastFrameIndex,
+            existing.lastBytes.data(),
+            existing.lastBytes.size(),
+        };
+        if (RHI::Detail::CanSkipUniformUpload(skipState, g_UboFrameIndex, data, sizeBytes))
+        {
+            FrameProfiler::CountSkip(FrameProfiler::Counter::UboSkips);
+            return;
+        }
+    }
+
     const GLsizeiptr alignedSize = AlignUp((GLsizeiptr)sizeBytes, (GLsizeiptr)g_Caps.uboOffsetAlignment);
     UboRing&         ring        = EnsureRingCapacity(bindingSlot, alignedSize);
-
-    // GLP-10: skip write and bind when this slot uploaded identical bytes earlier this frame.
-    if (ring.lastFrameIndex == g_UboFrameIndex && ring.lastBytes.size() == sizeBytes &&
-        memcmp(ring.lastBytes.data(), data, sizeBytes) == 0)
-    {
-        FrameProfiler::CountSkip(FrameProfiler::Counter::UboSkips);
-        return;
-    }
 
     GLsizeiptr writeOffset = ring.currentSegment * ring.segmentSize + ring.writeOffset;
     assert(writeOffset % g_Caps.uboOffsetAlignment == 0 && "GLP-09: UBO ring offset misaligned");
