@@ -6,6 +6,7 @@
 #include "Families/ModelMotion.h"
 #include "Families/ModelBirth.h"
 #include "EffectPools.h"
+#include "EffectSlotReset.h"
 #include "EffectStep.h"
 #include "OwnerLease.h"
 #include "EffectPresentation.h"
@@ -499,6 +500,8 @@ static void InitializeModelFields(OBJECT* o, int Type, const float* Position, co
                                   int SubType, OBJECT* Owner, short PKKey, WORD SkillIndex, WORD Skill,
                                   WORD SkillSerialNum, float Scale, short sTargetIndex)
 {
+    Render::Effects::ResetReusedModelFields(*o);
+
     // Values read by generic movement/rendering before any subtype-specific assignment.
     o->Visible                 = true;
     o->m_bRenderAfterCharacter = false;

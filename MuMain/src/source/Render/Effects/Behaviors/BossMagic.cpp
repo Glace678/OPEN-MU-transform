@@ -945,7 +945,7 @@ bool Move_MODEL_CUNDUN_GHOST(OBJECT* o, int index, float Luminosity)
         }
         else
         {
-            o->Owner = NULL;
+            BindEffectOwner(o, nullptr);
         }
     }
     else if (o->AnimationFrame > 6.0f)
