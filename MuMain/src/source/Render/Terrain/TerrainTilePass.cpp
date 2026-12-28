@@ -42,16 +42,10 @@
 // branch's `TerrainShader::Instance().IsCreated()` guard) -- untouched by this change.
 struct TerrainDrawBucket
 {
-    GLuint texBase        = 0;
-    GLuint texOverlay     = 0;
-    bool   baseIsWater    = false;
-    bool   overlayIsWater = false;
+    Render::Terrain::TileBucketKey key;
     // Per-texture UV scale (upstream c6603879, merged 2026-08-12). Carried on the bucket rather
-    // than applied per tile because GLP-16 moved the draw out of the tile walk. This is safe
-    // without widening the bucket key: the scale is derived purely from the two bound textures'
-    // dimensions, so it is a pure function of (texBase, texOverlay) -- every tile landing in a
-    // given bucket necessarily computes the identical value. If a future change ever derives it
-    // from anything tile-local, it must become part of the key instead.
+    // than applied per tile because GLP-16 moved the draw out of the tile walk. Both texture IDs
+    // and overlayDensity are part of key so compact-water tiles never collide with standard tiles.
     float               baseUVScale[2]    = {0.01f, 0.01f};
     float               overlayUVScale[2] = {0.01f, 0.01f};
     std::vector<GLuint> indices;  // 2 triangles (6 indices) appended per gathered tile
@@ -83,22 +77,18 @@ static std::vector<TerrainFlushRange> g_TerrainFlushRanges;
 
 static RHI::BufferHandle g_TerrainDynamicEBO;
 
-static TerrainDrawBucket& GetTerrainBucket(GLuint texBase, GLuint texOverlay, bool baseIsWater, bool overlayIsWater)
+static TerrainDrawBucket& GetTerrainBucket(const Render::Terrain::TileBucketKey& key)
 {
     for (int i = 0; i < g_TerrainBucketCount; i++)
     {
         TerrainDrawBucket& b = g_TerrainBuckets[i];
-        if (b.texBase == texBase && b.texOverlay == texOverlay && b.baseIsWater == baseIsWater &&
-            b.overlayIsWater == overlayIsWater)
+        if (b.key == key)
             return b;
     }
     if (g_TerrainBucketCount >= (int)g_TerrainBuckets.size())
         g_TerrainBuckets.emplace_back();
     TerrainDrawBucket& b = g_TerrainBuckets[g_TerrainBucketCount++];
-    b.texBase            = texBase;
-    b.texOverlay         = texOverlay;
-    b.baseIsWater        = baseIsWater;
-    b.overlayIsWater     = overlayIsWater;
+    b.key                = key;
     b.indices.clear();
     return b;
 }
@@ -162,14 +152,15 @@ void Render::Terrain::FlushTerrainBuckets()
     {
         TerrainDrawBucket& b = g_TerrainBuckets[range.bucketIndex];
 
-        TerrainShader::Instance().SetBaseTexture(b.texBase);
-        TerrainShader::Instance().SetOverlayTexture(b.texOverlay);
+        TerrainShader::Instance().SetBaseTexture(b.key.texBase);
+        TerrainShader::Instance().SetOverlayTexture(b.key.texOverlay);
         // Upstream c6603879's per-texture UV scale, applied once per bucket instead of once per
         // tile -- see the gather site and TerrainDrawBucket for why bucket granularity is exact
         // here rather than an approximation. Dirty-checked inside SetUVScale().
         TerrainShader::Instance().SetUVScale(b.baseUVScale[0], b.baseUVScale[1], b.overlayUVScale[0],
                                              b.overlayUVScale[1]);
-        TerrainShader::Instance().SetWaterFlags(b.baseIsWater, b.overlayIsWater);
+        TerrainShader::Instance().SetWaterFlags(b.key.baseIsWater, b.key.overlayIsWater);
+        TerrainShader::Instance().SetOverlayBlendMode(b.key.additiveOverlay);
         TerrainShader::Instance().SyncAlphaRef();
 
         RHI::DrawIndexed(RHI::Topology::TriangleList, (uint32_t)range.indexCount,
@@ -211,23 +202,29 @@ void EmitCrywolfSplash(float xf, float yf, int texture, bool allCornersOpaque)
     }
 }
 
-std::optional<Render::Terrain::TileUvLayer> ReadShaderTileLayer(int texture, bool scrollWater)
+std::optional<Render::Terrain::TileUvLayer> ReadShaderTileLayer(
+    int texture, bool scrollWater, Render::Terrain::TileUvDensity density = Render::Terrain::TileUvDensity::Standard)
 {
     using namespace Render::Terrain;
     const auto* bitmap = Bitmaps.FindTexture(BITMAP_MAPTILE + texture);
     if (bitmap == nullptr)
         return std::nullopt;
-    const auto scale = MeasureTileUv(bitmap->TextureNumber, bitmap->Width, bitmap->Height, TileUvDensity::Standard);
+    const auto scale = MeasureTileUv(bitmap->TextureNumber, bitmap->Width, bitmap->Height, density);
     if (!scale)
         return std::nullopt;
     return TileUvLayer{bitmap->TextureNumber, *scale, scrollWater};
 }
 
-void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers)
+void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers,
+                             Render::Terrain::TileUvDensity       overlayDensity,
+                             bool                                 additiveOverlay)
 {
-    const auto& base = layers.base;
+    const auto& base    = layers.base;
     const auto& overlay = layers.overlay;
-    auto& bucket = GetTerrainBucket(base.texture, overlay.texture, base.scrollWater, overlay.scrollWater);
+    const Render::Terrain::TileBucketKey key{
+        base.texture, overlay.texture, base.scrollWater, overlay.scrollWater, overlayDensity, additiveOverlay,
+    };
+    auto& bucket = GetTerrainBucket(key);
     // Two static VBO triangles keep their winding. Shader positions are in world units.
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex1));
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex2));
@@ -235,8 +232,8 @@ void AppendShaderTerrainTile(const Render::Terrain::TileUvLayers& layers)
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex1));
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex3));
     bucket.indices.push_back(static_cast<GLuint>(TerrainIndex4));
-    bucket.baseUVScale[0] = base.scale.u / TERRAIN_SCALE;
-    bucket.baseUVScale[1] = base.scale.v / TERRAIN_SCALE;
+    bucket.baseUVScale[0]    = base.scale.u / TERRAIN_SCALE;
+    bucket.baseUVScale[1]    = base.scale.v / TERRAIN_SCALE;
     bucket.overlayUVScale[0] = overlay.scale.u / TERRAIN_SCALE;
     bucket.overlayUVScale[1] = overlay.scale.v / TERRAIN_SCALE;
 }
@@ -245,58 +242,41 @@ void QueueShaderTerrainTile(float xf, float yf, int xi, int yi)
 {
     if (xi < 0 || xi >= TERRAIN_SIZE - 1 || yi < 0 || yi >= TERRAIN_SIZE - 1)
         return;
-    int        tex1         = TerrainMappingLayer1[TerrainIndex1];
-    int        tex2         = TerrainMappingLayer2[TerrainIndex1];
-    const int  originalTex1 = tex1;
-    const int  originalTex2 = tex2;
+    const int  originalTex1     = TerrainMappingLayer1[TerrainIndex1];
+    const int  originalTex2     = TerrainMappingLayer2[TerrainIndex1];
     const bool allCornersOpaque = AllTerrainCornersOpaque();
-
-    // A fully opaque second layer uses no scrolling base texture.
-    const bool baseIsWater =
-        !allCornersOpaque &&
-        (originalTex1 == 5 || (originalTex1 == 11 && (gMapManager.IsPKField() || IsDoppelGanger2())));
+    const bool anyCornerAlpha   = AnyTerrainCornerHasAlpha();
 
     EmitCrywolfSplash(xf, yf, originalTex1, allCornersOpaque);
 
-    // TASK-30 phase 1: Atlans/Doppelganger3 substitute the overlay with animated water
-    // whenever this tile's Layer2 is water - ported from the legacy overlay-blend special
-    // case (RenderTerrainFace, non-VBO branch). Applied before the alpha collapse below so
-    // both a full-Layer2 tile and a partially-blended tile correctly show animated water.
-    // Legacy passes Water=false explicitly for this case - the animation comes from
-    // WaterTextureNumber cycling which static bitmap is bound, not UV scroll - so
-    // overlayIsWater stays false here (no phase-2 scroll needed on top).
-    bool overlayIsWater;
-    if ((gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3()) && originalTex2 == 5)
-    {
-        tex2           = BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber;
-        overlayIsWater = false;
-    }
-    else
-    {
-        // TASK-30 phase 2: generic alpha-blend overlay path. Legacy's Water flag for this
-        // pass carries over from the base's value and is only cleared if the overlay's own
-        // texture isn't water (ZzzLodTerrain.cpp ~1794-1798) - i.e. both layers must be
-        // water for the overlay pass to animate.
-        overlayIsWater = baseIsWater && (originalTex2 == 5);
-    }
+    const Render::Terrain::ShaderTileMaterialInput input{
+        originalTex1,
+        originalTex2,
+        allCornersOpaque,
+        anyCornerAlpha,
+        gMapManager.WorldActive == WD_7ATLANSE || IsDoppelGanger3(),
+        gMapManager.IsPKField() || IsDoppelGanger2(),
+        BITMAP_WATER - BITMAP_MAPTILE + WaterTextureNumber,
+    };
+    const auto plan = Render::Terrain::PlanShaderTileMaterial(input);
 
-    if (allCornersOpaque)
-    {
-        tex1 = tex2;
-    }
-    else if (TerrainMappingAlpha[TerrainIndex1] <= 0.f && TerrainMappingAlpha[TerrainIndex2] <= 0.f &&
-             TerrainMappingAlpha[TerrainIndex3] <= 0.f && TerrainMappingAlpha[TerrainIndex4] <= 0.f)
-    {
-        tex2 = tex1;
-    }
+    const auto base = ReadShaderTileLayer(plan.baseTexture, plan.baseIsWater);
+    const bool reuseBase =
+        plan.overlayTexture == plan.baseTexture && plan.overlayDensity == Render::Terrain::TileUvDensity::Standard;
+    auto overlay = reuseBase
+                       ? base
+                       : ReadShaderTileLayer(plan.overlayTexture, plan.overlayIsWater, plan.overlayDensity);
+    if (overlay && reuseBase)
+        overlay->scrollWater = plan.overlayIsWater;
 
-    const auto base = ReadShaderTileLayer(tex1, baseIsWater);
-    auto overlay = tex2 == tex1 ? base : ReadShaderTileLayer(tex2, overlayIsWater);
-    if (overlay && tex1 == tex2)
-        overlay->scrollWater = overlayIsWater;
     const auto layers = Render::Terrain::ResolveTileUvLayers(base, overlay);
-    if (layers)
-        AppendShaderTerrainTile(*layers);
+    if (!layers)
+        return;
+
+    const auto overlayDensity =
+        overlay ? plan.overlayDensity : Render::Terrain::TileUvDensity::Standard;
+    const bool additiveOverlay = plan.additiveOverlay && base.has_value() && overlay.has_value();
+    AppendShaderTerrainTile(*layers, overlayDensity, additiveOverlay);
 }
 
 void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)

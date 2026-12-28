@@ -147,6 +147,7 @@ in float v_Alpha;
 
 uniform sampler2D u_BaseTex;
 uniform sampler2D u_OverlayTex;
+uniform int u_AdditiveOverlay;
 // Fixed-function alpha test threshold (DXP-01), mirrored from glAlphaFunc/GL_ALPHA_TEST state.
 // -1.0 means alpha test is disabled (no discard); otherwise the GL_GREATER reference value.
 uniform float u_AlphaRef;
@@ -156,7 +157,14 @@ out vec4 FragColor;
 void main() {
     vec4 texBase = texture(u_BaseTex, v_UVBase);
     vec4 texOverlay = texture(u_OverlayTex, v_UVOverlay);
-    vec4 blendedTex = mix(texBase, texOverlay, clamp(v_Alpha, 0.0, 1.0));
+    float overlayAlpha = clamp(v_Alpha, 0.0, 1.0);
+    if (u_AdditiveOverlay == 1) {
+        if (u_AlphaRef >= 0.0 && texBase.a <= u_AlphaRef) discard;
+        FragColor = vec4(texBase.rgb * v_Light + texOverlay.rgb * overlayAlpha, texBase.a);
+        return;
+    }
+
+    vec4 blendedTex = mix(texBase, texOverlay, overlayAlpha);
 
     // <= matches GL_GREATER exactly (fixed-function alpha test passes when a > ref).
     if (u_AlphaRef >= 0.0 && blendedTex.a <= u_AlphaRef) discard;
@@ -282,9 +290,10 @@ void TerrainShader::InitializeUniforms()
     m_LocBaseTex        = fn_glGetUniformLocation(m_Program, "u_BaseTex");
     m_LocOverlayTex     = fn_glGetUniformLocation(m_Program, "u_OverlayTex");
     m_LocWaterMove      = fn_glGetUniformLocation(m_Program, "u_WaterMove");
-    m_LocBaseIsWater    = fn_glGetUniformLocation(m_Program, "u_BaseIsWater");
-    m_LocOverlayIsWater = fn_glGetUniformLocation(m_Program, "u_OverlayIsWater");
-    m_LocAlphaRef       = fn_glGetUniformLocation(m_Program, "u_AlphaRef");
+    m_LocBaseIsWater     = fn_glGetUniformLocation(m_Program, "u_BaseIsWater");
+    m_LocOverlayIsWater  = fn_glGetUniformLocation(m_Program, "u_OverlayIsWater");
+    m_LocAdditiveOverlay = fn_glGetUniformLocation(m_Program, "u_AdditiveOverlay");
+    m_LocAlphaRef        = fn_glGetUniformLocation(m_Program, "u_AlphaRef");
     m_LocBaseUVScale    = fn_glGetUniformLocation(m_Program, "u_BaseUVScale");
     m_LocOverlayUVScale = fn_glGetUniformLocation(m_Program, "u_OverlayUVScale");
 
@@ -315,6 +324,11 @@ void TerrainShader::InitializeUniforms()
         fn_glUniform1i(m_LocOverlayIsWater, 0);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
     }
+    if (m_LocAdditiveOverlay != -1)
+    {
+        fn_glUniform1i(m_LocAdditiveOverlay, 0);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    }
     if (m_LocAlphaRef != -1)
     {
         fn_glUniform1f(m_LocAlphaRef, -1.0f);
@@ -323,8 +337,9 @@ void TerrainShader::InitializeUniforms()
     m_LastAlphaRef = -1.0f;
     // GLP-04: reset to "unset", not 0 -- even though the default upload above sends 0/0, the
     // sentinel must not assume it always precedes the first real SetWaterFlags() call.
-    m_LastBaseIsWater    = -1;
-    m_LastOverlayIsWater = -1;
+    m_LastBaseIsWater     = -1;
+    m_LastOverlayIsWater  = -1;
+    m_LastAdditiveOverlay = -1;
 
     // Standard 64px-tile scale (64/64/TERRAIN_SCALE = 0.01) as a sane pre-first-draw default;
     // every real tile draw overwrites this via SetUVScale() before use.
@@ -431,6 +446,17 @@ void TerrainShader::SetWaterFlags(bool baseIsWater, bool overlayIsWater)
         fn_glUniform1i(m_LocOverlayIsWater, overlay);
         FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
         m_LastOverlayIsWater = overlay;
+    }
+}
+
+void TerrainShader::SetOverlayBlendMode(bool additiveOverlay)
+{
+    const int mode = additiveOverlay ? 1 : 0;
+    if (m_LocAdditiveOverlay != -1 && fn_glUniform1i && mode != m_LastAdditiveOverlay)
+    {
+        fn_glUniform1i(m_LocAdditiveOverlay, mode);
+        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+        m_LastAdditiveOverlay = mode;
     }
 }
 

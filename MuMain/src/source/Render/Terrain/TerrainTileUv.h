@@ -49,4 +49,71 @@ struct TileUvLayers
     // Sampling the surviving layer twice preserves coverage across all vertex alphas.
     return TileUvLayers{base ? *base : *overlay, overlay ? *overlay : *base};
 }
+
+struct TileBucketKey
+{
+    std::uint32_t texBase = 0;
+    std::uint32_t texOverlay = 0;
+    bool baseIsWater = false;
+    bool overlayIsWater = false;
+    TileUvDensity overlayDensity = TileUvDensity::Standard;
+    bool additiveOverlay = false;
+
+    bool operator==(const TileBucketKey& other) const = default;
+};
+
+struct ShaderTileMaterialInput
+{
+    int layer1 = 0;
+    int layer2 = 0;
+    bool allCornersOpaque = false;
+    bool anyCornerHasAlpha = false;
+    bool isAtlansWaterMap = false;
+    bool isLavaWaterMap = false;
+    int atlansWaterTexture = 0;
+};
+
+struct ShaderTileMaterialPlan
+{
+    int baseTexture = 0;
+    int overlayTexture = 0;
+    bool baseIsWater = false;
+    bool overlayIsWater = false;
+    TileUvDensity overlayDensity = TileUvDensity::Standard;
+    bool additiveOverlay = false;
+};
+
+[[nodiscard]] inline ShaderTileMaterialPlan PlanShaderTileMaterial(const ShaderTileMaterialInput& input)
+{
+    ShaderTileMaterialPlan plan{};
+    plan.baseTexture = input.layer1;
+    plan.overlayTexture = input.layer2;
+    plan.baseIsWater = !input.allCornersOpaque &&
+                       (input.layer1 == 5 || (input.layer1 == 11 && input.isLavaWaterMap));
+
+    const bool atlansWaterOverlay = input.isAtlansWaterMap && input.layer2 == 5 && input.anyCornerHasAlpha;
+    if (atlansWaterOverlay)
+    {
+        // Legacy DrawLegacyTerrainTile draws the seabed first (Layer2 on fully opaque corners, Layer1
+        // otherwise) and then overlays animated water with 16-texel compact UVs and additive blending.
+        plan.baseTexture = input.allCornersOpaque ? input.layer2 : input.layer1;
+        plan.overlayTexture = input.atlansWaterTexture;
+        plan.overlayIsWater = false;
+        plan.overlayDensity = TileUvDensity::CompactWater;
+        plan.additiveOverlay = true;
+        return plan;
+    }
+
+    plan.overlayIsWater = plan.baseIsWater && (input.layer2 == 5);
+    if (input.allCornersOpaque)
+    {
+        plan.baseTexture = plan.overlayTexture;
+    }
+    else if (!input.anyCornerHasAlpha)
+    {
+        plan.overlayTexture = plan.baseTexture;
+        plan.overlayIsWater = plan.baseIsWater;
+    }
+    return plan;
+}
 }
