@@ -3,6 +3,7 @@
 // 上游：确定性槽回收、重定向以及地图切换。
 // 下游：与游戏共享的 OwnerLease、SlotIndex 和 SampleHand。
 // 不变量：失效后不得读槽；不相关的主角骨骼不能成为回退。
+#include "Render/Effects/ActiveSlots.h"
 #include "Render/Effects/HandAttachment.h"
 #include "Render/Effects/OwnerLease.h"
 #include <array>
@@ -142,6 +143,97 @@ void Cycle(Fixture& f, int i)
     ++f.map;
     ExerciseHand(f, lease, &a.object, false, i);
 }
+
+struct SpawnSlot
+{
+    bool       Live{false};
+    OBJECT*    Owner{};
+    OwnerLease lease{};
+};
+
+struct SpawnRequest
+{
+    Node* owner{};
+    bool  safePositionOnly{false};
+    bool  attachesJoint{false};
+    bool  hasRegistryCreator{false};
+    bool  requiresOwnerForLegacy{false};
+};
+
+template <int Capacity>
+int TrySpawnValidated(Fixture& f, Render::Effects::ActiveSlots<Capacity>& pool, SpawnSlot* slots, double epoch,
+                      SpawnRequest req)
+{
+    Node*      owner = req.owner;
+    OwnerLease capturedLease{Handle(owner), f.map, owner ? f.Stamp(owner) : OwnerStamp{}};
+    if (owner && capturedLease.stamp.kind == AttachmentKind::External && req.safePositionOnly)
+    {
+        owner         = nullptr;
+        capturedLease = OwnerLease{nullptr, f.map, OwnerStamp{}};
+    }
+    if (owner && !capturedLease.stamp.live)
+        return -1;
+    if (capturedLease.stamp.kind == AttachmentKind::Particle ||
+        (capturedLease.stamp.kind == AttachmentKind::Joint && !req.attachesJoint))
+        return -1;
+    if (!req.hasRegistryCreator && owner == nullptr && req.requiresOwnerForLegacy)
+        return -1;
+
+    const int id = pool.Acquire(slots, epoch);
+    if (id < 0)
+        return -1;
+    slots[id].Live  = true;
+    slots[id].Owner = Handle(owner);
+    slots[id].lease = capturedLease;
+    return id;
+}
+
+void VerifyPreAcquireValidationDuringVisit()
+{
+    constexpr int Capacity = 4;
+    Fixture       f;
+    Node          externalOwner{};
+    f.hero.object.live          = true;
+    f.characters[0].object.live = false;
+    f.particles[0].live         = true;
+    f.joints[0].live            = true;
+
+    Render::Effects::ActiveSlots<Capacity> pool;
+    std::array<SpawnSlot, Capacity>        slots{};
+
+    const int seed = TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.owner = &f.hero.object});
+    Check(seed == 0 && pool.Generation(0) == 1);
+
+    int visited = 0;
+    for (int activeId : pool.Visit(slots.data()))
+    {
+        ++visited;
+        if (activeId != seed)
+            continue;
+        // Rejected spawns during Visit must not acquire slots or bump generations.
+        Check(TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.owner = &f.characters[0].object}) == -1);
+        Check(TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.owner = &f.particles[0]}) == -1);
+        Check(TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.owner = &f.joints[0]}) == -1);
+        Check(TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.owner = &externalOwner}) == -1);
+        Check(TrySpawnValidated(f, pool, slots.data(), 1.0, SpawnRequest{.requiresOwnerForLegacy = true}) == -1);
+
+        Check(pool.Generation(0) == 1);
+        for (int s = 1; s < Capacity; ++s)
+            Check(!slots[s].Live && pool.Generation(s) == 0);
+
+        // Full remaining capacity stays available for valid spawns in the same Visit pass.
+        const int s1 = TrySpawnValidated(
+            f, pool, slots.data(), 1.0, SpawnRequest{.owner = &f.joints[0], .attachesJoint = true});
+        const int s2 = TrySpawnValidated(
+            f, pool, slots.data(), 1.0, SpawnRequest{.owner = &externalOwner, .safePositionOnly = true});
+        const int s3 = TrySpawnValidated(
+            f, pool, slots.data(), 1.0, SpawnRequest{.hasRegistryCreator = true, .requiresOwnerForLegacy = true});
+        Check(s1 == 1 && s2 == 2 && s3 == 3);
+        Check(slots[s2].Owner == nullptr);
+        Check(pool.Generation(1) == 1 && pool.Generation(2) == 1 && pool.Generation(3) == 1);
+    }
+    Check(visited == Capacity);
+}
 }
 
 int main()
@@ -150,6 +242,7 @@ int main()
     for (int i = 0; i < 100000; ++i)
         Cycle(f, i);
     Check(f.checked == 300000 && f.probes <= 5000000);
+    VerifyPreAcquireValidationDuringVisit();
     std::cout << "cycles=100000 hand_reads_checked=" << f.checked
               << " stale_reads=0 wrong_hero=0 bounded_pool_comparisons=" << f.probes << '\n';
 }
