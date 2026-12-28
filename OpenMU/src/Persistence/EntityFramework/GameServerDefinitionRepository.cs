@@ -81,77 +81,63 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
         }
     }
 
-    private static async ValueTask<Dictionary<Guid, GameServerConfiguration>> LoadServerConfigurationsAsync(
+    private static async ValueTask<Dictionary<Guid, TEntity>> LoadByIdsAsync<TEntity>(
         IRepository repository,
-        IReadOnlyList<Guid> serverConfigIds,
+        IReadOnlyList<Guid> ids,
         CancellationToken cancellationToken)
+        where TEntity : class
     {
-        var loaded = new Dictionary<Guid, GameServerConfiguration>(serverConfigIds.Count);
+        var loaded = new Dictionary<Guid, TEntity>(ids.Count);
         if (repository is ILoadByProperty batchRepository)
         {
-            var batch = await batchRepository.GetByIdsAsync(serverConfigIds, cancellationToken).ConfigureAwait(false);
+            var batch = await batchRepository.GetByIdsAsync(ids, cancellationToken).ConfigureAwait(false);
             foreach (var (id, entity) in batch)
             {
-                if (entity is GameServerConfiguration serverConfig)
+                if (entity is TEntity typedEntity)
                 {
-                    loaded[id] = serverConfig;
+                    loaded[id] = typedEntity;
                 }
             }
 
             return loaded;
         }
 
-        foreach (var id in serverConfigIds)
+        foreach (var id in ids)
         {
-            if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
-                is GameServerConfiguration serverConfig)
+            if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is TEntity typedEntity)
             {
-                loaded[id] = serverConfig;
+                loaded[id] = typedEntity;
             }
         }
 
         return loaded;
     }
 
+    private static System.Collections.Generic.List<Guid> CollectDistinctIds(
+        IEnumerable<GameServerDefinition> definitions,
+        Func<GameServerDefinition, Guid?> idSelector)
+    {
+        return definitions
+            .Select(idSelector)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToList();
+    }
+
     private async ValueTask<Dictionary<Guid, GameConfiguration>> LoadGameConfigurationsBatchAsync(
         IReadOnlyList<GameServerDefinition> definitions,
         CancellationToken cancellationToken)
     {
-        var gameConfigIds = definitions
-            .Where(d => d.GameConfigurationId.HasValue)
-            .Select(d => d.GameConfigurationId!.Value)
-            .Distinct()
-            .ToList();
-
-        var loaded = new Dictionary<Guid, GameConfiguration>(gameConfigIds.Count);
+        var gameConfigIds = CollectDistinctIds(definitions, d => d.GameConfigurationId);
         if (gameConfigIds.Count == 0)
         {
-            return loaded;
+            return new Dictionary<Guid, GameConfiguration>();
         }
 
         var repository = this.RepositoryProvider.GetRepository(typeof(GameConfiguration))!;
-        if (repository is ILoadByProperty batchRepository)
-        {
-            var batch = await batchRepository.GetByIdsAsync(gameConfigIds, cancellationToken).ConfigureAwait(false);
-            foreach (var (id, entity) in batch)
-            {
-                if (entity is GameConfiguration config)
-                {
-                    loaded[id] = config;
-                }
-            }
-        }
-        else
-        {
-            foreach (var id in gameConfigIds)
-            {
-                if (await repository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
-                    is GameConfiguration config)
-                {
-                    loaded[id] = config;
-                }
-            }
-        }
+        var loaded = await LoadByIdsAsync<GameConfiguration>(repository, gameConfigIds, cancellationToken)
+            .ConfigureAwait(false);
 
         foreach (var definition in definitions)
         {
@@ -183,18 +169,13 @@ internal class GameServerDefinitionRepository : CachingGenericRepository<GameSer
             }
 
             var groupDefinitions = group.ToList();
-            var serverConfigIds = groupDefinitions
-                .Where(d => d.ServerConfigurationId.HasValue)
-                .Select(d => d.ServerConfigurationId!.Value)
-                .Distinct()
-                .ToList();
-
+            var serverConfigIds = CollectDistinctIds(groupDefinitions, d => d.ServerConfigurationId);
             if (serverConfigIds.Count == 0)
             {
                 continue;
             }
 
-            var serverConfigsById = await LoadServerConfigurationsAsync(
+            var serverConfigsById = await LoadByIdsAsync<GameServerConfiguration>(
                 serverConfigRepository, serverConfigIds, cancellationToken).ConfigureAwait(false);
 
             foreach (var definition in groupDefinitions)
