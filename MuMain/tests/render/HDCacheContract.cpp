@@ -1,4 +1,5 @@
 #include "Render/HD/HDAssetCache.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -229,9 +230,94 @@ void run()
     auto failure = ResolveAsset(AssetKind::Ozt, file, Bytes{1,2,3}, {4,4096}, &info);
     expect(!failure && !info.error.empty(), "failed transform should signal caller to use the original");
 }
+
+void runQuotaAndOrphanSweep()
+{
+    Temp tmp;
+    const auto data = tmp.path / "Data";
+    const auto cacheV1 = data / "HDCache" / "v1";
+    fs::create_directories(data / "Monster");
+    fs::create_directories(cacheV1 / "00");
+
+    const auto now = fs::file_time_type::clock::now();
+    const auto agedTmp = cacheV1 / "00" / "deadbeef.hdc.tmp";
+    const auto agedTmpPid = cacheV1 / "00" / "cafebabe.hdc.123.456.0.tmp";
+    const auto freshTmp = cacheV1 / "00" / "inflight.hdc.999.1.tmp";
+    put(agedTmp, Bytes{1, 2, 3, 4});
+    put(agedTmpPid, Bytes{5, 6, 7, 8});
+    put(freshTmp, Bytes{9, 10, 11, 12});
+    fs::last_write_time(agedTmp, now - std::chrono::seconds(120));
+    fs::last_write_time(agedTmpPid, now - std::chrono::seconds(90));
+
+    constexpr std::uint64_t quotaBytes = 12ULL << 10; // 12 KiB (~2 records at 4x scale)
+    constexpr unsigned assetCount = 6;
+    std::vector<fs::path> sources;
+    std::vector<Bytes> payloads;
+    for (unsigned i = 0; i < assetCount; ++i)
+    {
+        auto tex = texture(8, 8);
+        tex[22] = static_cast<std::uint8_t>(i * 37 + 1);
+        tex[23] = static_cast<std::uint8_t>(i * 53 + 7);
+        const auto assetPath = data / "Monster" / ("Quota_" + std::to_string(i) + ".OZT");
+        put(assetPath, tex);
+        sources.push_back(assetPath);
+        payloads.push_back(std::move(tex));
+    }
+
+    std::vector<fs::path> stamped;
+    auto stampNewestRecord = [&](std::chrono::seconds age) {
+        for (const auto& entry : fs::recursive_directory_iterator(cacheV1))
+        {
+            if (!entry.is_regular_file() || entry.path().extension() != ".hdc") continue;
+            const auto& p = entry.path();
+            if (std::find(stamped.begin(), stamped.end(), p) != stamped.end()) continue;
+            fs::last_write_time(p, now - age);
+            stamped.push_back(p);
+        }
+    };
+
+    CacheInfo info;
+    for (unsigned i = 0; i < assetCount; ++i)
+    {
+        const auto out = ResolveAsset(AssetKind::Ozt, sources[i], payloads[i], {4, 4096, true, quotaBytes}, &info);
+        expect(out && info.stored && !info.hit, "quota fixture asset should build and store");
+        stampNewestRecord(std::chrono::seconds((assetCount - i) * 10));
+    }
+
+    expect(!fs::exists(agedTmp), "aged .tmp orphan should be swept");
+    expect(!fs::exists(agedTmpPid), "aged pid .tmp orphan should be swept");
+    expect(fs::exists(freshTmp), "fresh in-flight .tmp file must not be deleted");
+
+    std::uint64_t totalHdcBytes = 0;
+    unsigned hdcCount = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(cacheV1))
+    {
+        if (entry.is_regular_file() && entry.path().extension() == ".hdc")
+        {
+            totalHdcBytes += fs::file_size(entry.path());
+            ++hdcCount;
+        }
+    }
+    expect(hdcCount > 0 && totalHdcBytes <= quotaBytes, "total .hdc bytes must stay within quota");
+    expect(!ResolveAsset(AssetKind::Ozt, sources.front(), payloads.front(), {4, 4096, false}, &info),
+           "oldest-mtime record should have been evicted");
+    expect(ResolveAsset(AssetKind::Ozt, sources.back(), payloads.back(), {4, 4096, false}, &info) && info.hit,
+           "most recent record should remain cached");
+
+    // maxCacheBytes == 0 must resolve to DefaultMaxCacheBytes (512 MiB) without evicting small entries.
+    const auto zeroBudgetOut = ResolveAsset(AssetKind::Ozt, sources.front(), payloads.front(), {4, 4096, true, 0}, &info);
+    expect(zeroBudgetOut && info.stored, "zero maxCacheBytes should fall back to default budget");
+}
 }
 int main()
 {
-    try { run(); runArt(); std::cout << "native HD cache and installed art contract passed\n"; return 0; }
+    try
+    {
+        run();
+        runQuotaAndOrphanSweep();
+        runArt();
+        std::cout << "native HD cache and installed art contract passed\n";
+        return 0;
+    }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

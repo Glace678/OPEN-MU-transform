@@ -16,6 +16,8 @@ namespace mu::hd
 {
 enum class AssetKind { Bmd, Ozj, Ozt };
 
+inline constexpr std::uint64_t DefaultMaxCacheBytes = 512ULL << 20;
+
 struct Options
 {
     int textureScale = 4;
@@ -23,6 +25,8 @@ struct Options
     // The live client disables conversion while the low-priority warmer is active.
     // Offline tools and explicit non-prewarmed mode retain the legacy behavior.
     bool buildOnMiss = true;
+    // Maximum disk budget for Data/HDCache/v1 in bytes (0 = DefaultMaxCacheBytes).
+    std::uint64_t maxCacheBytes = DefaultMaxCacheBytes;
 };
 
 struct RebuiltAsset

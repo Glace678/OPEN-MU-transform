@@ -19,6 +19,7 @@
 #include <mutex>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -41,10 +42,31 @@ using namespace asset_paths;
 constexpr std::array<std::uint8_t, 8> Magic{'M','U','H','D','C','0','0','1'};
 constexpr std::string_view Algorithm = "MU/faithful-hd/PN3-texture4/v2";
 constexpr std::size_t HeaderSize = 40;
+constexpr std::uint64_t PruneWriteInterval = 64;
+constexpr std::chrono::seconds StaleTempAge{60};
+constexpr std::uint64_t EvictTargetPercent = 85;
 using Header = std::array<std::uint8_t, HeaderSize>;
+
+struct RootBudgetState
+{
+    bool initialized = false;
+    bool pruning = false;
+    std::uint64_t estimatedBytes = 0;
+    std::uint64_t writesSincePrune = 0;
+    std::uint64_t bytesDuringPrune = 0;
+};
+
+struct CacheEntry
+{
+    fs::path path;
+    std::uint64_t size = 0;
+    fs::file_time_type mtime{};
+};
 
 std::atomic<std::uint64_t> hits{}, builds{}, writes{}, fallbacks{}, ticket{};
 std::array<std::mutex, 64> locks;
+std::mutex pruneMutex;
+std::unordered_map<std::string, RootBudgetState> rootBudgets;
 struct Hash
 {
     std::uint64_t value = 14695981039346656037ULL;
@@ -144,6 +166,113 @@ bool atomicFile(const fs::path& dest, const Header& h, const Bytes& bytes)
     return ok;
 }
 
+std::uint64_t effectiveBudget(std::uint64_t configured)
+{
+    return configured == 0 ? DefaultMaxCacheBytes : configured;
+}
+
+bool isTempRecord(std::string_view lowerName)
+{
+    if (lowerName.ends_with(".tmp")) return true;
+    const auto dot = lowerName.rfind('.');
+    if (dot != std::string_view::npos && lowerName.substr(dot).starts_with(".tmp"))
+        return true;
+    return lowerName.find(".tmp.") != std::string_view::npos;
+}
+
+std::uint64_t evictOldestEntries(std::vector<CacheEntry>& candidates, std::uint64_t totalBytes,
+    std::uint64_t maxBytes)
+{
+    const std::uint64_t targetBytes = (maxBytes / 100) * EvictTargetPercent +
+                                      ((maxBytes % 100) * EvictTargetPercent) / 100;
+    std::sort(candidates.begin(), candidates.end(), [](const CacheEntry& a, const CacheEntry& b) {
+        if (a.mtime != b.mtime) return a.mtime < b.mtime;
+        return a.path < b.path;
+    });
+    for (const auto& entry : candidates)
+    {
+        if (totalBytes <= targetBytes) break;
+        std::error_code ec;
+        if (fs::remove(entry.path, ec) && !ec)
+            totalBytes = totalBytes > entry.size ? totalBytes - entry.size : 0;
+    }
+    return totalBytes;
+}
+
+std::uint64_t pruneCacheRoot(const fs::path& cacheRoot, const fs::path& keepRecord, std::uint64_t maxBytes)
+{
+    const auto staleCutoff = fs::file_time_type::clock::now() - StaleTempAge;
+    std::vector<CacheEntry> removable;
+    std::uint64_t totalBytes = 0;
+    std::error_code iterEc;
+    auto it = fs::recursive_directory_iterator(cacheRoot, fs::directory_options::skip_permission_denied, iterEc);
+    for (; !iterEc && it != fs::recursive_directory_iterator{}; it.increment(iterEc))
+    {
+        const auto& path = it->path();
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) continue;
+        const auto lowerName = asciiLower(utf8(path.filename()));
+        const auto mtime = fs::last_write_time(path, ec);
+        if (ec) continue;
+        if (isTempRecord(lowerName))
+        {
+            if (mtime < staleCutoff) fs::remove(path, ec);
+            continue;
+        }
+        if (!lowerName.ends_with(".hdc")) continue;
+        const auto size = fs::file_size(path, ec);
+        if (ec) continue;
+        totalBytes += size;
+        if (path != keepRecord) removable.push_back(CacheEntry{path, size, mtime});
+    }
+    if (totalBytes <= maxBytes) return totalBytes;
+    return evictOldestEntries(removable, totalBytes, maxBytes);
+}
+
+void maybePruneCache(const fs::path& cacheRoot, const fs::path& keepRecord,
+    std::uint64_t writtenBytes, std::uint64_t configuredBudget)
+{
+    const auto budget = effectiveBudget(configuredBudget);
+    const auto rootKey = utf8(cacheRoot.lexically_normal());
+    bool shouldPrune = false;
+    {
+        std::lock_guard guard(pruneMutex);
+        auto& state = rootBudgets[rootKey];
+        if (state.pruning)
+        {
+            state.bytesDuringPrune += writtenBytes;
+            ++state.writesSincePrune;
+            return;
+        }
+        state.estimatedBytes += writtenBytes;
+        ++state.writesSincePrune;
+        shouldPrune = !state.initialized || state.estimatedBytes > budget ||
+                      state.writesSincePrune >= PruneWriteInterval;
+        if (shouldPrune) state.pruning = true;
+    }
+    if (!shouldPrune) return;
+    std::uint64_t remainingBytes = 0;
+    bool pruned = false;
+    try
+    {
+        remainingBytes = pruneCacheRoot(cacheRoot, keepRecord, budget);
+        pruned = true;
+    }
+    catch (const std::exception&)
+    {
+    }
+    std::lock_guard guard(pruneMutex);
+    auto& state = rootBudgets[rootKey];
+    if (pruned)
+    {
+        state.initialized = true;
+        state.estimatedBytes = remainingBytes + state.bytesDuringPrune;
+        state.writesSincePrune = 0;
+    }
+    state.bytesDuringPrune = 0;
+    state.pruning = false;
+}
+
 Bytes ReadSharedRig(const Address& address, AssetKind kind)
 {
     // Modular armor is animated by Player.bmd; its rest pose is part of the cache key.
@@ -229,6 +358,8 @@ std::optional<Bytes> ResolveAsset(AssetKind kind, const fs::path& actualSource,
         {
             ++writes;
             if (info) info->stored = true;
+            maybePruneCache(addr->root / "HDCache" / "v1", record,
+                HeaderSize + transformed.size(), options.maxCacheBytes);
         }
         else if (info) info->error = "HDCache unavailable; using validated HD bytes in memory";
         return transformed;
