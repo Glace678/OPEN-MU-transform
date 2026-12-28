@@ -39,6 +39,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME sprite_texture_${case}
             COMMAND sprite_texture_lifecycle_tests "--test-case=sprite_texture_${case}")
     endforeach()
+
+    add_executable(graphics_diagnostics_tests GraphicsDiagnosticsTests.cpp
+        "${sprite_src}/Render/RHI/GraphicsDiagnostics.cpp"
+        "${sprite_src}/Core/Platform/PathResolve.cpp"
+        "${sprite_src}/Core/Platform/WinNls.cpp"
+        "${sprite_src}/Core/Time/Timer.cpp"
+        "${sprite_src}/Core/Utilities/Log/ErrorReport.cpp"
+    )
+    target_include_directories(graphics_diagnostics_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(graphics_diagnostics_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+    target_compile_options(graphics_diagnostics_tests PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(graphics_diagnostics_tests PRIVATE "LINKER:--gc-sections")
+    target_link_libraries(graphics_diagnostics_tests PRIVATE mu_test_main OpenGL::GL)
+    doctest_discover_tests(graphics_diagnostics_tests)
 endif()
 
 # Standalone transformers deliberately do not load GL or start the game.
