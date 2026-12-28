@@ -41,8 +41,9 @@ struct Caps
     int  glMajor = 0, glMinor = 0;
     bool bufferStorage       = false;  // ARB_buffer_storage / core 4.4       -> GLP-09
     bool vertexAttribBinding = false;  // ARB_vertex_attrib_binding / core 4.3 -> GLP-22
-    bool programBinary       = false;  // ARB_get_program_binary / core 4.1   -> GLP-15
-    bool timerQuery          = false;  // ARB_timer_query / core 3.3          -> GLP-01
+    bool programBinary          = false;  // ARB_get_program_binary / core 4.1   -> GLP-15
+    bool timerQuery             = false;  // ARB_timer_query / core 3.3          -> GLP-01
+    bool drawElementsBaseVertex = false;  // ARB_draw_elements_base_vertex / core 3.2 -> OMU-16
     int  uboOffsetAlignment =
         256;  // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT -- GLP-09 ring stride, do not hardcode 256 elsewhere
     float maxTextureAnisotropy = 1.0f;  // queried only when supported
@@ -207,6 +208,8 @@ enum class Topology
 };
 void Draw(Topology, uint32_t vertexCount, uint32_t firstVertex = 0);
 void DrawIndexed(Topology, uint32_t indexCount, uint32_t firstIndex = 0, IndexFormat format = IndexFormat::UInt32);
+void DrawIndexedBaseVertex(Topology, uint32_t indexCount, uint32_t firstIndex = 0, int32_t baseVertex = 0,
+                           IndexFormat format = IndexFormat::UInt32);
 
 // ---- Readback (DXP-12) ----
 // The presented window back buffer, irrespective of any previously selected read target.
