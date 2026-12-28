@@ -190,6 +190,20 @@ void RenderTerrainFrustrum(bool EditFlag)
         BindVAO(0);
         TerrainShader::Instance().Unbind();
     }
+    else if (TerrainFlag == TERRAIN_MAP_GRASS && !EditFlag)
+    {
+        // OMU-14: hoist additive blend toggles for PKField/Doppelganger 2 out of the per-tile
+        // loop, flush bucketed grass layers once, and restore alpha testing for downstream passes.
+        const bool additiveGrass = gMapManager.IsPKField() || IsDoppelGanger2();
+        if (additiveGrass)
+            EnableAlphaBlend();
+        Render::Terrain::FlushTerrainGrassBuckets();
+        if (additiveGrass)
+        {
+            DisableAlphaBlend();
+            EnableAlphaTest();
+        }
+    }
 }
 
 void RenderTerrainFrustrum_After(bool EditFlag)

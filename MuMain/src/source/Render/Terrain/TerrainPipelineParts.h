@@ -48,6 +48,7 @@ void BindCurrentTerrainLightBuffer();
 void PushTerrainDebugGroup(const char* label);
 void PopTerrainDebugGroup();
 void FlushTerrainBuckets();
+void FlushTerrainGrassBuckets();
 void ReleaseTerrainBuckets();
 void PrepareTerrainWind();
 float TerrainWindAtColumn(int column, bool forWater = false);

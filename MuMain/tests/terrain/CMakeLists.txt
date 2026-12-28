@@ -6,6 +6,12 @@ mu_add_test(
 )
 
 mu_add_test(
+    NAME test_terrain_grass_buckets
+    SOURCES
+        test_terrain_grass_buckets.cpp
+)
+
+mu_add_test(
     NAME test_object_placement_data
     SOURCES
         test_object_placement_data.cpp
