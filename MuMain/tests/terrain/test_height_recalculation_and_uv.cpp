@@ -165,3 +165,91 @@ TEST_CASE("An absent real bitmap cache entry does not prepare a legacy terrain d
     }
     std::memcpy(TerrainTextureCoord, previous, sizeof(previous));
 }
+
+TEST_CASE("CompactWater UV scale is exactly one quarter of Standard across bitmap sizes")
+{
+    using namespace Render::Terrain;
+    const float extents[] = {64.f, 128.f, 256.f, 512.f};
+    for (float widthPx : extents)
+    {
+        for (float heightPx : extents)
+        {
+            const auto standard = MeasureTileUv(7, widthPx, heightPx, TileUvDensity::Standard);
+            const auto compact  = MeasureTileUv(7, widthPx, heightPx, TileUvDensity::CompactWater);
+            REQUIRE(standard);
+            REQUIRE(compact);
+            CHECK(compact->u == doctest::Approx(standard->u * 0.25f));
+            CHECK(compact->v == doctest::Approx(standard->v * 0.25f));
+        }
+    }
+}
+
+TEST_CASE("Atlans and Doppelganger 3 water tiles preserve seabed and select compact additive overlay")
+{
+    using namespace Render::Terrain;
+    constexpr int waterTex = BITMAP_WATER - BITMAP_MAPTILE + 3;
+
+    SUBCASE("opaque corners keep seabed Layer2=5 as base instead of collapsing to animated water")
+    {
+        const ShaderTileMaterialInput input{0, 5, true, true, true, false, waterTex};
+        const auto plan = PlanShaderTileMaterial(input);
+        CHECK(plan.baseTexture == 5);
+        CHECK(plan.overlayTexture == waterTex);
+        CHECK_FALSE(plan.baseIsWater);
+        CHECK_FALSE(plan.overlayIsWater);
+        CHECK(plan.overlayDensity == TileUvDensity::CompactWater);
+        CHECK(plan.additiveOverlay);
+    }
+
+    SUBCASE("partial alpha keeps Layer1 seabed and selects compact additive water overlay")
+    {
+        const ShaderTileMaterialInput input{2, 5, false, true, true, false, waterTex};
+        const auto plan = PlanShaderTileMaterial(input);
+        CHECK(plan.baseTexture == 2);
+        CHECK(plan.overlayTexture == waterTex);
+        CHECK_FALSE(plan.baseIsWater);
+        CHECK_FALSE(plan.overlayIsWater);
+        CHECK(plan.overlayDensity == TileUvDensity::CompactWater);
+        CHECK(plan.additiveOverlay);
+    }
+
+    SUBCASE("zero alpha skips additive overlay so only lit seabed renders")
+    {
+        const ShaderTileMaterialInput input{2, 5, false, false, true, false, waterTex};
+        const auto plan = PlanShaderTileMaterial(input);
+        CHECK(plan.baseTexture == 2);
+        CHECK(plan.overlayTexture == 2);
+        CHECK_FALSE(plan.baseIsWater);
+        CHECK_FALSE(plan.overlayIsWater);
+        CHECK(plan.overlayDensity == TileUvDensity::Standard);
+        CHECK_FALSE(plan.additiveOverlay);
+    }
+
+    SUBCASE("non-Atlans maps keep standard linear blend and opaque collapse")
+    {
+        const ShaderTileMaterialInput input{2, 5, true, true, false, false, waterTex};
+        const auto plan = PlanShaderTileMaterial(input);
+        CHECK(plan.baseTexture == 5);
+        CHECK(plan.overlayTexture == 5);
+        CHECK_FALSE(plan.baseIsWater);
+        CHECK_FALSE(plan.overlayIsWater);
+        CHECK(plan.overlayDensity == TileUvDensity::Standard);
+        CHECK_FALSE(plan.additiveOverlay);
+    }
+}
+
+TEST_CASE("Terrain draw bucket keys separate additive compact water tiles from standard tiles")
+{
+    using namespace Render::Terrain;
+    const TileBucketKey standard{10, 20, false, false, TileUvDensity::Standard, false};
+    const TileBucketKey compactLinear{10, 20, false, false, TileUvDensity::CompactWater, false};
+    const TileBucketKey standardAdditive{10, 20, false, false, TileUvDensity::Standard, true};
+    const TileBucketKey compactAdditive{10, 20, false, false, TileUvDensity::CompactWater, true};
+
+    CHECK(standard == TileBucketKey{10, 20, false, false, TileUvDensity::Standard, false});
+    CHECK_FALSE(standard == compactLinear);
+    CHECK_FALSE(standard == standardAdditive);
+    CHECK_FALSE(standard == compactAdditive);
+    CHECK_FALSE(compactLinear == compactAdditive);
+    CHECK_FALSE(standardAdditive == compactAdditive);
+}

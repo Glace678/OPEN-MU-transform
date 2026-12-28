@@ -27,6 +27,7 @@ public:
     // set once per tile draw, alongside SetBaseTexture()/SetOverlayTexture().
     void SetWaterMove(float waterMove);
     void SetWaterFlags(bool baseIsWater, bool overlayIsWater);
+    void SetOverlayBlendMode(bool additiveOverlay);
 
     // Fixed-function alpha test threshold mirror (DXP-01). Called once per tile draw, alongside
     // SetWaterFlags() — dirty-checked internally so it's a no-op glUniform-wise almost always.
@@ -59,6 +60,7 @@ private:
     GLint m_LocWaterMove      = -1;
     GLint m_LocBaseIsWater    = -1;
     GLint m_LocOverlayIsWater = -1;
+    GLint m_LocAdditiveOverlay = -1;
     GLint m_LocAlphaRef       = -1;
     GLint m_LocBaseUVScale    = -1;
     GLint m_LocOverlayUVScale = -1;
@@ -71,8 +73,9 @@ private:
     // stay -1 after CreateGL() (not 0, even though CreateGL() uploads a 0/0 default) so the
     // first real SetWaterFlags() call always uploads regardless of what value it happens to
     // request first, matching PassthroughShader's tri-state setters (DXP-26).
-    int m_LastBaseIsWater    = -1;
-    int m_LastOverlayIsWater = -1;
+    int m_LastBaseIsWater     = -1;
+    int m_LastOverlayIsWater  = -1;
+    int m_LastAdditiveOverlay = -1;
 
     // Dirty-check cache for SetUVScale, same reasoning as m_LastAlphaRef -- avoid a redundant
     // glUniform2f pair on the (common) case of consecutive tiles sharing both textures.
