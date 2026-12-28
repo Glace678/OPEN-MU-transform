@@ -76,19 +76,27 @@ public sealed class ModelCluster
         CancellationToken ct)
     {
         if (!t.Generate) return new(t.Text, Panel: t.Panel, PrivateNotice: t.PrivateNotice);
-        StorySpeaker? partner = !t.MakeBlueprint && t.Partner != null ? v.Speakers.FirstOrDefault(s
-            => s.Key == t.Partner) : null;
-        bool hasSecond = partner != null && (t.PublicScene || partner.Companion && this.HasDedicatedCompanion(
-            partner.Key));
-        Task<Reply?>? parallelCompanion = null;
-        string partnerFallback = "";
-        if (hasSecond && !t.PublicScene)
+        var partner = !t.MakeBlueprint && t.Partner is not null
+            ? v.Speakers.FirstOrDefault(s => s.Key == t.Partner)
+            : null;
+        var secondSpeaker = partner is not null
+            && (t.PublicScene || (partner.Companion && this.HasDedicatedCompanion(partner.Key)))
+            ? partner
+            : null;
+        var partnerFallback = "";
+        if (secondSpeaker is not null)
         {
-            partnerFallback = v.Locale.Text(partner!.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-            var second = new StoryTurn("companion",partner.Key,partnerFallback,t.PartnerFacts ?? [],true,
-                PublicScene:true);
+            var fallbackKey = secondSpeaker.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide";
+            partnerFallback = v.Locale.Text(fallbackKey);
+        }
+
+        Task<Reply?>? parallelCompanion = null;
+        if (secondSpeaker is not null && !t.PublicScene)
+        {
+            var second = new StoryTurn("companion", secondSpeaker.Key, partnerFallback, t.PartnerFacts ?? [], true,
+                PublicScene: true);
             // Launch companion beat concurrently: it never receives any private input or first-model output.
-            parallelCompanion = this.OneAsync(w,v,second,"",ct);
+            parallelCompanion = this.OneAsync(w, v, second, "", ct);
         }
 
         Reply? result;
@@ -109,7 +117,7 @@ public sealed class ModelCluster
         var line = speech?.Line ?? t.Text;
         var privateLine = speech?.Line;
         if (speech != null && (t.Role == "director" || t.Speaker == "quartermaster")) line += "\n\n" + t.Text;
-        if (hasSecond && partner is { } other)
+        if (secondSpeaker is not null)
         {
             Reply? answer;
             if (parallelCompanion != null)
@@ -118,13 +126,13 @@ public sealed class ModelCluster
             }
             else
             {
-                partnerFallback = v.Locale.Text(other.Stance == "skeptic" ? "npc.secondSkeptic" : "npc.secondGuide");
-                var second = new StoryTurn(other.Companion ? "companion" : "scene",other.Key,partnerFallback,
-                    t.PartnerFacts ?? [],true,PublicScene:true);
-                answer = await this.OneAsync(w,v,second,NarrativeText.Limit(line,360),ct).ConfigureAwait(false);
+                var second = new StoryTurn(secondSpeaker.Companion ? "companion" : "scene", secondSpeaker.Key,
+                    partnerFallback, t.PartnerFacts ?? [], true, PublicScene: true);
+                answer = await this.OneAsync(w, v, second, NarrativeText.Limit(line, 360), ct).ConfigureAwait(false);
             }
-            line += "\n\n" + WorldLens.Name(w.EnsureBlueprint(),other,v.Locale) + " · " + (answer?.Speech?.Line
-                ?? partnerFallback);
+
+            line += "\n\n" + WorldLens.Name(w.EnsureBlueprint(), secondSpeaker, v.Locale) + " · "
+                + (answer?.Speech?.Line ?? partnerFallback);
         }
 
         var order = input.Trim().ToLowerInvariant();
