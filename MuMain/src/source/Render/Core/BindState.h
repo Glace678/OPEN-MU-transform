@@ -14,6 +14,7 @@
 void BindProgram(GLuint program);
 void BindTexture2D(int slot, GLuint texture);
 void BindVAO(GLuint vao);
+GLuint GetBoundVAO();
 
 // Explicit program-0 reset. Used immediately before raw fixed-function immediate-mode draws
 // (glBegin/glEnd with no shader bound at all) -- BMD::RenderMesh() no longer reflexively unbinds

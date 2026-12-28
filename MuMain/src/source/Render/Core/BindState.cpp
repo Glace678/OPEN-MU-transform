@@ -124,6 +124,11 @@ void BindVAO(GLuint vao)
     FrameProfiler::CountGLCall();
 }
 
+GLuint GetBoundVAO()
+{
+    return s_lastVAO;
+}
+
 // Sentinel that can never be a real GL object name (0 is reserved for "no object"; real generated
 // names start at 1) -- forces the next Bind* call, whatever id it requests, to always issue the real
 // GL call and refresh the cache from scratch.

@@ -47,8 +47,11 @@ Caps g_Caps;
 #define APIENTRY
 #endif
 typedef const GLubyte*(APIENTRY* PFNGLGETSTRINGIPROC)(GLenum name, GLuint index);
+typedef void(APIENTRY* PFNGLDRAWELEMENTSBASEVERTEXPROC)(GLenum mode, GLsizei count, GLenum type, const void* indices,
+                                                        GLint basevertex);
 using GenerateMipmapProc = void (APIENTRY*)(GLenum target);
-GenerateMipmapProc g_GenerateMipmap = nullptr;
+GenerateMipmapProc              g_GenerateMipmap            = nullptr;
+PFNGLDRAWELEMENTSBASEVERTEXPROC fn_glDrawElementsBaseVertex = nullptr;
 constexpr GLenum kTextureMaxAnisotropy = 0x84FE;
 constexpr GLenum kMaxTextureMaxAnisotropy = 0x84FF;
 constexpr float kHDAnisotropy = 4.0f;
@@ -79,54 +82,48 @@ bool AtLeastGLVersion(int major, int minor, int reqMajor, int reqMinor)
 // say whether it's a genuinely old driver or a broken one.
 bool ProbeOneCap(const wchar_t* label, bool versionOrExtPresent, const char* fn1, const char* fn2 = nullptr)
 {
-    const bool fn1Resolved = fn1 ? (SDL_GL_GetProcAddress(fn1) != nullptr) : true;
-    const bool fn2Resolved = fn2 ? (SDL_GL_GetProcAddress(fn2) != nullptr) : true;
-    const bool fnsResolved = fn1Resolved && fn2Resolved;
-
+    const bool fnsResolved = (!fn1 || SDL_GL_GetProcAddress(fn1)) && (!fn2 || SDL_GL_GetProcAddress(fn2));
     if (versionOrExtPresent && !fnsResolved)
-    {
-        g_ErrorReport.Write(L"[RHI_GL Caps] %ls: version/extension present but an entry point "
-                            L"did not resolve (bad driver install?)\r\n",
-                            label);
-    }
+        g_ErrorReport.Write(L"[RHI_GL Caps] %ls: entry point did not resolve\r\n", label);
     return versionOrExtPresent && fnsResolved;
 }
 
 void ProbeCaps()
 {
     g_Caps = Caps{};
-
     const char* versionStr = (const char*)glGetString(GL_VERSION);
-    int         major = 0, minor = 0;
+    int major = 0, minor = 0;
     if (versionStr)
         sscanf(versionStr, "%d.%d", &major, &minor);
     g_Caps.glMajor = major;
     g_Caps.glMinor = minor;
 
     const auto fn_glGetStringi = reinterpret_cast<PFNGLGETSTRINGIPROC>(MuGL::GetProcAddress("glGetStringi"));
-    GLint               numExtensions   = 0;
+    GLint numExtensions = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
+    const auto hasExt = [&](const char* name) { return HasGLExtension(name, fn_glGetStringi, numExtensions); };
 
     g_Caps.bufferStorage = ProbeOneCap(L"bufferStorage",
-                                       AtLeastGLVersion(major, minor, 4, 4) ||
-                                           HasGLExtension("GL_ARB_buffer_storage", fn_glGetStringi, numExtensions),
-                                       "glBufferStorage");
-
-    g_Caps.vertexAttribBinding =
-        ProbeOneCap(L"vertexAttribBinding",
-                    AtLeastGLVersion(major, minor, 4, 3) ||
-                        HasGLExtension("GL_ARB_vertex_attrib_binding", fn_glGetStringi, numExtensions),
-                    "glBindVertexBuffer", "glVertexAttribFormat");
-
+        AtLeastGLVersion(major, minor, 4, 4) || hasExt("GL_ARB_buffer_storage"), "glBufferStorage");
+    g_Caps.vertexAttribBinding = ProbeOneCap(L"vertexAttribBinding",
+        AtLeastGLVersion(major, minor, 4, 3) || hasExt("GL_ARB_vertex_attrib_binding"),
+        "glBindVertexBuffer", "glVertexAttribFormat");
     g_Caps.programBinary = ProbeOneCap(L"programBinary",
-                                       AtLeastGLVersion(major, minor, 4, 1) ||
-                                           HasGLExtension("GL_ARB_get_program_binary", fn_glGetStringi, numExtensions),
-                                       "glGetProgramBinary", "glProgramBinary");
-
+        AtLeastGLVersion(major, minor, 4, 1) || hasExt("GL_ARB_get_program_binary"),
+        "glGetProgramBinary", "glProgramBinary");
     g_Caps.timerQuery = ProbeOneCap(L"timerQuery",
-                                    AtLeastGLVersion(major, minor, 3, 3) ||
-                                        HasGLExtension("GL_ARB_timer_query", fn_glGetStringi, numExtensions),
-                                    "glQueryCounter", "glGetQueryObjectui64v");
+        AtLeastGLVersion(major, minor, 3, 3) || hasExt("GL_ARB_timer_query"),
+        "glQueryCounter", "glGetQueryObjectui64v");
+
+    const bool hasBaseVertex = AtLeastGLVersion(major, minor, 3, 2) ||
+        hasExt("GL_ARB_draw_elements_base_vertex") || hasExt("GL_EXT_draw_elements_base_vertex") ||
+        hasExt("GL_OES_draw_elements_base_vertex");
+    fn_glDrawElementsBaseVertex = hasBaseVertex
+        ? reinterpret_cast<PFNGLDRAWELEMENTSBASEVERTEXPROC>(MuGL::GetProcAddress("glDrawElementsBaseVertex"))
+        : nullptr;
+    if (hasBaseVertex && !fn_glDrawElementsBaseVertex)
+        g_ErrorReport.Write(L"[RHI_GL Caps] drawElementsBaseVertex: entry point did not resolve\r\n");
+    g_Caps.drawElementsBaseVertex = (fn_glDrawElementsBaseVertex != nullptr);
 
     GLint uboAlign = 0;
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &uboAlign);
@@ -135,12 +132,9 @@ void ProbeCaps()
 
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_Caps.maxTextureSize);
     g_GenerateMipmap = reinterpret_cast<GenerateMipmapProc>(MuGL::GetProcAddress("glGenerateMipmap"));
-    if (AtLeastGLVersion(major, minor, 4, 6) ||
-        HasGLExtension("GL_EXT_texture_filter_anisotropic", fn_glGetStringi, numExtensions) ||
-        HasGLExtension("GL_ARB_texture_filter_anisotropic", fn_glGetStringi, numExtensions))
-    {
+    if (AtLeastGLVersion(major, minor, 4, 6) || hasExt("GL_EXT_texture_filter_anisotropic") ||
+        hasExt("GL_ARB_texture_filter_anisotropic"))
         glGetFloatv(kMaxTextureMaxAnisotropy, &g_Caps.maxTextureAnisotropy);
-    }
 
     GLint maxBlockSize = 0;
     glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &maxBlockSize);
@@ -203,6 +197,7 @@ void Shutdown()
     g_Initialized = false;
     g_Caps = Caps{};
     g_GenerateMipmap = nullptr;
+    fn_glDrawElementsBaseVertex = nullptr;
 }
 
 void BeginFrame()
@@ -1086,21 +1081,32 @@ bool LoadVertexLayoutGLFunctions()
     return loaded;
 }
 
-// The layout VAO captures both the buffer name and the byte origin of its current vertex slice.
-constexpr int kVertexLayoutCount                        = 4;  // PosUvColor, BMDMesh, Terrain, PosOnly
-GLuint        g_LayoutVAO[kVertexLayoutCount]           = {};
-uint32_t      g_LayoutBoundBufferId[kVertexLayoutCount] = {};
+// The layout VAO captures the VBO/IBO names and byte origin of its current vertex slice.
+constexpr int kVertexLayoutCount                             = 4;  // PosUvColor, BMDMesh, Terrain, PosOnly
+GLuint        g_LayoutVAO[kVertexLayoutCount]                = {};
+uint32_t      g_LayoutBoundBufferId[kVertexLayoutCount]      = {};
+uint32_t      g_LayoutBoundIndexBufferId[kVertexLayoutCount] = {};
+size_t        g_LayoutByteOffset[kVertexLayoutCount]         = {};
 
-size_t g_LayoutByteOffset[kVertexLayoutCount] = {};
+int FindBoundLayoutIndex()
+{
+    const GLuint boundVao = GetBoundVAO();
+    if (boundVao == 0)
+        return -1;
+    for (int i = 0; i < kVertexLayoutCount; ++i)
+        if (g_LayoutVAO[i] == boundVao)
+            return i;
+    return -1;
+}
 
 void ForgetVertexLayoutBufferId(GLuint id)
 {
     for (int i = 0; i < kVertexLayoutCount; ++i)
     {
         if (g_LayoutBoundBufferId[i] == id)
-        {
             g_LayoutBoundBufferId[i] = 0;
-        }
+        if (g_LayoutBoundIndexBufferId[i] == id)
+            g_LayoutBoundIndexBufferId[i] = 0;
     }
 }
 
@@ -1112,7 +1118,7 @@ void DestroyLayoutArrays()
             continue;
         fn_glDeleteVertexArrays(1, &g_LayoutVAO[index]);
         g_LayoutVAO[index] = 0;
-        g_LayoutBoundBufferId[index] = 0;
+        g_LayoutBoundBufferId[index] = g_LayoutBoundIndexBufferId[index] = 0;
         g_LayoutByteOffset[index] = 0;
     }
     InvalidateVAOCache();
@@ -1120,9 +1126,7 @@ void DestroyLayoutArrays()
 
 void ConfigurePosUvColorVAO(GLuint vbo, size_t byteOffset)
 {
-    // pos3+uv2+rgba4, 36B stride -- IR::/PassthroughShader's only vertex format
-    // (ImmediateRenderer.cpp's IRVertex; mirrored here rather than shared, since RHI
-    // doesn't depend on IR::'s internal type).
+    // pos3+uv2+rgba4, 36B stride (mirrors ImmediateRenderer's IRVertex).
     const GLsizei stride = sizeof(float) * 9;
     fn_glBindBuffer(GL_ARRAY_BUFFER, vbo);
     fn_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(byteOffset));
@@ -1139,19 +1143,13 @@ void ConfigurePosUvColorVAO(GLuint vbo, size_t byteOffset)
 
 void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffset)
 {
-    if (!handle.IsValid())
+    if (!handle.IsValid() || IsUboReservation(handle))
         return;
-    if (IsUboReservation(handle))
-        return;  // #MG-05: reject misrouted uniform-block handle
     const int idx = (int)layout;
     if (idx < 0 || idx >= kVertexLayoutCount)
         return;
-
     if (layout != VertexLayout::PosUvColor)
     {
-        // Not yet implemented -- lands with the terrain/BMD/shadow subsystem conversions
-        // (Approach step 3). Logged once per layout so a premature call is visible immediately
-        // rather than silently rendering nothing.
         static bool warned[kVertexLayoutCount] = {};
         if (!warned[idx])
         {
@@ -1160,36 +1158,36 @@ void BindVertexBuffer(BufferHandle handle, VertexLayout layout, size_t byteOffse
         }
         return;
     }
-
     if (!LoadBufferGLFunctions() || !LoadVertexLayoutGLFunctions())
         return;
-
     if (g_LayoutVAO[idx] == 0)
-    {
         fn_glGenVertexArrays(1, &g_LayoutVAO[idx]);
-    }
-
     if (g_LayoutBoundBufferId[idx] != handle.id || g_LayoutByteOffset[idx] != byteOffset)
     {
-        IR::Flush(IR::FlushCause::Draw); // Reconfiguring the current VAO also changes pending draws.
+        IR::Flush(IR::FlushCause::Draw);  // Reconfiguring the current VAO also changes pending draws.
         BindVAO(g_LayoutVAO[idx]);
         ConfigurePosUvColorVAO(handle.id, byteOffset);
         g_LayoutByteOffset[idx] = byteOffset;
         g_LayoutBoundBufferId[idx] = handle.id;
     }
-
     BindVAO(g_LayoutVAO[idx]);
 }
 
 void BindIndexBuffer(BufferHandle handle)
 {
-    if (IsUboReservation(handle))
-        return;  // #MG-05: reject misrouted uniform-block handle
-    // Index buffers belong to their bound VAO; flush the previous owner before changing it.
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (IsUboReservation(handle) || !handle.IsValid() || !LoadBufferGLFunctions())
         return;
+    const int boundLayout = FindBoundLayoutIndex();
+    if (boundLayout >= 0 && g_LayoutBoundIndexBufferId[boundLayout] == handle.id)
+        return;
+    // Index buffers belong to their bound VAO; flush the previous owner before changing it.
     IR::Flush(IR::FlushCause::Draw);
+    const int layoutAfterFlush = FindBoundLayoutIndex();
+    if (layoutAfterFlush >= 0 && g_LayoutBoundIndexBufferId[layoutAfterFlush] == handle.id)
+        return;
     fn_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, handle.id);
+    if (layoutAfterFlush >= 0)
+        g_LayoutBoundIndexBufferId[layoutAfterFlush] = handle.id;
 }
 
 // ---- Draw ----
@@ -1203,21 +1201,34 @@ GLenum ToGLPrimitive(Topology topology)
         case Topology::LineList: return GL_LINES;
         case Topology::LineStrip: return GL_LINE_STRIP;
     }
-    return 0; // No point-list topology in this interface.
+    return 0;  // No point-list topology in this interface.
+}
+
+void SubmitIndexedDraw(Topology topology, uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex,
+                       IndexFormat format, bool useBaseVertex)
+{
+    IR::Flush(IR::FlushCause::Draw);  // GLP-19 -- see Draw()
+    const auto mode = ToGLPrimitive(topology);
+    if (!mode)
+        return;
+    const bool narrow = format == IndexFormat::UInt16;
+    const auto byteOffset = reinterpret_cast<const void*>(firstIndex * (narrow ? sizeof(uint16_t) : sizeof(uint32_t)));
+    const GLenum indexType = narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+    if (useBaseVertex && fn_glDrawElementsBaseVertex)
+        fn_glDrawElementsBaseVertex(mode, static_cast<GLsizei>(indexCount), indexType, byteOffset,
+                                    static_cast<GLint>(baseVertex));
+    else if (!useBaseVertex || baseVertex == 0)
+        glDrawElements(mode, static_cast<GLsizei>(indexCount), indexType, byteOffset);
+    else
+        return;
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
 }
 }
 
 void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
 {
-    // GLP-19: bound the pending batch's LIFETIME instead of trying to enumerate every piece of
-    // state that could move under it. Enumerating failed three times (matrices in GlobalUBO, binds
-    // in BindState, texture content in UpdateTexture) because the surface is genuinely open-ended.
-    // This is the closed form: a deferred IR batch may never survive another draw. Re-entrancy is
-    // free -- IR::Flush() calls straight back into here, but it clears its pending flag before
-    // submitting, so the inner call is a no-op. Consecutive IR quads (particles, text runs) still
-    // merge, because nothing else draws between them -- which is exactly the hot path.
+    // GLP-19: a deferred IR batch may never survive another draw (re-entrant Flush is a no-op).
     IR::Flush(IR::FlushCause::Draw);
-
     const auto mode = ToGLPrimitive(topology);
     if (!mode)
         return;
@@ -1227,16 +1238,13 @@ void Draw(Topology topology, uint32_t vertexCount, uint32_t firstVertex)
 
 void DrawIndexed(Topology topology, uint32_t indexCount, uint32_t firstIndex, IndexFormat format)
 {
-    IR::Flush(IR::FlushCause::Draw);  // GLP-19 -- see Draw()
+    SubmitIndexedDraw(topology, indexCount, firstIndex, 0, format, false);
+}
 
-    const auto mode = ToGLPrimitive(topology);
-    if (!mode)
-        return;
-    const bool narrow = format == IndexFormat::UInt16;
-    const uintptr_t byteOffset = firstIndex * (narrow ? sizeof(uint16_t) : sizeof(uint32_t));
-    glDrawElements(mode, static_cast<GLsizei>(indexCount), narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
-                   reinterpret_cast<const void*>(byteOffset));
-    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+void DrawIndexedBaseVertex(Topology topology, uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex,
+                           IndexFormat format)
+{
+    SubmitIndexedDraw(topology, indexCount, firstIndex, baseVertex, format, true);
 }
 
 // ---- Textures ----

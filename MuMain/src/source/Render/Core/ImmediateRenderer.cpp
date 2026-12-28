@@ -380,15 +380,28 @@ namespace
 void Submit(const IRVertex* vertices, size_t count, bool indexed)
 {
     const size_t byteOffset = RHI::AppendBuffer(g_VBO, vertices, count * sizeof(IRVertex));
-    RHI::BindVertexBuffer(g_VBO, RHI::VertexLayout::PosUvColor, indexed ? byteOffset : 0);
     if (indexed)
     {
+        const bool useBaseVertex =
+            RHI::GetCaps().drawElementsBaseVertex && (byteOffset % sizeof(IRVertex)) == 0 &&
+            (byteOffset / sizeof(IRVertex)) <= static_cast<size_t>(INT32_MAX);
+        RHI::BindVertexBuffer(g_VBO, RHI::VertexLayout::PosUvColor, useBaseVertex ? 0 : byteOffset);
         RHI::BindIndexBuffer(g_QuadIBO);
         const auto elements = static_cast<uint32_t>(count / kQuadCorners * kQuadIndices);
-        RHI::DrawIndexed(RHI::Topology::TriangleList, elements, 0, RHI::IndexFormat::UInt16);
+        if (useBaseVertex)
+        {
+            const auto baseVertex = static_cast<int32_t>(byteOffset / sizeof(IRVertex));
+            RHI::DrawIndexedBaseVertex(RHI::Topology::TriangleList, elements, 0, baseVertex,
+                                       RHI::IndexFormat::UInt16);
+        }
+        else
+        {
+            RHI::DrawIndexed(RHI::Topology::TriangleList, elements, 0, RHI::IndexFormat::UInt16);
+        }
     }
     else
     {
+        RHI::BindVertexBuffer(g_VBO, RHI::VertexLayout::PosUvColor, 0);
         const auto firstVertex = static_cast<uint32_t>(byteOffset / sizeof(IRVertex));
         RHI::Draw(g_PendingTopology, static_cast<uint32_t>(count), firstVertex);
     }
