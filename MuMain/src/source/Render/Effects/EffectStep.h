@@ -34,10 +34,11 @@ public:
         previous                         = now;
         constexpr int    maxCatchUpSteps = 5;
         constexpr double tickRoundingMs  = 1.e-6;
-        if (now - last >= Period * (maxCatchUpSteps + 1))
-            last = (std::floor(now / Period) - maxCatchUpSteps) * Period;
+        if (now - last + tickRoundingMs >= Period * (maxCatchUpSteps + 1))
+            last = (std::floor((now + tickRoundingMs) / Period) - maxCatchUpSteps) * Period;
 
-        const int stepCount = static_cast<int>(std::floor((now - last + tickRoundingMs) / Period));
+        const double rawSteps  = std::floor((now - last + tickRoundingMs) / Period);
+        const int    stepCount = static_cast<int>(std::clamp(rawSteps, 0., static_cast<double>(maxCatchUpSteps)));
         for (int i = 0; i < stepCount; ++i)
         {
             last += Period;
@@ -153,16 +154,21 @@ inline bool Record(Kind kind, int typeOrRange, int subtype, float scale, float r
 
 void Replay(const Command&);
 
-template <class F> void Run(Pass& pass, float& frameScale, double& worldTime, int world, int scene, F update)
+template <class F, class OnRollback>
+void Run(Pass& pass, float& frameScale, double& worldTime, int world, int scene, F update, OnRollback onRollback)
 {
-    if (pass.world != world || pass.scene != scene || pass.epoch != mapGeneration || worldTime < pass.previous)
+    const bool rolledBack = std::isfinite(worldTime) && worldTime < pass.previous;
+    if (pass.world != world || pass.scene != scene || pass.epoch != mapGeneration || rolledBack)
     {
         pass.Reset();
         pass.world = world;
         pass.scene = scene;
         pass.epoch = mapGeneration;
+        if (rolledBack)
+            onRollback(worldTime);
     }
-    pass.previous   = worldTime;
+    if (std::isfinite(worldTime))
+        pass.previous = worldTime;
     const int ticks = pass.clock.Advance(worldTime, [&](double tick, bool last) {
         ReferenceTime reference(frameScale, worldTime, tick);
         struct Scope
@@ -189,5 +195,10 @@ template <class F> void Run(Pass& pass, float& frameScale, double& worldTime, in
         for (const auto& command : pass.output)
             if (command.emitter.Valid())
                 Replay(command);
+}
+
+template <class F> void Run(Pass& pass, float& frameScale, double& worldTime, int world, int scene, F update)
+{
+    Run(pass, frameScale, worldTime, world, scene, update, [](double) {});
 }
 }

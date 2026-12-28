@@ -269,7 +269,7 @@ void MoveParticles()
         return;
     }
     Run(particles, FPS_ANIMATION_FACTOR, WorldTime, gMapManager.WorldActive, static_cast<int>(SceneFlag),
-        MoveParticleTick);
+        MoveParticleTick, [](double now) { Render::Effects::Pools::particles.RebaselineBirths(now); });
 }
 
 namespace
