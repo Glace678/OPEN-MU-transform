@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 
 namespace MuMain.Tools.ResxGen;
 
@@ -29,10 +29,17 @@ internal static class CppEmitter
         Encoding enc = new UTF8Encoding(false);
         if (File.Exists(path))
         {
-            byte[] head = File.ReadAllBytes(path);
-            if (head.Length >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF)
+            byte[] existingBytes = File.ReadAllBytes(path);
+            bool hasBom = existingBytes.Length >= 3
+                && existingBytes[0] == 0xEF
+                && existingBytes[1] == 0xBB
+                && existingBytes[2] == 0xBF;
+            if (hasBom)
                 enc = new UTF8Encoding(true);
-            if (string.Equals(File.ReadAllText(path), content, StringComparison.Ordinal))
+
+            int offset = hasBom ? 3 : 0;
+            string existingContent = Encoding.UTF8.GetString(existingBytes, offset, existingBytes.Length - offset);
+            if (string.Equals(existingContent, content, StringComparison.Ordinal))
                 return;
         }
 
@@ -466,7 +473,6 @@ internal static class CppEmitter
             sb.AppendLine($"    {Naming.EscapeCppString(locale)},");
         }
         sb.AppendLine("};");
-        sb.AppendLine($"constexpr int kLocaleCount = {locales.Count};");
         sb.AppendLine();
 
         sb.AppendLine("struct LanguageDisplayEntry { const char* code; const char* name; };");
