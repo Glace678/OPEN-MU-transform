@@ -4,8 +4,7 @@
 #include "Render/Sprites/GlobalBitmap.h"
 #include "Render/Sprites/OrderedTextureDecode.h"
 #include "Render/Sprites/TextureBatchCost.h"
-#include <set>
-#include <string_view>
+#include <unordered_set>
 
 GLuint CGlobalBitmap::AdoptModelImage(const ModelBitmapRequest& r, BitmapPtr pixels, bool prepared)
 {
@@ -22,6 +21,8 @@ GLuint CGlobalBitmap::AdoptModelImage(const ModelBitmapRequest& r, BitmapPtr pix
     }
 
     const auto id = GenerateTextureIndex();
+    if (id == BITMAP_UNKNOWN)
+        return BITMAP_UNKNOWN;
     const BitmapLoadRequest named{id, r.filename, r.filter, r.wrap};
     if (PrepareSlot(named) != SlotState::Reused)
     {
@@ -30,7 +31,7 @@ GLuint CGlobalBitmap::AdoptModelImage(const ModelBitmapRequest& r, BitmapPtr pix
         if (!UploadPrepared(named, std::move(pixels)))
             return BITMAP_UNKNOWN;
     }
-    m_listNonamedIndex.push_back(id);
+    m_setNonamedIndex.insert(id);
     return id;
 }
 
@@ -45,12 +46,13 @@ void CGlobalBitmap::LoadModelImages(std::span<const ModelBitmapRequest> requests
         return scalar();
 
     std::vector<bool> cold(requests.size());
-    std::set<std::wstring_view> firstUse;
+    std::unordered_set<std::wstring> firstUse;
+    firstUse.reserve(requests.size());
     std::size_t coldCount = 0;
     for (std::size_t i = 0; i < requests.size(); ++i)
     {
         const auto& r = requests[i];
-        cold[i] = r.read && firstUse.insert(r.filename).second && !FindTexture(r.filename);
+        cold[i] = r.read && firstUse.insert(FoldFilename(r.filename)).second && !FindTexture(r.filename);
         coldCount += cold[i];
     }
     const auto needsPixels = [&](std::size_t i) { return cold[i]; };
