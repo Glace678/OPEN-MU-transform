@@ -212,4 +212,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
     add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
     add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+
+    add_executable(terrain_shader_fog_contract TerrainShaderFogContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(terrain_shader_fog_contract PRIVATE MuClient::MuClient)
+    set_target_properties(terrain_shader_fog_contract PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src")
+    add_dependencies(terrain_shader_fog_contract Main)
+    add_test(NAME terrain_shader_fog_contract COMMAND terrain_shader_fog_contract)
+    set_tests_properties(terrain_shader_fog_contract PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "TERRAIN_FOG_OK"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
 endif()
