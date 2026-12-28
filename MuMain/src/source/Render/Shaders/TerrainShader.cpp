@@ -1,7 +1,7 @@
 // 职责：创建地形程序并更新纹理合成、水面与 UV 规则。
 // 入口：CreateGL、BindGL、SetUVScale 与 SetWaterFlags。
 // 上游：ZzzLodTerrain 在材质桶或逐瓦片路径提交状态。
-// 下游：OpenGL uniform 与 GlobalMatrices。
+// 下游：OpenGL uniform、GlobalMatrices 与 SceneData。
 // 不变量：初始哨兵值必须允许首次绘制覆盖启动默认值。
 #include "stdafx.h"
 #include "TerrainShader.h"
@@ -153,6 +153,14 @@ uniform float u_AlphaRef;
 
 out vec4 FragColor;
 
+layout(std140) uniform SceneData {
+    vec4  u_FogColor;
+    float u_FogStart;
+    float u_FogEnd;
+    float u_FogEnabled;
+    float u_ScenePadding;
+};
+
 void main() {
     vec4 texBase = texture(u_BaseTex, v_UVBase);
     vec4 texOverlay = texture(u_OverlayTex, v_UVOverlay);
@@ -161,7 +169,15 @@ void main() {
     // <= matches GL_GREATER exactly (fixed-function alpha test passes when a > ref).
     if (u_AlphaRef >= 0.0 && blendedTex.a <= u_AlphaRef) discard;
 
-    FragColor = vec4(blendedTex.rgb * v_Light, blendedTex.a);
+    vec3 color = blendedTex.rgb * v_Light;
+    if (u_FogEnabled > 0.5) {
+        float depth = gl_FragCoord.z / gl_FragCoord.w;
+        float fogSpan = max(u_FogEnd - u_FogStart, 0.0001);
+        float fogFactor = clamp((u_FogEnd - depth) / fogSpan, 0.0, 1.0);
+        color = mix(u_FogColor.rgb, color, fogFactor);
+    }
+
+    FragColor = vec4(color, blendedTex.a);
 }
 )";
 
@@ -265,14 +281,21 @@ bool TerrainShader::CompileAndLinkProgram()
 
 void TerrainShader::BindUniformBlocks()
 {
+    if (fn_glGetUniformBlockIndex == nullptr || fn_glUniformBlockBinding == nullptr)
+        return;
+
     // Bind GlobalMatrices uniform block to binding point 0
-    if (fn_glGetUniformBlockIndex != nullptr && fn_glUniformBlockBinding != nullptr)
+    GLuint blockIdx = fn_glGetUniformBlockIndex(m_Program, "GlobalMatrices");
+    if (blockIdx != GL_INVALID_INDEX)
     {
-        GLuint blockIdx = fn_glGetUniformBlockIndex(m_Program, "GlobalMatrices");
-        if (blockIdx != GL_INVALID_INDEX)
-        {
-            fn_glUniformBlockBinding(m_Program, blockIdx, 0);
-        }
+        fn_glUniformBlockBinding(m_Program, blockIdx, 0);
+    }
+
+    // Bind SceneData uniform block to binding point 1
+    GLuint sceneBlockIdx = fn_glGetUniformBlockIndex(m_Program, "SceneData");
+    if (sceneBlockIdx != GL_INVALID_INDEX)
+    {
+        fn_glUniformBlockBinding(m_Program, sceneBlockIdx, 1);
     }
 }
 
