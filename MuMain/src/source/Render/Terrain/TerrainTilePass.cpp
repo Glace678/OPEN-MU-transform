@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "ZzzLodTerrain.h"
 #include "TerrainPipelineParts.h"
+#include "TerrainGrassBuckets.h"
 #include "TerrainTileUv.h"
 #include "World/MapInfra/w_MapHeaders.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
@@ -62,6 +63,7 @@ struct TerrainDrawBucket
 // so a linear scan per tile is cheap and avoids writing a custom hash for the bucket key.
 static std::vector<TerrainDrawBucket> g_TerrainBuckets;
 static int                            g_TerrainBucketCount = 0;
+static Render::Terrain::GrassBucketTable g_TerrainGrassBuckets;
 
 // GLP-16 GPU-ms investigation: batches every bucket's indices into one shared upload per frame
 // instead of one RHI::AppendBuffer call per bucket (was ~50-70 calls/frame) -- a real reduction
@@ -343,58 +345,58 @@ void DrawLegacyTerrainTile(float xf, float yf, int xi, int yi)
         RenderFaceAlpha(Texture, xi, yi);
 }
 
+Render::Terrain::GrassQuad BuildTerrainGrassQuad()
+{
+    Render::Terrain::GrassQuad quad{};
+    const int lightIndices[4] = {TerrainIndex1, TerrainIndex2, TerrainIndex3, TerrainIndex4};
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        auto& dst = quad.corners[corner];
+        const vec3_t& vertex = TerrainVertex[corner];
+        const vec3_t& light = PrimaryTerrainLight[lightIndices[corner]];
+        dst.position[0] = vertex[0];
+        dst.position[1] = vertex[1];
+        dst.position[2] = vertex[2];
+        dst.color[0] = light[0];
+        dst.color[1] = light[1];
+        dst.color[2] = light[2];
+        dst.texCoord[0] = TerrainTextureCoord[corner][0];
+        dst.texCoord[1] = TerrainTextureCoord[corner][1];
+    }
+    return quad;
+}
+
 void DrawTerrainGrass(float xf, int xi, int yi)
 {
     if (AnyTerrainCornerHasAlpha() || CurrentLayer != 0 || gMapManager.InBloodCastle())
         return;
-    int Texture = BITMAP_MAPGRASS + TerrainMappingLayer1[TerrainIndex1];
 
-    BITMAP_t* pBitmap = Bitmaps.FindTexture(Texture);
+    const int layer = TerrainMappingLayer1[TerrainIndex1];
+    const int texture = BITMAP_MAPGRASS + layer;
+    const BITMAP_t* pBitmap = Bitmaps.FindTexture(texture);
     if (!pBitmap)
-    return;
+        return;
 
-    float Height = pBitmap->Height * 2.f;
-    BindTexture(Texture);
-
-    if (gMapManager.IsPKField() || IsDoppelGanger2())
-        EnableAlphaBlend();
-
-    float Width = 64.f / 256.f;
-    float su    = xf * Width;
+    const float height = pBitmap->Height * 2.f;
+    constexpr float tileWidth = 64.f / 256.f;
+    float su = xf * tileWidth;
     su += TerrainGrassTexture[yi & TERRAIN_SIZE_MASK];
     TEXCOORD(TerrainTextureCoord[0], su, 0.f);
-    TEXCOORD(TerrainTextureCoord[1], su + Width, 0.f);
-    TEXCOORD(TerrainTextureCoord[2], su + Width, 1.f);
+    TEXCOORD(TerrainTextureCoord[1], su + tileWidth, 0.f);
+    TEXCOORD(TerrainTextureCoord[2], su + tileWidth, 1.f);
     TEXCOORD(TerrainTextureCoord[3], su, 1.f);
     VectorCopy(TerrainVertex[0], TerrainVertex[3]);
     VectorCopy(TerrainVertex[2], TerrainVertex[1]);
-    TerrainVertex[0][2] += Height;
-    TerrainVertex[1][2] += Height;
+    TerrainVertex[0][2] += height;
+    TerrainVertex[1][2] += height;
     TerrainVertex[0][0] += -50.f;
     TerrainVertex[1][0] += -50.f;
     TerrainVertex[0][1] += Render::Terrain::TerrainWindAtColumn(xi);
     TerrainVertex[1][1] += Render::Terrain::TerrainWindAtColumn(xi + 1);
-    // IR::Begin() already binds PassthroughShader with SetUseTexture(true) internally -
-    // this is a hot per-tile call (every visible grass tile, every frame), so avoid the
-    // redundant second glUseProgram/glUniform1i that a duplicate SetUseTexture(true) here
-    // would cost.
-    IR::Begin(GL_QUADS);
-    IR::TexCoord2f(TerrainTextureCoord[0][0], TerrainTextureCoord[0][1]);
-    IR::Color3fv(PrimaryTerrainLight[TerrainIndex1]);
-    IR::Vertex3fv(TerrainVertex[0]);
-    IR::TexCoord2f(TerrainTextureCoord[1][0], TerrainTextureCoord[1][1]);
-    IR::Color3fv(PrimaryTerrainLight[TerrainIndex2]);
-    IR::Vertex3fv(TerrainVertex[1]);
-    IR::TexCoord2f(TerrainTextureCoord[2][0], TerrainTextureCoord[2][1]);
-    IR::Color3fv(PrimaryTerrainLight[TerrainIndex3]);
-    IR::Vertex3fv(TerrainVertex[2]);
-    IR::TexCoord2f(TerrainTextureCoord[3][0], TerrainTextureCoord[3][1]);
-    IR::Color3fv(PrimaryTerrainLight[TerrainIndex4]);
-    IR::Vertex3fv(TerrainVertex[3]);
-    IR::End();
 
-    if (gMapManager.IsPKField() || IsDoppelGanger2())
-        DisableAlphaBlend();
+    // OMU-14: collect visible grass quads per texture layer instead of switching textures
+    // and blend state in spatial frustum-walk order. Flushed once in RenderTerrainFrustrum.
+    g_TerrainGrassBuckets.Push(layer, BuildTerrainGrassQuad());
 }
 } // namespace
 
@@ -591,6 +593,26 @@ void RenderTerrainTile_After(float xf, float yf, int xi, int yi, float lodf, int
     }
 }
 
+void Render::Terrain::FlushTerrainGrassBuckets()
+{
+    g_TerrainGrassBuckets.Flush([](int layer, const std::vector<Render::Terrain::GrassQuad>& quads) {
+        BindTexture(BITMAP_MAPGRASS + layer);
+        // IR::Begin() already binds PassthroughShader with SetUseTexture(true) internally;
+        // submitting one GL_QUADS run per active grass layer keeps batching intact.
+        IR::Begin(GL_QUADS);
+        for (const auto& quad : quads)
+        {
+            for (const auto& corner : quad.corners)
+            {
+                IR::TexCoord2f(corner.texCoord[0], corner.texCoord[1]);
+                IR::Color3fv(corner.color);
+                IR::Vertex3fv(corner.position);
+            }
+        }
+        IR::End();
+    });
+}
+
 void Render::Terrain::ReleaseTerrainBuckets()
 {
     if (g_TerrainDynamicEBO.IsValid())
@@ -599,4 +621,5 @@ void Render::Terrain::ReleaseTerrainBuckets()
         g_TerrainDynamicEBO = {};
     }
     g_TerrainBucketCount = 0;
+    g_TerrainGrassBuckets.Release();
 }
