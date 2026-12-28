@@ -232,6 +232,45 @@ public sealed class NarrativeWorldTests
     }
 
     [Test]
+    public void SpeechEnvelopeRejectsDuplicateUnknownCaseVariantAndMissingKeys()
+    {
+        var invalidPayloads = new[]
+        {
+            // Duplicate keys (including total count == 3 or == 4)
+            "{\"act\":\"say\",\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"act\":\"say\",\"line\":\"The bell rings.\"}",
+            "{\"act\":\"say\",\"line\":\"First.\",\"line\":\"Second.\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0],\"facts\":[0]}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0],\"proposal\":null,\"proposal\":null}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0],\"proposal\":null,\"proposal\":\"parley\"}",
+            // Unknown keys
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0],\"extra\":1}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"extra\":1}",
+            // Case-variant keys (must match Ordinal)
+            "{\"Act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"Line\":\"The bell rings.\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"Facts\":[0]}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"facts\":[0],\"Proposal\":null}",
+            // Missing required keys
+            "{\"line\":\"The bell rings.\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"facts\":[0]}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\"}",
+            "{\"act\":\"say\",\"line\":\"The bell rings.\",\"proposal\":null}",
+            // Non-object roots
+            "[]",
+            "\"say\"",
+            "123",
+            "null",
+            "true",
+        };
+
+        foreach (var payload in invalidPayloads)
+        {
+            Assert.That(SpeechEnvelope.Parse(payload, 1, false), Is.Null, payload);
+        }
+    }
+
+    [Test]
     public async Task ProviderTransportHandlesCaseVariantAndEventPrefixedSseWithoutBreakerTripsAsync()
     {
         const string speech = "{\"act\":\"say\",\"line\":\"The watchtower answered.\",\"facts\":[],\"proposal\":null}";

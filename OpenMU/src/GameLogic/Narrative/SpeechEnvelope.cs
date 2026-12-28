@@ -19,28 +19,64 @@ public sealed record SpeechEnvelope(string Act, string Line, int[] Facts, string
         {
             using var doc = JsonDocument.Parse(s, new() { AllowTrailingCommas = true, MaxDepth = 6 });
             var r = doc.RootElement;
-            if (r.ValueKind != JsonValueKind.Object || r.EnumerateObject().Count() is < 3 or > 4 || r.EnumerateObject()
-                .Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != r.EnumerateObject().Count()
-                || r.EnumerateObject().Any(p => p.Name is not ("act" or "line" or "facts" or "proposal")) ||
-                !r.TryGetProperty("act", out var a) || a.ValueKind != JsonValueKind.String ||
-                !r.TryGetProperty("line", out var l) || l.ValueKind != JsonValueKind.String ||
-                !r.TryGetProperty("facts", out var f) || f.ValueKind != JsonValueKind.Array || f.GetArrayLength(
-                    ) > 8) return null;
-            var act = a.GetString()!;
+            if (r.ValueKind != JsonValueKind.Object) return null;
+            JsonElement actElement = default, lineElement = default, factsElement = default, proposalElement = default;
+            bool hasAct = false, hasLine = false, hasFacts = false, hasProposal = false;
+            foreach (var prop in r.EnumerateObject())
+            {
+                switch (prop.Name)
+                {
+                    case "act":
+                        if (hasAct) return null;
+                        hasAct = true;
+                        actElement = prop.Value;
+                        break;
+                    case "line":
+                        if (hasLine) return null;
+                        hasLine = true;
+                        lineElement = prop.Value;
+                        break;
+                    case "facts":
+                        if (hasFacts) return null;
+                        hasFacts = true;
+                        factsElement = prop.Value;
+                        break;
+                    case "proposal":
+                        if (hasProposal) return null;
+                        hasProposal = true;
+                        proposalElement = prop.Value;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            if (!hasAct || actElement.ValueKind != JsonValueKind.String
+                || !hasLine || lineElement.ValueKind != JsonValueKind.String
+                || !hasFacts || factsElement.ValueKind != JsonValueKind.Array
+                || factsElement.GetArrayLength() > 8)
+            {
+                return null;
+            }
+
+            var act = actElement.GetString()!;
             if (act is not ("say" or "ask" or "recall" or "bridge") && !(companion
                 && act is ("escort" or "hold"))) return null;
-            var line = l.GetString()!.Trim();
+            var line = lineElement.GetString()!.Trim();
             if (line.Length is < 1 or > 480 || line.Contains('<') || line.Any(char.IsControl)) return null;
             var facts = new HashSet<int>();
-            foreach (var item in f.EnumerateArray())
+            foreach (var item in factsElement.EnumerateArray())
                 if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out int id) || id < 0 || id >= factCount
                     || !facts.Add(id)) return null;
             string? proposal = null;
-            if (r.TryGetProperty("proposal", out var prop) && prop.ValueKind != JsonValueKind.Null)
+            if (hasProposal && proposalElement.ValueKind != JsonValueKind.Null)
             {
-                if (prop.ValueKind != JsonValueKind.String || !QuestBoard.Known(prop.GetString())) return null;
-                proposal = prop.GetString();
+                if (proposalElement.ValueKind != JsonValueKind.String) return null;
+                var candidate = proposalElement.GetString();
+                if (!QuestBoard.Known(candidate)) return null;
+                proposal = candidate;
             }
+
             return new(act, line, facts.Order().ToArray(), proposal);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException
