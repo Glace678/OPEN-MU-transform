@@ -29,6 +29,7 @@ private:
     SceneUBO& operator=(const SceneUBO&) = delete;
 
     RHI::BufferHandle m_UBOHandle;
+    bool              m_Uploaded = false;
 
     struct
     {

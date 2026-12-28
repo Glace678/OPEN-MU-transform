@@ -166,8 +166,7 @@ void CUIPhotoViewer::SetPortraitCamera()
         float cpuView[16];
         PhotoMat4Multiply(cpuView, m2, t2);
 
-        GlobalUBO::Instance().SetProj(cpuProj);
-        GlobalUBO::Instance().SetView(cpuView);
+        GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
     }
 }
 void CUIPhotoViewer::RenderPhotoCharacter()
@@ -228,8 +227,7 @@ void CUIPhotoViewer::RenderPhotoCharacter()
     // directly from the pre-panel snapshot taken at entry instead of a fresh GL read.
     glViewport2(0, 0, WindowWidth, WindowHeight);
     RestoreCameraPerspective();
-    GlobalUBO::Instance().SetProj(s_PrePhotoProj);
-    GlobalUBO::Instance().SetView(s_PrePhotoView);
+    GlobalUBO::Instance().SetProjView(s_PrePhotoProj, s_PrePhotoView);
 }
 
 void CUIPhotoViewer::SetGesture(int id)

@@ -267,8 +267,7 @@ void RenderInfomation3D()
             BuildPerspectiveProjection(f, aspect, zNear, zFar, cpuProj);
             float cpuView[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
 
-            GlobalUBO::Instance().SetProj(cpuProj);
-            GlobalUBO::Instance().SetView(cpuView);
+            GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
 
             // g_Camera.Matrix (3x4 row-major, same layout CameraProjection::GetOpenGLMatrix() used
             // to produce from a GL_MODELVIEW_MATRIX read) is identity here, matching cpuView above.
@@ -317,8 +316,7 @@ void RenderInfomation3D()
         // shadow-compare are deleted — GlobalUBO is restored directly from the pre-panel snapshot
         // taken at entry (same shape as DXP-07a's EndBitmap() restore).
         RestoreCameraPerspective();
-        GlobalUBO::Instance().SetProj(s_PreInfo3DProj);
-        GlobalUBO::Instance().SetView(s_PreInfo3DView);
+        GlobalUBO::Instance().SetProjView(s_PreInfo3DProj, s_PreInfo3DView);
     }
 }
 
