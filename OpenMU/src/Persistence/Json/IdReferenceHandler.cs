@@ -23,10 +23,10 @@ public class IdReferenceHandler : ReferenceHandler, IIdReferenceHandler
     {
         if (this._state.Value is { IsScoped: true } scopedState)
         {
-            return scopedState.Resolver ??= new IdReferenceResolver();
+            return scopedState.Resolver ??= this.CreateScopedResolver();
         }
 
-        var resolver = new IdReferenceResolver();
+        var resolver = this.CreateScopedResolver();
         this._state.Value = new ResolverState(isScoped: false) { Resolver = resolver };
         return resolver;
     }
@@ -43,6 +43,12 @@ public class IdReferenceHandler : ReferenceHandler, IIdReferenceHandler
         this._state.Value = new ResolverState(isScoped: true);
         return new ResolverScope(this, previousState);
     }
+
+    /// <summary>
+    /// Creates a new <see cref="ReferenceResolver"/> instance for the active scope or fallback call.
+    /// </summary>
+    /// <returns>The created <see cref="ReferenceResolver"/>.</returns>
+    protected virtual ReferenceResolver CreateScopedResolver() => new IdReferenceResolver();
 
     private sealed class NoOpDisposable : IDisposable
     {
