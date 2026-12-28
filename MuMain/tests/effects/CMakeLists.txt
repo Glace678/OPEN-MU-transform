@@ -5,6 +5,12 @@ mu_add_test(
         ${CMAKE_SOURCE_DIR}/src/source/Render/Effects/ParticleDrawOrder.cpp
 )
 
+mu_add_test(
+    NAME test_render_points_depth_guard
+    SOURCES
+        test_render_points_depth_guard.cpp
+)
+
 
 add_executable(test_effects_lease_algorithms test_effects_owner_lease_lifetime.cpp)
 target_include_directories(test_effects_lease_algorithms PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
