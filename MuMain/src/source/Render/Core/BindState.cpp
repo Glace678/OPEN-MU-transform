@@ -16,22 +16,22 @@ typedef void(APIENTRY* PFNGLACTIVETEXTUREPROC)(GLenum);
 static PFNGLUSEPROGRAMPROC      fn_glUseProgram      = nullptr;
 static PFNGLBINDVERTEXARRAYPROC fn_glBindVertexArray = nullptr;
 static PFNGLACTIVETEXTUREPROC   fn_glActiveTexture   = nullptr;
+static bool                     s_loaded             = false;
 
 // glBindTexture itself is GL 1.1 core (exported directly by opengl32.dll on Windows), so unlike the
 // three above it needs no SDL_GL_GetProcAddress load -- same convention every existing call site
 // (shader classes and standalone files alike) already relies on.
 static bool LoadBindStateFunctions()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (s_loaded)
         return true;
 
     fn_glUseProgram      = (PFNGLUSEPROGRAMPROC)MuGL::GetProcAddress("glUseProgram");
     fn_glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)MuGL::GetProcAddress("glBindVertexArray");
     fn_glActiveTexture   = (PFNGLACTIVETEXTUREPROC)MuGL::GetProcAddress("glActiveTexture");
 
-    loaded = (fn_glUseProgram != nullptr && fn_glBindVertexArray != nullptr && fn_glActiveTexture != nullptr);
-    return loaded;
+    s_loaded = (fn_glUseProgram != nullptr && fn_glBindVertexArray != nullptr && fn_glActiveTexture != nullptr);
+    return s_loaded;
 }
 
 // DXP-22 step 5: last-bound-id cache. Safe now that step 3 converted every real call site in the
@@ -151,4 +151,16 @@ void InvalidateActiveTextureUnitCache()
     // a small non-negative slot index) -- no real slot argument is ever negative, so this can
     // never accidentally match and skip the next real glActiveTexture call.
     s_lastActiveSlot = -1;
+}
+
+void ResetBindStateForContextChange()
+{
+    s_loaded             = false;
+    fn_glUseProgram      = nullptr;
+    fn_glBindVertexArray = nullptr;
+    fn_glActiveTexture   = nullptr;
+    InvalidateProgramCache();
+    InvalidateTextureCache();
+    InvalidateVAOCache();
+    InvalidateActiveTextureUnitCache();
 }

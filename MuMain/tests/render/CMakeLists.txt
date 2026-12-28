@@ -212,4 +212,25 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
     add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
     add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+
+    add_executable(rhi_context_reset_tests RhiContextResetTests.cpp
+        "${sprite_src}/Render/RHI/RHI.cpp"
+        "${sprite_src}/Render/RHI/RHI_GL.cpp"
+        "${sprite_src}/Render/Core/BindState.cpp"
+        "${sprite_src}/Render/Core/ImmediateRenderer.cpp"
+        "${sprite_src}/Render/Core/RenderConfig.cpp"
+        "${sprite_src}/Core/Platform/PathResolve.cpp"
+        "${sprite_src}/Core/Platform/WinNls.cpp"
+        "${sprite_src}/Core/Time/Timer.cpp"
+        "${sprite_src}/Core/Utilities/Log/ErrorReport.cpp"
+    )
+    target_include_directories(rhi_context_reset_tests PRIVATE "$<TARGET_PROPERTY:MuClient,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(rhi_context_reset_tests PRIVATE "$<TARGET_PROPERTY:MuClient,COMPILE_DEFINITIONS>")
+    target_compile_options(rhi_context_reset_tests PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(rhi_context_reset_tests PRIVATE "LINKER:--gc-sections")
+    target_link_libraries(rhi_context_reset_tests PRIVATE SDL3::SDL3 OpenGL::GL)
+    add_test(NAME rhi_context_reset_tests COMMAND rhi_context_reset_tests)
+    set_tests_properties(rhi_context_reset_tests PROPERTIES TIMEOUT 90
+        PASS_REGULAR_EXPRESSION "RHI_CONTEXT_RESET_OK"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
