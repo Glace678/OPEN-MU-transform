@@ -78,17 +78,17 @@ void UnbindAllShaders()
 
 void BindTexture2D(int slot, GLuint texture)
 {
+    if (slot < 0)
+        return;
     if (!LoadBindStateFunctions())
         return;
 
-    // GLP-19 -- see BindProgram(). Computed up front because the real texture comparison below
-    // sits after the active-slot switch, and both change what a pending IR batch would sample.
-    {
-        const bool slotChanges = (slot != s_lastActiveSlot);
-        const bool texChanges  = !(slot >= 0 && slot < kMaxCachedTextureSlots && s_lastTexture[slot] == texture);
-        if (slotChanges || texChanges)
-            IR::Flush(IR::FlushCause::Texture);
-    }
+    // GLP-19 -- see BindProgram(). Only flush when the texture bound to `slot` actually changes
+    // (or `slot` is outside the tracked cache); switching the active texture unit alone does not
+    // alter what a pending IR batch samples.
+    const bool textureChanged = (slot >= kMaxCachedTextureSlots || s_lastTexture[slot] != texture);
+    if (textureChanged)
+        IR::Flush(IR::FlushCause::Texture);
 
     // GLP-05: BindState is now the complete monopoly on the active texture unit, not just
     // program/VAO/per-slot-texture-id. This is only sound because TerrainShader::SetOverlayTexture
@@ -104,10 +104,10 @@ void BindTexture2D(int slot, GLuint texture)
         s_lastActiveSlot = slot;
     }
 
-    if (slot >= 0 && slot < kMaxCachedTextureSlots && s_lastTexture[slot] == texture)
+    if (!textureChanged)
         return;
     glBindTexture(GL_TEXTURE_2D, texture);
-    if (slot >= 0 && slot < kMaxCachedTextureSlots)
+    if (slot < kMaxCachedTextureSlots)
         s_lastTexture[slot] = texture;
     FrameProfiler::CountGLCall(FrameProfiler::Counter::TextureBinds);
 }
