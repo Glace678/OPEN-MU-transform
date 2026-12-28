@@ -86,3 +86,4 @@ mu_add_test(NAME newui_cached_geometry_tests SOURCES
     ${CMAKE_SOURCE_DIR}/src/source/UI/NewUI/HUD/ChatRowLayoutCache.cpp
     ${CMAKE_SOURCE_DIR}/src/source/Core/Text/TextLineWrap.cpp
 )
+mu_add_test(NAME castle_timer_format_tests SOURCES CastleTimerFormatTests.cpp)
