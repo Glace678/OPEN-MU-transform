@@ -12,6 +12,8 @@
 #include "Render/Terrain/ZzzLodTerrain.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "Engine/AI/ZzzAI.h"
+#include "ActiveSlots.h"
+#include "CharacterBlurTrail.h"
 #include "ZzzEffect.h"
 #include "Audio/DSPlaySound.h"
 #include "Network/Server/WSclient.h"
@@ -37,15 +39,13 @@ constexpr float FLAG_SCALE  = 10.f;
 
 struct Blur
 {
-    bool                               Live     = false;
-    int                                Type     = 0;
-    float                              LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
-    CHARACTER*                         Owner    = nullptr;
-    int                                Number   = 0;
-    vec3_t                             Light{};
-    std::array<vec3_t, MAX_BLUR_TAILS> P1{};
-    std::array<vec3_t, MAX_BLUR_TAILS> P2{};
-    int                                SubType = 0;
+    bool                                               Live     = false;
+    int                                                Type     = 0;
+    float                                              LifeTime = 0.f;  // aged in reference frames (fps-independent trail duration)
+    CHARACTER*                                         Owner    = nullptr;
+    vec3_t                                             Light{};
+    Render::Effects::CharacterBlurTrail<MAX_BLUR_TAILS> Trail{};
+    int                                                SubType = 0;
 };
 
 struct ObjectBlur
@@ -88,9 +88,50 @@ struct physics_boundbox
 };
 
 std::array<Blur, MAX_BLURS>                                    g_blurs{};
+Render::Effects::ActiveSlots<MAX_BLURS>                        g_blurSlots{};
 std::array<ObjectBlur, MAX_OBJECT_BLURS>                       g_objectBlurs{};
 std::array<physics_vertex, FLAG_HEIGHT * FLAG_WIDTH>           g_flagVertices{};
 std::array<physics_face, (FLAG_HEIGHT - 1) * (FLAG_WIDTH - 1)> g_flagFaces{};
+
+int ResolveBlurTexture(int type)
+{
+    if (type == 3)
+    {
+        return BITMAP_BLUR2;
+    }
+    if (type == 4)
+    {
+        return BITMAP_BLUR;
+    }
+    if (type == 5)
+    {
+        return BITMAP_BLUR + 3;
+    }
+    return BITMAP_BLUR + type;
+}
+
+void EmitBlurTrailQuadBatch(const Blur& blur, bool fadeBySegment)
+{
+    IR::Begin(GL_QUADS);
+    blur.Trail.ForEachSegment(fadeBySegment, [&blur](const Render::Effects::BlurSegment& segment) {
+        IR::Color3f(blur.Light[0] * segment.startLight,
+                    blur.Light[1] * segment.startLight,
+                    blur.Light[2] * segment.startLight);
+        IR::TexCoord2f(segment.startTexU, 1.f);
+        IR::Vertex3fv(segment.startP1);
+        IR::TexCoord2f(segment.startTexU, 0.f);
+        IR::Vertex3fv(segment.startP2);
+
+        IR::Color3f(blur.Light[0] * segment.endLight,
+                    blur.Light[1] * segment.endLight,
+                    blur.Light[2] * segment.endLight);
+        IR::TexCoord2f(segment.endTexU, 0.f);
+        IR::Vertex3fv(segment.endP2);
+        IR::TexCoord2f(segment.endTexU, 1.f);
+        IR::Vertex3fv(segment.endP1);
+    });
+    IR::End();
+}
 
 }  // namespace
 
@@ -98,58 +139,46 @@ void AddBlur(Blur* b, vec3_t p1, vec3_t p2, vec3_t Light, int Type)
 {
     b->Type = Type;
     VectorCopy(Light, b->Light);
-    for (int i = b->Number - 1; i >= 0; --i)
-    {
-        VectorCopy(b->P1[i], b->P1[i + 1]);
-        VectorCopy(b->P2[i], b->P2[i + 1]);
-    }
-    VectorCopy(p1, b->P1[0]);
-    VectorCopy(p2, b->P2[0]);
-    b->Number = std::min<int>(b->Number + 1, MAX_BLUR_TAILS - 1);
+    b->Trail.Push(p1, p2);
 }
 
 void CreateBlur(CHARACTER* Owner, vec3_t p1, vec3_t p2, vec3_t Light, int Type, bool Short, int SubType)
 {
-    Blur* freeBlur = nullptr;
-    for (auto& blur : g_blurs)
+    for (int slotIndex : g_blurSlots.Visit(g_blurs.data()))
     {
-        if (blur.Live)
+        Blur& blur = g_blurs[slotIndex];
+        if (blur.Owner != Owner)
         {
-            if (blur.Owner == Owner)
-            {
-                if (SubType > 0 && blur.SubType != SubType)
-                {
-                    continue;
-                }
-                AddBlur(&blur, p1, p2, Light, Type);
-                return;
-            }
+            continue;
         }
-        else if (freeBlur == nullptr)
+        if (SubType > 0 && blur.SubType != SubType)
         {
-            freeBlur = &blur;
+            continue;
         }
+        AddBlur(&blur, p1, p2, Light, Type);
+        return;
     }
 
-    if (freeBlur != nullptr)
+    const int freeIndex = g_blurSlots.Acquire(g_blurs.data(), WorldTime);
+    if (freeIndex < 0)
     {
-        freeBlur->Live     = true;
-        freeBlur->Owner    = Owner;
-        freeBlur->Number   = 0;
-        freeBlur->LifeTime = Short ? 15 : MAX_BLUR_LIFETIME;
-        freeBlur->SubType  = SubType;
-        AddBlur(freeBlur, p1, p2, Light, Type);
+        return;
     }
+
+    Blur& freeBlur    = g_blurs[freeIndex];
+    freeBlur.Live     = true;
+    freeBlur.Owner    = Owner;
+    freeBlur.Trail.Reset();
+    freeBlur.LifeTime = Short ? 15.f : static_cast<float>(MAX_BLUR_LIFETIME);
+    freeBlur.SubType  = SubType;
+    AddBlur(&freeBlur, p1, p2, Light, Type);
 }
 
 void MoveBlurs()
 {
-    for (auto& blur : g_blurs)
+    for (int slotIndex : g_blurSlots.Visit(g_blurs.data()))
     {
-        if (!blur.Live)
-        {
-            continue;
-        }
+        Blur& blur = g_blurs[slotIndex];
 
         // Age the trail on the 25fps reference clock and shed a tail segment at a
         // constant ~25/sec (rand_fps_check(1) passes every frame at factor=1, ~25/sec
@@ -158,13 +187,7 @@ void MoveBlurs()
         blur.LifeTime -= FPS_ANIMATION_FACTOR;
         if (rand_fps_check(1))
         {
-            blur.Number = std::max<int>(blur.Number - 1, 0);
-
-            for (int i = blur.Number - 1; i >= 0; --i)
-            {
-                VectorCopy(blur.P1[i], blur.P1[i + 1]);
-                VectorCopy(blur.P2[i], blur.P2[i + 1]);
-            }
+            blur.Trail.DecayShift();
         }
 
         if (blur.LifeTime <= 0.f)
@@ -173,9 +196,9 @@ void MoveBlurs()
             // frame (2 segments/frame once expired) at any refresh rate.
             if (rand_fps_check(1))
             {
-                blur.Number = std::max<int>(blur.Number - 1, 0);
+                blur.Trail.TrimTail();
             }
-            if (blur.Number <= 0)
+            if (blur.Trail.Count() <= 0)
             {
                 blur.Live = false;
             }
@@ -186,30 +209,19 @@ void MoveBlurs()
 
 void RenderBlurs()
 {
-    int Type;
-    for (auto& blur : g_blurs)
+    for (int slotIndex : g_blurSlots.Visit(g_blurs.data()))
     {
-        if (!blur.Live)
+        const Blur& blur = g_blurs[slotIndex];
+        if (blur.Owner == nullptr)
         {
             continue;
         }
 
-        Type = blur.Type;
-
-        int nTexture = BITMAP_BLUR + Type;
-        if (Type == 3)
-        {
-            nTexture = BITMAP_BLUR2;
-        }
-        else if (Type == 4)
-        {
-            nTexture = BITMAP_BLUR;
-        }
-        else if (Type == 5)
-        {
-            nTexture = BITMAP_BLUR + 3;
-        }
-        if (blur.Owner->Level == 0 && (Type <= 3 || (Type >= 5 && Type <= 10)))
+        const int  type           = blur.Type;
+        const int  textureId      = ResolveBlurTexture(type);
+        const bool ownerLevelZero = (blur.Owner->Level == 0);
+        const bool useAlphaBlend  = ownerLevelZero && (type <= 3 || (type >= 5 && type <= 10));
+        if (useAlphaBlend)
         {
             EnableAlphaBlend();
         }
@@ -218,40 +230,10 @@ void RenderBlurs()
             EnableAlphaBlendMinus();
         }
 
-        if (Type > 2)
+        if (blur.Trail.Count() >= 2)
         {
-            Type = Type - 3;
-        }
-        if (blur.Number >= 2)
-        {
-            BindTexture(nTexture);
-            for (int j = 0; j < blur.Number - 1; j++)
-            {
-                IR::Begin(GL_TRIANGLE_FAN);
-                float Light;
-                float TexU;
-                if (blur.Owner->Level == 0)
-                    Light = (blur.Number - j) / static_cast<float>(blur.Number);
-                else
-                    Light = 1.f;
-                IR::Color3f(blur.Light[0] * Light, blur.Light[1] * Light, blur.Light[2] * Light);
-                TexU = (j) / static_cast<float>(blur.Number);
-                IR::TexCoord2f(TexU, 1.f);
-                IR::Vertex3fv(blur.P1[j]);
-                IR::TexCoord2f(TexU, 0.f);
-                IR::Vertex3fv(blur.P2[j]);
-                if (blur.Owner->Level == 0)
-                    Light = (blur.Number - (j + 1)) / static_cast<float>(blur.Number);
-                else
-                    Light = 1.f;
-                IR::Color3f(blur.Light[0] * Light, blur.Light[1] * Light, blur.Light[2] * Light);
-                TexU = (j + 1) / static_cast<float>(blur.Number);
-                IR::TexCoord2f(TexU, 0.f);
-                IR::Vertex3fv(blur.P2[j + 1]);
-                IR::TexCoord2f(TexU, 1.f);
-                IR::Vertex3fv(blur.P1[j + 1]);
-                IR::End();
-            }
+            BindTexture(textureId);
+            EmitBlurTrailQuadBatch(blur, ownerLevelZero);
         }
     }
     RenderObjectBlurs();
