@@ -46,6 +46,8 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
         if (shared is not null && Encoding.UTF8.GetByteCount(shared.Text) + 6000 <= budget)
             tier = "shared";
         var prefix = tier == "shared" ? shared!.Text : PrefixFor(w,b,m,tier);
+        var prefixBytes = Encoding.UTF8.GetByteCount(prefix);
+        var sharedWorldPrefix = tier == "shared" ? PrefixFor(w, b, m, "long") : null;
         var facts = t.Evidence.Take(16).Select(s => NarrativeText.Limit(s,240)).ToList();
         var limit = t.MakeBlueprint ? 610 : 560; var local = b.Region(WorldBlueprint.MapId(v.MapKey),v.MapName,
             v.Locale);
@@ -63,9 +65,9 @@ public sealed record PromptBook(string Prefix,string Suffix,string Hash,int Fact
                 local = NarrativeText.Limit(local.Name + " / " + local.Landmark + " / " + local.Faction,204),
                 facts, quotedPlayerOrScene = NarrativeText.Limit(input,limit),
             },Json);
-            if (tier == "shared")
-                suffix = "{\"world\":" + PrefixFor(w,b,m,"long") + ",\"turn\":" + suffix + "}";
-            if (Encoding.UTF8.GetByteCount(prefix) + Encoding.UTF8.GetByteCount(suffix) <= budget)
+            if (sharedWorldPrefix is not null)
+                suffix = "{\"world\":" + sharedWorldPrefix + ",\"turn\":" + suffix + "}";
+            if (prefixBytes + Encoding.UTF8.GetByteCount(suffix) <= budget)
                 return new(prefix,suffix,NarrativeText.Digest(prefix),facts.Count,max,tier);
             if (facts.Count > 0) { facts.RemoveAt(facts.Count-1); continue; }
             if (limit == 0) return tier != "compact" ? Build(w,v,t,input,window,"compact") : null;

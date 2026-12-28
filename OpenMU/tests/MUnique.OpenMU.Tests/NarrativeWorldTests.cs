@@ -195,6 +195,36 @@ public sealed class NarrativeWorldTests
     }
 
     [Test]
+    public void SharedTierTrimsFactsWithinBudgetAndPreservesWorldPrefix()
+    {
+        var chronicle = new WorldChronicle();
+        var view = CreateNarrativeView();
+        var evidence = Enumerable.Repeat(new string('界', 450), 16).ToArray();
+        var turn = new StoryTurn("actor", "npc:251", "Fallback line.", evidence, Generate: true);
+        var input = new string('界', 1000);
+        const int window = 18000;
+
+        var trimmed = PromptBook.Build(chronicle, view, turn, input, window, "shared", minimumTokens: 1);
+        var untrimmed = PromptBook.Build(chronicle, view, turn, "short", 65536, "shared", minimumTokens: 1);
+
+        Assert.That(trimmed, Is.Not.Null);
+        Assert.That(untrimmed, Is.Not.Null);
+        Assert.That(trimmed!.Tier, Is.EqualTo("shared"));
+        Assert.That(trimmed.Facts, Is.LessThan(16));
+        Assert.That(trimmed.Prefix, Is.EqualTo(untrimmed!.Prefix));
+        Assert.That(trimmed.Hash, Is.EqualTo(untrimmed.Hash));
+
+        var budget = Math.Min(window, 131072) - trimmed.MaxOutput - 530;
+        Assert.That(Encoding.UTF8.GetByteCount(trimmed.Prefix) + Encoding.UTF8.GetByteCount(trimmed.Suffix),
+            Is.LessThanOrEqualTo(budget));
+
+        using var trimmedDoc = JsonDocument.Parse(trimmed.Suffix);
+        using var untrimmedDoc = JsonDocument.Parse(untrimmed.Suffix);
+        Assert.That(trimmedDoc.RootElement.GetProperty("world").GetRawText(),
+            Is.EqualTo(untrimmedDoc.RootElement.GetProperty("world").GetRawText()));
+    }
+
+    [Test]
     public void PromptBookReturnsNullWhenCompactAlsoOverflows()
     {
         var chronicle = new WorldChronicle();
