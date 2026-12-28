@@ -37,6 +37,7 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING) OR (WIN32 A
         test_map_native_contract
         test_map_native_contract.cpp
         test_height_recalculation_and_uv.cpp
+        test_terrain_lighting.cpp
         ${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp
     )
     target_link_libraries(test_map_native_contract PRIVATE mu_test_main MuClient::MuClient)
