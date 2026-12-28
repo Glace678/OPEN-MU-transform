@@ -38,27 +38,14 @@ void SEASON3B::CNewUICharacterInfoWindow::RenderTableTexts()
                 static_cast<unsigned long long>(CharacterAttribute->Experience),
                 static_cast<unsigned long long>(CharacterAttribute->NextExperience));
 
-    if (CharacterAttribute->Level > 9)
-    {
-        int iMinus, iMaxMinus;
-        if (CharacterAttribute->wMinusPoint == 0)
-        {
-            iMinus = 0;
-        }
-        else
-        {
-            iMinus = -CharacterAttribute->wMinusPoint;
-        }
+    const bool showFruitPoints = CharacterAttribute->Level > 9;
+    const int addPoint = showFruitPoints ? CharacterAttribute->AddPoint : 0;
+    const int maxAddPoint = showFruitPoints ? CharacterAttribute->MaxAddPoint : 0;
+    const int minusPoint = showFruitPoints ? -static_cast<int>(CharacterAttribute->wMinusPoint) : 0;
+    const int maxMinusPoint = showFruitPoints ? -static_cast<int>(CharacterAttribute->wMaxMinusPoint) : 0;
 
-        iMaxMinus = -CharacterAttribute->wMaxMinusPoint;
-
-        mu_swprintf(strPoint, L"%ls %d/%d | %ls %d/%d", I18N::Game::Create, CharacterAttribute->AddPoint,
-                    CharacterAttribute->MaxAddPoint, I18N::Game::Decrease, iMinus, iMaxMinus);
-    }
-    else
-    {
-        mu_swprintf(strPoint, L"%ls %d/%d | %ls %d/%d", I18N::Game::Create, 0, 0, I18N::Game::Decrease, 0, 0);
-    }
+    mu_swprintf(strPoint, L"%ls %d/%d | %ls %d/%d", I18N::Game::Create, addPoint, maxAddPoint,
+                I18N::Game::Decrease, minusPoint, maxMinusPoint);
 
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(230, 230, 0, 255);
