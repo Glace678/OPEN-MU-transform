@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "World/MapInfra/MapManager.h"
 #include "UI/NewUI/Events/NewUIChaosCastleTime.h"
+#include "UI/NewUI/Events/CastleTimerFormat.h"
 #include "UI/NewUI/NewUISystem.h"
 #include "GameLogic/Events/MatchEvent.h"
 #include "I18N/All.h"
@@ -149,17 +150,8 @@ void CNewUIChaosCastleTime::SetTime(int iTime)
 {
     m_iTime = iTime;
 
-    int iMinute = m_iTime / 60;
-    mu_swprintf(m_szTime, L" %.2d:%.2d:%.2d", iMinute, m_iTime % 60, (int)WorldTime % 60);
-
-    if (iMinute < 5)
-    {
-        m_iTimeState = CC_TIME_STATE_IMMINENCE;
-    }
-    else
-    {
-        m_iTimeState = CC_TIME_STATE_NORMAL;
-    }
+    const bool isImminent = FormatCastleCountdown(m_szTime, m_iTime, WorldTime);
+    m_iTimeState          = isImminent ? CC_TIME_STATE_IMMINENCE : CC_TIME_STATE_NORMAL;
 }
 
 void CNewUIChaosCastleTime::SetKillMonsterStatue(int iKilled, int iMaxKill)
