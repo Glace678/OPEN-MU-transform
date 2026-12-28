@@ -28,6 +28,12 @@ mu_add_test(
 )
 
 mu_add_test(
+    NAME test_terrain_decal_bounds
+    SOURCES
+        test_terrain_decal_bounds.cpp
+)
+
+mu_add_test(
     NAME test_map_visual_ticks
     SOURCES test_map_visual_ticks.cpp
 )
