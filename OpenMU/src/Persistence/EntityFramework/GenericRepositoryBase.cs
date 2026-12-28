@@ -361,6 +361,25 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
     }
 
     /// <summary>
+    /// Loads entities sequentially via <see cref="GetByIdAsync(Guid, CancellationToken)"/> for the distinct non-empty IDs.
+    /// </summary>
+    /// <param name="ids">The primary key values to load.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A dictionary mapping each found ID to its loaded entity.</returns>
+    protected ValueTask<IReadOnlyDictionary<Guid, object>> GetByIdsSequentialAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        var distinctIds = CollectDistinctNonEmptyIds(ids);
+        if (distinctIds.Count == 0)
+        {
+            return ValueTask.FromResult<IReadOnlyDictionary<Guid, object>>(new Dictionary<Guid, object>());
+        }
+
+        return this.GetByIdsFallbackAsync(distinctIds, cancellationToken);
+    }
+
+    /// <summary>
     /// Batch-loads all unloaded collection navigations across the specified entity entries.
     /// </summary>
     /// <param name="entries">The entity entries whose collections should be loaded.</param>
