@@ -6,8 +6,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <type_traits>
 
+#include <SDL3/SDL.h>
+
+#include "Core/Utilities/FrameProfiler.h"
 #include "Core/Utilities/Random.h"
+#include "Render/Core/BindState.h"
+#include "Render/Core/GLProcAddress.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Models/ZzzBMD.h"
@@ -26,11 +33,124 @@
 
 extern double WorldTime;
 
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+
 namespace
 {
 constexpr double kAutoWaveIntervalMs = (40.0 / 25.0) * 1000.0;  // 1600 ms
 constexpr float  kDefaultWaterHeight = 350.0f;
 constexpr float  kTileHeightOffset   = 400.0f;
+
+static_assert(std::is_same_v<GLuint, unsigned int>);
+
+using PFNGLGENBUFFERSPROC              = void(APIENTRY*)(GLsizei, GLuint*);
+using PFNGLDELETEBUFFERSPROC           = void(APIENTRY*)(GLsizei, const GLuint*);
+using PFNGLBINDBUFFERPROC              = void(APIENTRY*)(GLenum, GLuint);
+using PFNGLBUFFERDATAPROC              = void(APIENTRY*)(GLenum, GLsizeiptr, const void*, GLenum);
+using PFNGLBUFFERSUBDATAPROC           = void(APIENTRY*)(GLenum, GLintptr, GLsizeiptr, const void*);
+using PFNGLGETBUFFERPARAMETERIVPROC    = void(APIENTRY*)(GLenum, GLenum, GLint*);
+using PFNGLGENVERTEXARRAYSPROC         = void(APIENTRY*)(GLsizei, GLuint*);
+using PFNGLDELETEVERTEXARRAYSPROC      = void(APIENTRY*)(GLsizei, const GLuint*);
+using PFNGLVERTEXATTRIBPOINTERPROC     = void(APIENTRY*)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*);
+using PFNGLENABLEVERTEXATTRIBARRAYPROC = void(APIENTRY*)(GLuint);
+using PFNGLDISABLEVERTEXATTRIBARRAYPROC = void(APIENTRY*)(GLuint);
+using PFNGLVERTEXATTRIB4FPROC          = void(APIENTRY*)(GLuint, GLfloat, GLfloat, GLfloat, GLfloat);
+
+struct WaterGLFunctions
+{
+    PFNGLGENBUFFERSPROC               genBuffers               = nullptr;
+    PFNGLDELETEBUFFERSPROC            deleteBuffers            = nullptr;
+    PFNGLBINDBUFFERPROC               bindBuffer               = nullptr;
+    PFNGLBUFFERDATAPROC               bufferData               = nullptr;
+    PFNGLBUFFERSUBDATAPROC            bufferSubData            = nullptr;
+    PFNGLGETBUFFERPARAMETERIVPROC     getBufferParameteriv     = nullptr;
+    PFNGLGENVERTEXARRAYSPROC          genVertexArrays          = nullptr;
+    PFNGLDELETEVERTEXARRAYSPROC       deleteVertexArrays       = nullptr;
+    PFNGLVERTEXATTRIBPOINTERPROC      vertexAttribPointer      = nullptr;
+    PFNGLENABLEVERTEXATTRIBARRAYPROC  enableVertexAttribArray  = nullptr;
+    PFNGLDISABLEVERTEXATTRIBARRAYPROC disableVertexAttribArray = nullptr;
+    PFNGLVERTEXATTRIB4FPROC           vertexAttrib4f           = nullptr;
+    bool                              loaded                   = false;
+
+    bool Load()
+    {
+        if (loaded)
+            return true;
+
+        genBuffers = reinterpret_cast<PFNGLGENBUFFERSPROC>(MuGL::GetProcAddress("glGenBuffers"));
+        deleteBuffers = reinterpret_cast<PFNGLDELETEBUFFERSPROC>(MuGL::GetProcAddress("glDeleteBuffers"));
+        bindBuffer = reinterpret_cast<PFNGLBINDBUFFERPROC>(MuGL::GetProcAddress("glBindBuffer"));
+        bufferData = reinterpret_cast<PFNGLBUFFERDATAPROC>(MuGL::GetProcAddress("glBufferData"));
+        bufferSubData = reinterpret_cast<PFNGLBUFFERSUBDATAPROC>(MuGL::GetProcAddress("glBufferSubData"));
+        getBufferParameteriv =
+            reinterpret_cast<PFNGLGETBUFFERPARAMETERIVPROC>(MuGL::GetProcAddress("glGetBufferParameteriv"));
+        genVertexArrays = reinterpret_cast<PFNGLGENVERTEXARRAYSPROC>(MuGL::GetProcAddress("glGenVertexArrays"));
+        deleteVertexArrays =
+            reinterpret_cast<PFNGLDELETEVERTEXARRAYSPROC>(MuGL::GetProcAddress("glDeleteVertexArrays"));
+        vertexAttribPointer =
+            reinterpret_cast<PFNGLVERTEXATTRIBPOINTERPROC>(MuGL::GetProcAddress("glVertexAttribPointer"));
+        enableVertexAttribArray =
+            reinterpret_cast<PFNGLENABLEVERTEXATTRIBARRAYPROC>(MuGL::GetProcAddress("glEnableVertexAttribArray"));
+        disableVertexAttribArray =
+            reinterpret_cast<PFNGLDISABLEVERTEXATTRIBARRAYPROC>(MuGL::GetProcAddress("glDisableVertexAttribArray"));
+        vertexAttrib4f = reinterpret_cast<PFNGLVERTEXATTRIB4FPROC>(MuGL::GetProcAddress("glVertexAttrib4f"));
+
+        loaded = genBuffers && deleteBuffers && bindBuffer && bufferData && bufferSubData && getBufferParameteriv &&
+                 genVertexArrays && deleteVertexArrays && vertexAttribPointer && enableVertexAttribArray &&
+                 disableVertexAttribArray && vertexAttrib4f;
+        return loaded;
+    }
+};
+
+WaterGLFunctions& WaterGL()
+{
+    static WaterGLFunctions functions;
+    return functions;
+}
+
+bool VerifyBufferSize(const WaterGLFunctions& gl, GLenum target, std::size_t expectedBytes)
+{
+    GLint residentBytes = -1;
+    gl.getBufferParameteriv(target, GL_BUFFER_SIZE, &residentBytes);
+    return residentBytes >= 0 && static_cast<std::size_t>(residentBytes) == expectedBytes;
+}
+}  // namespace
+
+CSWaterTerrain::~CSWaterTerrain()
+{
+    ReleaseGpuResources();
+}
+
+void CSWaterTerrain::ReleaseGpuResources() const
+{
+    const bool hasHandles = m_gpu.vao != 0 || m_gpu.vbo != 0 || m_gpu.ebo != 0;
+    if (hasHandles)
+    {
+        void* currentContext = SDL_GL_GetCurrentContext();
+        auto& gl             = WaterGL();
+        // Only delete GL objects on the owning context; after context teardown their names are gone.
+        if (currentContext != nullptr && currentContext == m_gpu.glContext && gl.Load())
+        {
+            if (m_gpu.vao != 0)
+            {
+                gl.deleteVertexArrays(1, &m_gpu.vao);
+                InvalidateVAOCache();
+            }
+            if (m_gpu.vbo != 0)
+                gl.deleteBuffers(1, &m_gpu.vbo);
+            if (m_gpu.ebo != 0)
+                gl.deleteBuffers(1, &m_gpu.ebo);
+        }
+    }
+
+    m_gpu.vao           = 0;
+    m_gpu.vbo           = 0;
+    m_gpu.ebo           = 0;
+    m_gpu.shaderProgram = 0;
+    m_gpu.glContext     = nullptr;
+    m_gpu.uploadedKey.reset();
 }
 
 void CSWaterTerrain::Update()
@@ -56,13 +176,125 @@ void CSWaterTerrain::Update()
         m_baseWaveTime = tick;
     }
     m_mesh.Prepare(origin, m_heightGeneration, {m_iWaveHeight[m_iWaterPage], m_iWaveHeight[2], m_iWaveHeight[3]});
+    m_meshKey = GpuSyncKey{origin, m_heightGeneration};
 }
 
-void CSWaterTerrain::Render() const
+bool CSWaterTerrain::CreateGpuBuffers(void* currentContext, unsigned int currentProgram) const
 {
-    if (!gMapManager.InHellas(m_iMapIndex) || !m_mesh.Ready())
-        return;
+    auto& gl = WaterGL();
+    constexpr std::size_t vertexBytes = WaterMesh::VertexCount * sizeof(GpuVertex);
+    constexpr std::size_t indexBytes  = WaterMesh::IndexCount * sizeof(std::uint16_t);
 
+    IR::Flush(IR::FlushCause::Draw);
+    gl.genVertexArrays(1, &m_gpu.vao);
+    gl.genBuffers(1, &m_gpu.vbo);
+    gl.genBuffers(1, &m_gpu.ebo);
+    m_gpu.glContext     = currentContext;
+    m_gpu.shaderProgram = currentProgram;
+
+    if (m_gpu.vao == 0 || m_gpu.vbo == 0 || m_gpu.ebo == 0)
+    {
+        ReleaseGpuResources();
+        return false;
+    }
+
+    BindVAO(m_gpu.vao);
+    gl.bindBuffer(GL_ARRAY_BUFFER, m_gpu.vbo);
+    gl.bufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertexBytes), nullptr, GL_DYNAMIC_DRAW);
+    const bool vboReady = VerifyBufferSize(gl, GL_ARRAY_BUFFER, vertexBytes);
+
+    constexpr auto stride = static_cast<GLsizei>(sizeof(GpuVertex));
+    gl.vertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(GpuVertex, x)));
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(GpuVertex, u)));
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offsetof(GpuVertex, r)));
+    gl.enableVertexAttribArray(2);
+
+    const auto& indices = WaterMesh::Indices();
+    gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_gpu.ebo);
+    gl.bufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indexBytes), indices.data(), GL_STATIC_DRAW);
+    const bool eboReady = VerifyBufferSize(gl, GL_ELEMENT_ARRAY_BUFFER, indexBytes);
+
+    BindVAO(0);
+    gl.bindBuffer(GL_ARRAY_BUFFER, 0);
+    gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    if (!vboReady || !eboReady)
+    {
+        ReleaseGpuResources();
+        return false;
+    }
+    return true;
+}
+
+bool CSWaterTerrain::EnsureGpuBuffers() const
+{
+    auto& shader = PassthroughShader::Instance();
+    if (!shader.IsCreated() || !m_meshKey.has_value())
+        return false;
+
+    void* currentContext = SDL_GL_GetCurrentContext();
+    auto& gl             = WaterGL();
+    if (currentContext == nullptr || !gl.Load())
+        return false;
+
+    const GLuint currentProgram = shader.GetProgram();
+    if (m_gpu.glContext != currentContext || m_gpu.shaderProgram != currentProgram)
+        ReleaseGpuResources();
+
+    if (m_gpu.vao == 0 && !CreateGpuBuffers(currentContext, currentProgram))
+        return false;
+
+    if (NeedsGpuUpload(m_gpu.uploadedKey, m_meshKey))
+    {
+        constexpr std::size_t vertexBytes = WaterMesh::VertexCount * sizeof(GpuVertex);
+        PackGpuVertices(m_mesh.Vertices(), m_gpu.stagingVertices);
+        gl.bindBuffer(GL_ARRAY_BUFFER, m_gpu.vbo);
+        gl.bufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(vertexBytes), m_gpu.stagingVertices.data());
+        gl.bindBuffer(GL_ARRAY_BUFFER, 0);
+        m_gpu.uploadedKey = m_meshKey;
+    }
+
+    return true;
+}
+
+bool CSWaterTerrain::RenderIndexed() const
+{
+    if (!EnsureGpuBuffers())
+        return false;
+
+    auto& gl     = WaterGL();
+    auto& shader = PassthroughShader::Instance();
+    constexpr auto indexCount = static_cast<GLsizei>(WaterMesh::IndexCount);
+
+    EnableAlphaTest();
+    BindTexture(BITMAP_MAPTILE);
+    shader.SetUseTexture(true);
+    IR::Flush(IR::FlushCause::Draw);
+    BindVAO(m_gpu.vao);
+    gl.disableVertexAttribArray(2);
+    gl.vertexAttrib4f(2, kBaseWaterTint[0], kBaseWaterTint[1], kBaseWaterTint[2], kBaseWaterTint[3]);
+    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, nullptr);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+
+    EnableAlphaBlend();
+    BindTexture(BITMAP_MAPTILE + 1);
+    shader.SetUseTexture(true);
+    IR::Flush(IR::FlushCause::Draw);
+    BindVAO(m_gpu.vao);
+    gl.enableVertexAttribArray(2);
+    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, nullptr);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::DrawCalls);
+
+    BindVAO(0);
+    gl.bindBuffer(GL_ARRAY_BUFFER, 0);
+    gl.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    return true;
+}
+
+void CSWaterTerrain::RenderFallback() const
+{
     EnableAlphaTest();
     BindTexture(BITMAP_MAPTILE);
     DrawSurface(false);
@@ -70,6 +302,15 @@ void CSWaterTerrain::Render() const
     EnableAlphaBlend();
     BindTexture(BITMAP_MAPTILE + 1);
     DrawSurface(true);
+}
+
+void CSWaterTerrain::Render() const
+{
+    if (!gMapManager.InHellas(m_iMapIndex) || !m_mesh.Ready())
+        return;
+
+    if (!RenderIndexed())
+        RenderFallback();
 }
 
 void CSWaterTerrain::DrawSurface(bool lit) const

@@ -11,6 +11,9 @@
 
 #include "Render/Terrain/WaterSurfaceMesh.h"
 
+using vec3_t = float[3];
+#include "Render/Terrain/CSWaterTerrain.h"
+
 namespace
 {
 using WaterMesh = Render::Terrain::WaterSurfaceMesh;
@@ -102,4 +105,75 @@ TEST_CASE("water mesh is rebuilt once for each distinct height generation or ori
     REQUIRE(mesh.Prepare({129, 128}, 2, heights));
     CHECK(mesh.Vertices()[center].position[0] == old[0] + WAVE_SCALE);
     CHECK_FALSE(mesh.Prepare({129, 128}, 2, heights));
+}
+
+TEST_CASE("water GPU buffer sync key uploads only on rebuild or context reset")
+{
+    using SyncKey = CSWaterTerrain::GpuSyncKey;
+    std::optional<SyncKey> uploadedKey;
+    std::optional<SyncKey> meshKey;
+
+    CHECK_FALSE(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    meshKey = SyncKey{{128, 128}, 1};
+    CHECK(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    uploadedKey = meshKey;
+    CHECK_FALSE(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    // Unchanged key across repeated static frames produces zero uploads.
+    for (int frame = 0; frame < 60; ++frame)
+        CHECK_FALSE(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    // Height generation bump triggers a single upload.
+    meshKey = SyncKey{{128, 128}, 2};
+    CHECK(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+    uploadedKey = meshKey;
+    CHECK_FALSE(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    // Origin shift triggers a single upload.
+    meshKey = SyncKey{{129, 128}, 2};
+    CHECK(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+    uploadedKey = meshKey;
+    CHECK_FALSE(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+
+    // Context teardown clears uploadedKey and forces re-upload on next draw.
+    uploadedKey.reset();
+    CHECK(CSWaterTerrain::NeedsGpuUpload(uploadedKey, meshKey));
+}
+
+TEST_CASE("water GPU vertex packing matches PassthroughShader layout and legacy colors")
+{
+    using GpuVertex = CSWaterTerrain::GpuVertex;
+    CHECK(sizeof(GpuVertex) == 36);
+    CHECK(offsetof(GpuVertex, x) == 0);
+    CHECK(offsetof(GpuVertex, u) == 12);
+    CHECK(offsetof(GpuVertex, r) == 20);
+    CHECK(CSWaterTerrain::kBaseWaterTint[0] == doctest::Approx(0.2f));
+    CHECK(CSWaterTerrain::kBaseWaterTint[1] == doctest::Approx(0.5f));
+    CHECK(CSWaterTerrain::kBaseWaterTint[2] == doctest::Approx(0.65f));
+    CHECK(CSWaterTerrain::kBaseWaterTint[3] == doctest::Approx(1.0f));
+
+    const auto fixture = std::make_unique<Fixture>();
+    SeedWaves(*fixture);
+    REQUIRE(fixture->mesh.Prepare({128, 128}, 1, fixture->Heights()));
+
+    auto packed = std::make_unique<std::array<GpuVertex, WaterMesh::VertexCount>>();
+    CSWaterTerrain::PackGpuVertices(fixture->mesh.Vertices(), *packed);
+
+    const auto& source = fixture->mesh.Vertices();
+    for (std::size_t i = 0; i < WaterMesh::VertexCount; ++i)
+    {
+        const auto& src = source[i];
+        const auto& dst = (*packed)[i];
+        CHECK(dst.x == src.position[0]);
+        CHECK(dst.y == src.position[1]);
+        CHECK(dst.z == src.position[2]);
+        CHECK(dst.u == src.u);
+        CHECK(dst.v == src.v);
+        CHECK(dst.r == src.light);
+        CHECK(dst.g == src.light * 2.5f);
+        CHECK(dst.b == src.light * 3.0f);
+        CHECK(dst.a == 1.0f);
+    }
 }
