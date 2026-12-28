@@ -2,6 +2,7 @@
 # version set $ErrorActionPreference above it, which made the parser fail before
 # the firewall rule could ever be created (finding A-01).
 param(
+    [Alias('Force')]
     [switch]$AllowPublicNetwork
 )
 
@@ -12,46 +13,81 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Run this script from an Administrator PowerShell window.'
 }
 
-# A rule scoped to the Private profile does nothing while Windows labels the
-# network Public (the default for a fresh Wi-Fi connection). Refuse to install a
-# rule that cannot apply unless the operator explicitly opts in.
-$connectionProfile = Get-NetConnectionProfile | Select-Object -First 1
-if ($null -ne $connectionProfile -and $connectionProfile.NetworkCategory -ne 'Private') {
+$ruleName = 'OpenMU Mobile LAN'
+$mobilePorts = @('5080', '44405', '44406', '55901', '55902', '55980')
+
+# P-04: keep exposure minimal -- Private profile + local subnet only. Refuse to
+# install a rule that cannot apply while Windows labels every active network
+# Public, unless the operator explicitly opts in via -AllowPublicNetwork (-Force).
+# Get-NetConnectionProfile exposes the category as NetworkCategory; inspect all
+# profiles because a multi-NIC host can have several interfaces at once.
+$connectionProfiles = @(Get-NetConnectionProfile)
+$privateProfile = $connectionProfiles |
+    Where-Object { $_.NetworkCategory -eq 'Private' } |
+    Select-Object -First 1
+if ($null -eq $privateProfile) {
+    $categories = if ($connectionProfiles.Count -gt 0) {
+        ($connectionProfiles | ForEach-Object { "$($_.InterfaceAlias): $($_.NetworkCategory)" }) -join ', '
+    } else {
+        'none'
+    }
     if (-not $AllowPublicNetwork) {
-        throw "The current network '$($connectionProfile.Name)' is a " +
-            "$($connectionProfile.NetworkCategory) network. The mobile ports stay " +
-            "firewalled. Set the network to Private (Settings > Network > Properties > " +
-            "Private) and re-run, or pass -AllowPublicNetwork to opt in explicitly. " +
-            "Do not run on an untrusted public network."
+        throw ("No network interface is classified as Private ($categories). The mobile ports " +
+            'stay firewalled. Set the relevant network to Private (Settings > Network > ' +
+            'Properties > Private) and re-run, or pass -AllowPublicNetwork to opt in explicitly. ' +
+            'Do not run on an untrusted public network.')
     }
 
-    Write-Warning ("WARNING: the current network is $($connectionProfile.NetworkCategory). The rule below allows inbound " +
-        "mobile ports (5080,44405,44406,55901,55902,55980) from LocalSubnet on this " +
-        "$($connectionProfile.NetworkCategory) network, so ANY device on the same Wi-Fi can reach them. Only continue on a " +
-        "trusted network you control.")
+    Write-Warning ("WARNING: no network interface is classified as Private ($categories). " +
+        "The rule below allows inbound mobile ports ($($mobilePorts -join ',')) from LocalSubnet " +
+        'on any network profile, so ANY device on the same Wi-Fi can reach them. Only continue ' +
+        'on a trusted network you control.')
 }
-
-$ruleName = 'OpenMU Mobile LAN'
-$existing = @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)
 
 # F1 (M1-04 / M1-07): never default to the Any profile. The rule is scoped to the
-# Private profile unless the operator explicitly passes -AllowPublicNetwork, and
-# the remote address is always LocalSubnet (never Any).
+# Private profile unless the operator explicitly passes -AllowPublicNetwork (-Force),
+# and the remote address is always LocalSubnet (never Any).
 $firewallProfile = if ($AllowPublicNetwork) { 'Any' } else { 'Private' }
 
-$created = New-NetFirewallRule `
-    -DisplayName $ruleName `
-    -Direction Inbound `
-    -Action Allow `
-    -Protocol TCP `
-    -LocalPort 5080,44405,44406,55901,55902,55980 `
-    -RemoteAddress LocalSubnet `
-    -Profile $firewallProfile
-if (-not $created) {
-    throw "Failed to create firewall rule '$ruleName'."
+# P-03: make the rule update transactional. Snapshot the existing rule set so that
+# if New-NetFirewallRule fails after removal, we restore the previous rule instead
+# of leaving the machine with no rule at all.
+$existing = @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)
+$previousProfile = if ($existing.Count -gt 0) { $existing[0].Profile } else { 'Private' }
+if (-not $previousProfile -or "$previousProfile" -eq 'NotConfigured') {
+    $previousProfile = 'Private'
 }
-if ($existing.Count -gt 0) {
-    $existing | Remove-NetFirewallRule
+
+$removedExisting = $false
+try {
+    if ($existing.Count -gt 0) {
+        $existing | Remove-NetFirewallRule
+        $removedExisting = $true
+    }
+    $created = New-NetFirewallRule `
+        -DisplayName $ruleName `
+        -Direction Inbound `
+        -Action Allow `
+        -Protocol TCP `
+        -LocalPort $mobilePorts `
+        -RemoteAddress LocalSubnet `
+        -Profile $firewallProfile
+    if (-not $created) {
+        throw "Failed to create firewall rule '$ruleName'."
+    }
+} catch {
+    if ($removedExisting) {
+        New-NetFirewallRule `
+            -DisplayName $ruleName `
+            -Direction Inbound `
+            -Action Allow `
+            -Protocol TCP `
+            -LocalPort $mobilePorts `
+            -RemoteAddress LocalSubnet `
+            -Profile $previousProfile | Out-Null
+        throw "Firewall rule update failed and the previous rule was restored: $($_.Exception.Message)"
+    }
+    throw "Firewall rule update failed: $($_.Exception.Message)"
 }
 
 if ($firewallProfile -eq 'Any') {
