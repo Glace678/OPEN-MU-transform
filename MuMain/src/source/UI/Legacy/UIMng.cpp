@@ -9,6 +9,7 @@
 #include "Audio/DSPlaySound.h"
 #include "Render/Sprites/Sprite.h"
 #include "UI/Widgets/GaugeBar.h"
+#include "Render/RHI/RHI.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Render/Models/ZzzBMD.h"
@@ -157,6 +158,7 @@ void CUIMng::ReleaseTitleSceneUI()
 
 void CUIMng::RenderTitleSceneUI(HDC hDC, DWORD dwNow, DWORD dwTotal)
 {
+    RHI::BeginFrame();
     ::BeginOpengl();
     ::ClearColorAndDepthBuffers();
     ::BeginBitmap();
