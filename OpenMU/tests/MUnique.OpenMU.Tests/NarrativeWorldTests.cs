@@ -231,6 +231,58 @@ public sealed class NarrativeWorldTests
         Assert.That(SpeechEnvelope.Parse(nullProposal.Replace("null", "\"unknown\""), 1, false), Is.Null);
     }
 
+    [TestCase(50, 50, 50, 50, "action")]
+    [TestCase(80, 80, 20, 10, "action")]
+    [TestCase(80, 20, 80, 10, "action")]
+    [TestCase(80, 20, 10, 80, "action")]
+    [TestCase(20, 80, 80, 10, "discovery")]
+    [TestCase(20, 80, 10, 80, "discovery")]
+    [TestCase(20, 10, 80, 80, "mystery")]
+    [TestCase(10, 20, 30, 80, "survival")]
+    [TestCase(0, 0, 0, 0, "action")]
+    public void GenreProfileRouteBreaksTiesInPriorityOrder(
+        int action, int discovery, int mystery, int survival, string expectedRoute)
+    {
+        var profile = new GenreProfile(action, discovery, mystery, survival);
+        Assert.That(profile.Route, Is.EqualTo(expectedRoute));
+    }
+
+    [Test]
+    public void GenreProfileTrySelectAndTryParsePreservePipeBoundsAndKeywords()
+    {
+        var previous = GenreProfile.Adventure;
+
+        Assert.That(GenreProfile.TryParse("  ACTION  ", out var actionPreset), Is.True);
+        Assert.That(actionPreset, Is.EqualTo(new GenreProfile(90, 35, 20, 40)));
+
+        Assert.That(GenreProfile.TryParse("  Discovery ", out var discoveryPreset), Is.True);
+        Assert.That(discoveryPreset, Is.EqualTo(GenreProfile.Adventure));
+
+        Assert.That(GenreProfile.TryParse("DUEL and MYSTERY", out var blended), Is.True);
+        Assert.That(blended, Is.EqualTo(new GenreProfile(65, 20, 65, 20)));
+        Assert.That(blended.Route, Is.EqualTo("action"));
+
+        Assert.That(GenreProfile.TryParse("combat,duel,battle,action", out _), Is.False);
+        Assert.That(GenreProfile.TryParse("0, 50, 100, 25", out var exact), Is.True);
+        Assert.That(exact, Is.EqualTo(new GenreProfile(0, 50, 100, 25)));
+        Assert.That(GenreProfile.TryParse("0,50,101,25", out _), Is.False);
+        Assert.That(GenreProfile.TryParse("-1,50,50,25", out _), Is.False);
+
+        Assert.That(
+            GenreProfile.TrySelect("Rainy Opera | 10, 20, 30, 40", previous, out var piped, out var pipedLabel),
+            Is.True);
+        Assert.That(pipedLabel, Is.EqualTo("Rainy Opera"));
+        Assert.That(piped, Is.EqualTo(new GenreProfile(10, 20, 30, 40)));
+        Assert.That(piped.Route, Is.EqualTo("survival"));
+
+        Assert.That(GenreProfile.TrySelect("mist | 10,20,30,101", previous, out _, out _), Is.False);
+        Assert.That(GenreProfile.TrySelect("mist | duel,duel", previous, out _, out _), Is.False);
+        Assert.That(GenreProfile.TrySelect("mist | duel,duel,duel,duel", previous, out _, out _), Is.False);
+        Assert.That(GenreProfile.TrySelect("mist | action", previous, out _, out _), Is.False);
+        Assert.That(GenreProfile.TrySelect(" | 10,20,30,40", previous, out _, out _), Is.False);
+        Assert.That(GenreProfile.TrySelect("1,2,3,101", previous, out _, out _), Is.False);
+    }
+
     [Test]
     public async Task ProviderTransportHandlesCaseVariantAndEventPrefixedSseWithoutBreakerTripsAsync()
     {
