@@ -191,6 +191,54 @@ void JpegTests()
             && decoded[0] == 0 && decoded[1] == 0 && decoded[2] == 0, "original source mask restores exact black despite ringing");
     Require(std::equal(saved.begin(), saved.end(), mid), "source mask preserves visible colors");
     Require(!mu::hd::RestoreAdditiveBlackFromSource(original, decoded, w, h - 1), "source mask rejects incompatible output");
+
+    // Same-size (scale == 1) v1 overlays must restore exact black 1-to-1 and still reject mismatches.
+    auto sameDecoder = tjInitDecompress();
+    Require(sameDecoder != nullptr, "TurboJPEG decoder for scale=1");
+    Bytes sameSize(static_cast<std::size_t>(33) * 61 * 3);
+    const auto samePixels = tjDecompress2(sameDecoder, original.data() + 24,
+                                          static_cast<unsigned long>(original.size() - 24),
+                                          sameSize.data(), 33, 0, 61, TJPF_RGB, TJFLAG_FASTDCT);
+    tjDestroy(sameDecoder);
+    Require(samePixels == 0, "decode original OZJ for scale=1 test");
+    const auto sameMidOffset = (30 * 33 + 16) * 3;
+    const std::array<Byte, 3> sameMidSaved{sameSize[sameMidOffset], sameSize[sameMidOffset + 1],
+                                           sameSize[sameMidOffset + 2]};
+    // Find a pure-black source pixel immediately left of a non-black pixel to verify 1-to-1 mapping.
+    int edgeBlackX = -1, edgeBlackY = -1;
+    for (int y = 0; y < 61 && edgeBlackX < 0; ++y)
+    {
+        for (int x = 0; x + 1 < 33; ++x)
+        {
+            const auto i = (y * 33 + x) * 3;
+            const auto next = (y * 33 + x + 1) * 3;
+            if ((sameSize[i] | sameSize[i + 1] | sameSize[i + 2]) == 0
+                && (sameSize[next] | sameSize[next + 1] | sameSize[next + 2]) != 0)
+            {
+                edgeBlackX = x;
+                edgeBlackY = y;
+                break;
+            }
+        }
+    }
+    Require(edgeBlackX >= 0, "locate exact-black pixel adjacent to non-black pixel");
+    sameSize[0] = 41; sameSize[1] = 5; sameSize[2] = 23;
+    const auto edgeBlackOffset = (edgeBlackY * 33 + edgeBlackX) * 3;
+    sameSize[edgeBlackOffset] = 19; sameSize[edgeBlackOffset + 1] = 7; sameSize[edgeBlackOffset + 2] = 13;
+    Require(mu::hd::RestoreAdditiveBlackFromSource(original, sameSize, 33, 61)
+            && sameSize[0] == 0 && sameSize[1] == 0 && sameSize[2] == 0
+            && sameSize[edgeBlackOffset] == 0 && sameSize[edgeBlackOffset + 1] == 0
+            && sameSize[edgeBlackOffset + 2] == 0,
+            "scale=1 source mask restores exact black 1-to-1 including pixels adjacent to non-black");
+    Require(sameSize[sameMidOffset] == sameMidSaved[0] && sameSize[sameMidOffset + 1] == sameMidSaved[1]
+            && sameSize[sameMidOffset + 2] == sameMidSaved[2],
+            "scale=1 source mask preserves visible colors");
+    Bytes wrongDim(static_cast<std::size_t>(33) * 60 * 3, 12);
+    Require(!mu::hd::RestoreAdditiveBlackFromSource(original, wrongDim, 33, 60),
+            "scale=1 source mask rejects mismatched height");
+    Bytes scale3(static_cast<std::size_t>(99) * 183 * 3, 12);
+    Require(!mu::hd::RestoreAdditiveBlackFromSource(original, scale3, 99, 183),
+            "source mask rejects unsupported scale=3");
     Bytes scan{0, 0, 0, 3, 2, 4, 4, 4, 4, 7, 7, 7, 4, 4, 4, 4, 0, 0};
     mu::hd::CleanAdditiveBlack(scan, 6, 1);
     Require(scan == Bytes({0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 7, 4, 4, 4, 4, 0, 0}),

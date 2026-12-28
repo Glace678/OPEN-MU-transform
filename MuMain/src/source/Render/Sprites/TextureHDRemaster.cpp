@@ -637,6 +637,15 @@ void EncodeTga(const Image& hd, std::span<const Byte> original, Bytes& bytes)
 void ApplyBlackMask(const Bytes& black, const Image& native, int scale, std::span<Byte> hdRgb,
     int width, int height)
 {
+    if (scale == 1)
+    {
+        for (std::size_t p = 0; p < black.size(); ++p)
+        {
+            if (black[p])
+                hdRgb[3 * p] = hdRgb[3 * p + 1] = hdRgb[3 * p + 2] = 0;
+        }
+        return;
+    }
     const auto x = Coordinates(native.width, scale), y = Coordinates(native.height, scale);
     for (int oy = 0; oy < height; ++oy)
     {
@@ -664,7 +673,8 @@ bool RestoreAdditiveBlackFromSource(std::span<const Byte> source, std::span<Byte
             return false;
         Image native = DecodeJpeg(source);
         const int scale = width / native.width;
-        if ((scale != 2 && scale != 4) || width != scale * native.width || height != scale * native.height)
+        if ((scale != 1 && scale != 2 && scale != 4)
+            || width != scale * native.width || height != scale * native.height)
             return false;
         Bytes black(static_cast<std::size_t>(native.width) * native.height);
         bool hasBlack = false;
