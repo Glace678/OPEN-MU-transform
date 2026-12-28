@@ -756,8 +756,7 @@ namespace
 void FillJpegTextureStorage(BITMAP_t& bitmap, const std::vector<unsigned char>& rgb,
     TextureDimensions jpeg, TextureDimensions texture)
 {
-    const auto textureBufferSize =
-        static_cast<std::size_t>(texture.width) * static_cast<std::size_t>(texture.height) * 4u;
+    const auto textureBufferSize = static_cast<std::size_t>(texture.width) * texture.height * 4u;
     bitmap.BufferStorage.resize(textureBufferSize);
     bitmap.Buffer = bitmap.BufferStorage.data();
     // Check the padded dimensions before decoding; untouched padding remains zero.
@@ -774,19 +773,23 @@ void FillJpegTextureStorage(BITMAP_t& bitmap, const std::vector<unsigned char>& 
         }
     }
 }
+
+constexpr std::size_t MaxRetainedJpegRgbBytes = 4u * 1024u * 1024u;
+struct BoundedThreadBufferGuard {
+    std::vector<unsigned char>& buffer;
+    ~BoundedThreadBufferGuard() {
+        if (buffer.capacity() > MaxRetainedJpegRgbBytes)
+            std::vector<unsigned char>().swap(buffer);
+    }
+};
 }
 
 CGlobalBitmap::BitmapPtr CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const std::wstring& filename,
-                              GLuint uiWrapMode,
-                              std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original,
-                              bool hd)
+    GLuint uiWrapMode, std::span<const std::uint8_t> jpegBuf, std::span<const std::uint8_t> original, bool hd)
 {
     thread_local TurboJpegHandle tjHandle;
     if (!tjHandle.valid())
-    {
         return {};
-    }
-
     const auto originalSize = hd ? JpegDimensions(tjHandle.get(), original) : TextureDimensions{};
     const auto decoded = JpegDimensions(tjHandle.get(), jpegBuf);
     const auto physical = PaddedDimensions(decoded);
@@ -803,12 +806,9 @@ CGlobalBitmap::BitmapPtr CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const s
     const auto [jpegWidth, jpegHeight] = decoded;
     const auto [textureWidth, textureHeight] = physical;
     auto pNewBitmap = std::make_unique<BITMAP_t>();
-
     pNewBitmap->BitmapIndex = uiBitmapIndex;
-
     wcsncpy(pNewBitmap->FileName, filename.c_str(), MAX_BITMAP_FILE_NAME - 1);
     pNewBitmap->FileName[MAX_BITMAP_FILE_NAME - 1] = L'\0';
-
     pNewBitmap->Width      = static_cast<float>(logical.width);
     pNewBitmap->Height     = static_cast<float>(logical.height);
     pNewBitmap->m_hdWidth  = hd ? textureWidth : 0;
@@ -818,9 +818,10 @@ CGlobalBitmap::BitmapPtr CGlobalBitmap::DecodeJpeg(GLuint uiBitmapIndex, const s
     const int flags = hd ? TJFLAG_ACCURATEDCT : TJFLAG_FASTDCT;
     if (hd)
     {
-        // HD restores only exact black source texels before expanding to RGBA.
-        // Grow once per worker and reuse across the whole batch.
+        // Restore exact black source texels before RGBA expansion; release >4 MiB
+        // scratch buffers (e.g. 4096x4096 = 48 MiB) on every exit path.
         thread_local std::vector<unsigned char> rgb;
+        const BoundedThreadBufferGuard rgbCap{rgb};
         rgb.resize(static_cast<std::size_t>(jpegWidth) * jpegHeight * 3);
         if (tjDecompress2(tjHandle.get(), jpegData, jpegSize, rgb.data(), jpegWidth, 0, jpegHeight, TJPF_RGB, flags))
             return {};
