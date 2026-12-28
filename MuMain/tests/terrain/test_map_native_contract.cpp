@@ -9,10 +9,14 @@
 #include <cstdlib>
 #include <memory>
 
+#include "Render/Core/GlobalUBO.h"
 #include "Render/Effects/ZzzEffect.h"
 #include "Render/Models/ZzzBMD.h"
-#include "Render/Terrain/ZzzLodTerrain.h"
+#include "Render/Terrain/TerrainLighting.h"
 #include "Render/Terrain/TerrainPipelineParts.h"
+#include "Render/Terrain/TerrainVisibilityRuntime.h"
+#include "Render/Terrain/ZzzLodTerrain.h"
+#include "Render/Textures/ZzzOpenglUtil.h"
 #include <vector>
 #include "World/MapInfra/w_MapHeaders.h"
 #include "World/GameMaps/BattleCastleRuntime.h"
@@ -457,4 +461,82 @@ TEST_CASE("two Freds sharing one model keep their own translated scaled eyes and
     otherBones[10][0][3] -= 4.f;
     check(other);
     check(first);
+}
+
+TEST_CASE("RenderTerrain picking skips light upload state while preserving CPU tile selection")
+{
+    const ClientWorldFixture fixture;
+    const int                savedBufIdx     = g_TerrainLightBufIdx;
+    const bool               savedSelectFlag = SelectFlag;
+    const float              savedSelectXF   = SelectXF;
+    const float              savedSelectYF   = SelectYF;
+    std::array<float, 16>    savedProj{};
+    std::array<float, 16>    savedView{};
+    std::copy_n(GlobalUBO::Instance().GetProj(), 16, savedProj.begin());
+    std::copy_n(GlobalUBO::Instance().GetView(), 16, savedView.begin());
+
+    struct PickingGuard
+    {
+        int                   bufIdx;
+        bool                  selectFlag;
+        float                 selectXF;
+        float                 selectYF;
+        std::array<float, 16> proj;
+        std::array<float, 16> view;
+        ~PickingGuard()
+        {
+            Render::Terrain::VisibilityRuntime::EndLightUpload();
+            g_TerrainLightBufIdx = bufIdx;
+            SelectFlag           = selectFlag;
+            SelectXF             = selectXF;
+            SelectYF             = selectYF;
+            GlobalUBO::Instance().SetProj(proj.data());
+            GlobalUBO::Instance().SetView(view.data());
+            Render::Terrain::VisibilityRuntime::UpdateRenderFrustum();
+        }
+    } guard{savedBufIdx, savedSelectFlag, savedSelectXF, savedSelectYF, savedProj, savedView};
+
+    // Frame only chunk (0, 0) in world space [0, 400] x [0, 400], leaving chunk (12, 12) off-screen.
+    GlobalUBO::Instance().SetOrtho(0.f, 400.f, 0.f, 400.f, -500.f, 500.f);
+    Render::Terrain::VisibilityRuntime::InvalidateAll();
+    Render::Terrain::VisibilityRuntime::UpdateRenderFrustum();
+
+    // Seed flat walkable height on tile (1, 1) and aim the picking ray straight down its center.
+    for (int y = 0; y <= 2; ++y)
+    {
+        for (int x = 0; x <= 2; ++x)
+        {
+            const int idx           = TERRAIN_INDEX(x, y);
+            BackTerrainHeight[idx]  = 0.f;
+            TerrainWall[idx]        = 0;
+        }
+    }
+    Vector(160.f, 125.f, 200.f, MousePosition);
+    Vector(160.f, 125.f, -200.f, MouseTarget);
+
+    // Mark an off-screen chunk dirty in both light buffers and enable filtered light upload mode.
+    g_TerrainLightBufIdx = 0;
+    Render::Terrain::Lighting::PendingLight(0).Mark(200, 200, 4);
+    Render::Terrain::Lighting::PendingLight(1).Mark(200, 200, 4);
+    Render::Terrain::VisibilityRuntime::BeginLightUpload(true);
+    REQUIRE_FALSE(TerrainLightChunkMayDraw(12, 12));
+
+    RenderTerrain(true);
+
+    // CPU picking must still select tile (1, 1).
+    CHECK(SelectFlag);
+    CHECK(SelectXF == doctest::Approx(1.f));
+    CHECK(SelectYF == doctest::Approx(1.f));
+
+    // Picking must not flip g_TerrainLightBufIdx, reset BeginLightUpload filtering, or flush off-screen chunks.
+    CHECK(g_TerrainLightBufIdx == 0);
+    CHECK_FALSE(TerrainLightChunkMayDraw(12, 12));
+    for (int buf = 0; buf < 2; ++buf)
+    {
+        int pendingVertices = 0;
+        Render::Terrain::Lighting::PendingLight(buf).Consume(
+            [](int cx, int cy) { return cx == 12 && cy == 12; },
+            [&](int, int count) { pendingVertices += count; });
+        CHECK(pendingVertices >= 4);
+    }
 }
