@@ -785,16 +785,15 @@ void AdvanceUboRings()
 {
     // Anchored to BeginFrame() rather than EndFrame(): RHI::EndFrame() (which wraps
     // PlatformSwapBuffers()) has no call site in the game loop today -- SceneManager.cpp,
-    // LoadingScene.cpp and UIMng.cpp all call PlatformSwapBuffers() directly instead.
-    // RHI::BeginFrame() IS called exactly once per frame (SceneManager.cpp's RenderScene),
-    // right before that frame's draws are submitted, so fencing "the segment just finished"
-    // here means "everything submitted last frame" -- functionally identical to fencing at
-    // end-of-frame, without depending on wiring up a currently-dead entry point.
+    // LoadingScene.cpp and UIMng.cpp all call PlatformSwapBuffers() directly instead, and
+    // each calls RHI::BeginFrame() before submitting that frame's draws. Fencing "the
+    // segment just finished" here means "everything submitted last frame" -- functionally
+    // identical to fencing at end-of-frame, without depending on a dead entry point.
     g_UboFrameIndex++;  // GLP-10: drives every ring's same-frame dirty-check window.
     for (auto& kv : g_UboRings)
     {
         UboRing& ring = kv.second;
-        if (ring.bufferId == 0 || ring.replaceBeforeWrite)
+        if (ring.bufferId == 0 || ring.replaceBeforeWrite || ring.writeOffset == 0)
             continue;
 
         const int finished = ring.currentSegment;
@@ -882,6 +881,9 @@ static void OrphanUniformRing(UboRing& ring, GLsizeiptr& writeOffset)
     ring.currentSegment = 0;
     ring.writeOffset    = 0;
     writeOffset         = 0;
+    ring.lastBytes.clear();
+    ring.lastOffset     = 0;
+    ring.lastFrameIndex = 0;
 }
 
 void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)

@@ -12,6 +12,7 @@
 
 #include "Core/Input/Input.h"
 #include "UI/Legacy/UIMng.h"
+#include "Render/RHI/RHI.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
 #include "Render/Textures/ZzzTexture.h"
 #include "SceneCore.h"
@@ -126,6 +127,7 @@ private:
 
 void RenderLoadingArtwork(CLoadingScene& artwork)
 {
+    RHI::BeginFrame();
     FogEnable = true;
     ::BeginOpengl();
     ::ClearColorAndDepthBuffers();
