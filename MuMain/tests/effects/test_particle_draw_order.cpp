@@ -1,9 +1,14 @@
 #include "doctest.h"
 
 #include "Render/Effects/ParticleDrawOrder.h"
+#include "Render/Models/ModelConstants.h"
+#include "Core/Globals/_TextureIndex.h"
 
+#include <algorithm>
 #include <vector>
 
+using Render::Effects::DrawOrder::DrawCaseBindsMultipleTextures;
+using Render::Effects::DrawOrder::DrawCaseOverridesBlend;
 using Render::Effects::DrawOrder::Entry;
 using Render::Effects::DrawOrder::GroupByTexture;
 
@@ -143,4 +148,72 @@ TEST_CASE("particle draw order: every particle is drawn exactly once")
         CHECK_FALSE(seen[index]);
         seen[index] = true;
     }
+}
+
+TEST_CASE("particle draw order: deterministic (textureKey, particleIndex) ordering")
+{
+    // Entries sharing a texture are ordered by ascending particleIndex regardless of
+    // initial arrival order, while barriers still isolate stretches.
+    std::vector<Entry> entries{
+        Free(30, 2), Free(10, 1), Free(20, 2), Free(5, 1), Pinned(15, 1), Free(40, 2), Free(12, 2),
+    };
+    Group(entries);
+
+    CHECK(IndexOrder(entries) == std::vector<int>{5, 10, 20, 30, 15, 12, 40});
+}
+
+TEST_CASE("particle draw order: subtype-aware blend override classification")
+{
+    struct SubtypeExpectation
+    {
+        int              type;
+        std::vector<int> overrideSubTypes;
+    };
+
+    const std::vector<SubtypeExpectation> subtypeCases{
+        {BITMAP_CLUD64, {0, 5, 11}},
+        {BITMAP_SMOKE, {2, 5, 12, 14, 15, 20, 21, 29, 37, 38, 59}},
+        {BITMAP_FIRE, {18}},
+        {BITMAP_FIRE + 2, {18}},
+        {BITMAP_FIRE + 3, {18}},
+        {BITMAP_LIGHT + 2, {3, 4, 6}},
+        {BITMAP_CLOUD, {7, 10, 12, 14, 16}},
+        {BITMAP_SPARK, {10}},
+        {BITMAP_SMOKELINE2, {3}},
+    };
+
+    for (const auto& spec : subtypeCases)
+    {
+        for (int subType = 0; subType <= 64; ++subType)
+        {
+            const bool expected =
+                std::find(spec.overrideSubTypes.begin(), spec.overrideSubTypes.end(), subType) !=
+                spec.overrideSubTypes.end();
+            CHECK(DrawCaseOverridesBlend(spec.type, subType) == expected);
+        }
+    }
+
+    const int alwaysOverrideTypes[] = {
+        BITMAP_TWINTAIL_WATER, BITMAP_SMOKE + 1, BITMAP_SMOKE + 3, BITMAP_SMOKE + 4, BITMAP_ADV_SMOKE + 1,
+    };
+    for (int type : alwaysOverrideTypes)
+    {
+        CHECK(DrawCaseOverridesBlend(type, 0));
+        CHECK(DrawCaseOverridesBlend(type, 2));
+        CHECK(DrawCaseOverridesBlend(type, 99));
+    }
+
+    CHECK_FALSE(DrawCaseOverridesBlend(BITMAP_TRUE_FIRE, 0));
+    CHECK_FALSE(DrawCaseOverridesBlend(BITMAP_WATERFALL_1, 0));
+    CHECK_FALSE(DrawCaseOverridesBlend(BITMAP_SHINY + 6, 0));
+}
+
+TEST_CASE("particle draw order: BITMAP_SHINY + 6 is classified as a dual-texture barrier")
+{
+    CHECK(DrawCaseBindsMultipleTextures(BITMAP_SHINY + 6));
+    CHECK_FALSE(DrawCaseBindsMultipleTextures(BITMAP_SHINY));
+    CHECK_FALSE(DrawCaseBindsMultipleTextures(BITMAP_SHINY + 1));
+    CHECK_FALSE(DrawCaseBindsMultipleTextures(BITMAP_SHINY + 5));
+    CHECK_FALSE(DrawCaseBindsMultipleTextures(BITMAP_LIGHT));
+    CHECK_FALSE(DrawCaseBindsMultipleTextures(BITMAP_FIRE));
 }

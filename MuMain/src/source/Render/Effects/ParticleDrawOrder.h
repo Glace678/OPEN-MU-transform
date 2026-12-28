@@ -29,15 +29,27 @@ struct Entry
     // False for anything whose pixels could change if it moved relative to its
     // neighbours: a non-additive blend mode (additive accumulation is commutative,
     // alpha blending and alpha testing are not), a draw case that switches blend
-    // mode for itself, or a case that toggles the sticky depth-test state and so
-    // changes how every particle after it is drawn.
+    // mode for itself, a draw case that binds multiple textures, or a case that
+    // toggles the sticky depth-test state and so changes how every particle after
+    // it is drawn.
     bool reorderable;
 };
 
+// Returns true when RenderParticle() overrides the additive default blend mode for
+// (type, subType), making the draw non-commutative and therefore a barrier.
+// Kept in sync with every blend-state call in RenderParticle() in ZzzEffectParticle.cpp.
+bool DrawCaseOverridesBlend(int type, int subType);
+
+// Returns true when RenderParticle() binds more than one texture for type (currently
+// BITMAP_SHINY + 6, which draws o->TexType and BITMAP_LIGHT), so grouping it into a
+// single-texture stretch would inject a mid-batch texture switch.
+bool DrawCaseBindsMultipleTextures(int type);
+
 // Reorders entries in place: each maximal stretch of reorderable entries is grouped by
 // textureKey, and non-reorderable entries stay exactly where they are, acting as
-// barriers that no draw may cross. Grouping is stable, so particles sharing a texture
-// keep their relative order within the stretch.
+// barriers that no draw may cross. Within each texture group, entries are ordered by
+// ascending particleIndex (slot-index order), which matches input order when entries
+// arrive in strictly ascending particleIndex order from ActiveSlots::Visit.
 //
 // With every entry non-reorderable this is a no-op, which is what makes the classifier
 // free to be as conservative as it likes.
