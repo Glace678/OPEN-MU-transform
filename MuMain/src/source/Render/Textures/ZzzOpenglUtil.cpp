@@ -1154,7 +1154,6 @@ void RenderPlane3D(float Width, float Height, float Matrix[3][4])
     }
 
     IR::Begin(GL_QUADS);
-    PassthroughShader::Instance().SetUseTexture(true);
     IR::Color3f(1.f, 1.f, 1.f);
     IR::TexCoord2f(0.f, 1.f);
     IR::Vertex3fv(TransformVertices[0]);
