@@ -49,10 +49,24 @@ public sealed partial class WitnessNetwork
             this.Nodes[z].Links.TryAdd(a, new(b.Kind, b.Weight));
         }
 
-        foreach (var report in this.Reports)
+        if (this.Reports.Count == 0 || oldNpc.Length == 0) return;
+
+        List<(string OldKey, string CanonicalKey)>? migratedKeys = null;
         foreach (var k in oldNpc)
-            if (Canonical(k) != k && report.Audience.TryGetValue(k, out var original)) report.Audience.TryAdd(Canonical(
-                k), original);
+        {
+            var canonical = Canonical(k);
+            if (canonical != k)
+            {
+                migratedKeys ??= [];
+                migratedKeys.Add((k, canonical));
+            }
+        }
+
+        if (migratedKeys is null) return;
+        foreach (var report in this.Reports)
+        foreach (var (oldKey, canonicalKey) in migratedKeys)
+            if (report.Audience.TryGetValue(oldKey, out var original))
+                report.Audience.TryAdd(canonicalKey, original);
     }
 
     private static string Canonical(string key)
