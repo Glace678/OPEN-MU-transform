@@ -283,6 +283,7 @@ static void UpdateGameEntities()
         FRAME_PROFILE(MoveParticles);
         MoveParticles();
     }
+    MoveSprites();
     MovePointers();
 
     g_Direction.CheckDirection();
@@ -349,7 +350,7 @@ void MoveMainScene()
  */
 static void SetupMainSceneViewport(int& outWidth, int& outHeight, BYTE& outByWaterMap, vec3_t cameraPos)
 {
-    outByWaterMap = 0;
+    outByWaterMap = IsWaterTerrain() ? 1 : 0;
     outHeight = REFERENCE_HEIGHT;
     outWidth = GetScreenWidth();
 
@@ -575,11 +576,11 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
     // overlay never printed.
     {
         FRAME_PROFILE(Sprites);
-        RenderSprites();
+        RenderSprites(byWaterMap);
     }
     {
         FRAME_PROFILE(Particles);
-        RenderParticles();
+        RenderParticles(byWaterMap);
     }
 
     if (IsWaterTerrain() == false)
@@ -631,6 +632,8 @@ static void RenderGameWorld(BYTE& byWaterMap, int width, int height)
 
         BeginOpengl(0, 0, width, height);
     }
+
+    RetireSprites();
 
     if (gMapManager.InBattleCastle())
     {

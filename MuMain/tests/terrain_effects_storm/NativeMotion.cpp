@@ -178,6 +178,7 @@ int RunOptionsRenderProof()
         InitTerrainLight();
         MoveJoints();
         MoveParticles();
+        MoveSprites();
         if (std::abs(elapsed-1000.) < 1.e-7)
         {
             VERIFY(!Particles[shortLived].Live);
@@ -228,6 +229,7 @@ int RunOptionsRenderProof()
             BeginSprite();
         }
         RenderSprites();
+        RetireSprites();
         EndSprite();
         IR::Flush();
         RHI::EndFrame();
