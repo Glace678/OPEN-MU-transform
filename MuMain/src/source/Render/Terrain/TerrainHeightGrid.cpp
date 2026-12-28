@@ -59,35 +59,32 @@ float RequestTerrainHeight(float xf, float yf)
 {
     if (SceneFlag == SERVER_LIST_SCENE || SceneFlag == WEBZEN_SCENE || SceneFlag == LOADING_SCENE)
         return 0.0f;
-    if (xf < 0.0f || yf < 0.0f)
-        return 0.0f;
 
     xf /= TERRAIN_SCALE;
     yf /= TERRAIN_SCALE;
 
-    unsigned int Index = TERRAIN_INDEX(xf, yf);
+    constexpr float terrainLimit = static_cast<float>(TERRAIN_SIZE);
+    if (!(xf >= 0.f && yf >= 0.f && xf < terrainLimit && yf < terrainLimit))
+        return 0.0f;
 
-    if (Index >= TERRAIN_SIZE * TERRAIN_SIZE)
+    const int xi = static_cast<int>(xf);
+    const int yi = static_cast<int>(yf);
+
+    if ((TerrainWall[TERRAIN_INDEX(xi, yi)] & TW_HEIGHT) == TW_HEIGHT)
         return g_fSpecialHeight;
 
-    if ((TerrainWall[Index] & TW_HEIGHT) == TW_HEIGHT)
-        return g_fSpecialHeight;
+    const int xi1 = std::min(xi + 1, TERRAIN_SIZE - 1);
+    const int yi1 = std::min(yi + 1, TERRAIN_SIZE - 1);
+    const float xd = xf - static_cast<float>(xi);
+    const float yd = yf - static_cast<float>(yi);
 
-    int          xi     = static_cast<int>(xf);
-    int          yi     = static_cast<int>(yf);
-    float        xd     = xf - static_cast<float>(xi);
-    float        yd     = yf - static_cast<float>(yi);
-    unsigned int Index1 = TERRAIN_INDEX_REPEAT(xi, yi);
-    unsigned int Index2 = TERRAIN_INDEX_REPEAT(xi, yi + 1);
-    unsigned int Index3 = TERRAIN_INDEX_REPEAT(xi + 1, yi);
-    unsigned int Index4 = TERRAIN_INDEX_REPEAT(xi + 1, yi + 1);
+    const int index1 = TERRAIN_INDEX(xi, yi);
+    const int index2 = TERRAIN_INDEX(xi, yi1);
+    const int index3 = TERRAIN_INDEX(xi1, yi);
+    const int index4 = TERRAIN_INDEX(xi1, yi1);
 
-    if (Index1 >= TERRAIN_SIZE * TERRAIN_SIZE || Index2 >= TERRAIN_SIZE * TERRAIN_SIZE ||
-        Index3 >= TERRAIN_SIZE * TERRAIN_SIZE || Index4 >= TERRAIN_SIZE * TERRAIN_SIZE)
-        return g_fSpecialHeight;
-
-    float left  = BackTerrainHeight[Index1] + (BackTerrainHeight[Index2] - BackTerrainHeight[Index1]) * yd;
-    float right = BackTerrainHeight[Index3] + (BackTerrainHeight[Index4] - BackTerrainHeight[Index3]) * yd;
+    const float left = BackTerrainHeight[index1] + (BackTerrainHeight[index2] - BackTerrainHeight[index1]) * yd;
+    const float right = BackTerrainHeight[index3] + (BackTerrainHeight[index4] - BackTerrainHeight[index3]) * yd;
     return left + (right - left) * xd;
 }
 
