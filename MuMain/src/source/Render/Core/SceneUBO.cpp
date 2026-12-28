@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SceneUBO.h"
+#include "Render/Core/ImmediateRenderer.h"  // OMU-16: flush pending IR batches before fog changes
 #include <cstring>
 #include <cassert>
 
@@ -19,6 +20,7 @@ void SceneUBO::Create()
     if (m_UBOHandle.IsValid())
         return;
 
+    m_Uploaded  = false;
     m_UBOHandle = RHI::CreateUniformBlock(sizeof(m_Data), 1);  // Binding point 1
     Upload();
 }
@@ -30,6 +32,7 @@ void SceneUBO::Destroy()
         RHI::DestroyUniformBlock(m_UBOHandle);
         m_UBOHandle = {};
     }
+    m_Uploaded = false;
 }
 
 void SceneUBO::Bind()
@@ -42,28 +45,43 @@ void SceneUBO::Bind()
 
 void SceneUBO::SetFog(float start, float end, const float color[3], bool enabled)
 {
-    m_Data.fogStart = start;
-    m_Data.fogEnd   = end;
+    auto next    = m_Data;
+    next.fogStart = start;
+    next.fogEnd   = end;
     if (color)
     {
-        m_Data.fogColor[0] = color[0];
-        m_Data.fogColor[1] = color[1];
-        m_Data.fogColor[2] = color[2];
-        m_Data.fogColor[3] = 1.0f;
+        next.fogColor[0] = color[0];
+        next.fogColor[1] = color[1];
+        next.fogColor[2] = color[2];
+        next.fogColor[3] = 1.0f;
     }
-    m_Data.fogEnabled = enabled ? 1.0f : 0.0f;
+    next.fogEnabled = enabled ? 1.0f : 0.0f;
+
+    if (m_Uploaded && std::memcmp(&next, &m_Data, sizeof(m_Data)) == 0)
+        return;
+
+    m_Data = next;
     Upload();
 }
 
 void SceneUBO::SetFogEnabled(bool enabled)
 {
-    m_Data.fogEnabled = enabled ? 1.0f : 0.0f;
+    const float newEnabled = enabled ? 1.0f : 0.0f;
+    if (m_Uploaded && std::memcmp(&newEnabled, &m_Data.fogEnabled, sizeof(newEnabled)) == 0)
+        return;
+
+    m_Data.fogEnabled = newEnabled;
     Upload();
 }
 
 void SceneUBO::Upload()
 {
+    // OMU-16: fog parameters live in binding 1 outside IR's state key, so flush any queued IR
+    // batch before updating the UBO (same invariant as GlobalUBO::Upload).
+    IR::Flush(IR::FlushCause::Uniform);
+
     if (!m_UBOHandle.IsValid())
         return;
     RHI::UpdateUniformBlock(m_UBOHandle, &m_Data, sizeof(m_Data));
+    m_Uploaded = true;
 }

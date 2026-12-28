@@ -895,8 +895,7 @@ void BeginOpengl(int x, int y, int Width, int Height)
         MakeTranslation(-g_Camera.Position[0], -g_Camera.Position[1], -g_Camera.Position[2], t);
         Mat4Multiply(cpuView, cpuView, t);
 
-        GlobalUBO::Instance().SetProj(cpuProj);
-        GlobalUBO::Instance().SetView(cpuView);
+        GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
         float deltaTime = (FPS > 0.0) ? (float)(1.0 / FPS) : 0.016f;
         GlobalUBO::Instance().SetTime((float)WorldTime, deltaTime);
 
@@ -1389,14 +1388,12 @@ void BeginBitmap()
     float cpuProj[16] = {2.f / w, 0.f, 0.f, 0.f, 0.f, 2.f / h, 0.f, 0.f, 0.f, 0.f, -1.f, 0.f, -1.f, -1.f, 0.f, 1.f};
     static const float cpuView[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
 
-    GlobalUBO::Instance().SetProj(cpuProj);
-    GlobalUBO::Instance().SetView(cpuView);
+    GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
 }
 
 void EndBitmap()
 {
-    GlobalUBO::Instance().SetProj(s_PreBitmapProj);
-    GlobalUBO::Instance().SetView(s_PreBitmapView);
+    GlobalUBO::Instance().SetProjView(s_PreBitmapProj, s_PreBitmapView);
 }
 
 void RenderColor(float x, float y, float Width, float Height, float Alpha, int Flag)

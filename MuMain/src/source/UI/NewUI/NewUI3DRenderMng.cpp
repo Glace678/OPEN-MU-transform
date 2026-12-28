@@ -149,8 +149,7 @@ bool SEASON3B::CNewUI3DCamera::Render()
         BuildPerspectiveProjection(f, aspect, zNear, zFar, cpuProj);
         float cpuView[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
 
-        GlobalUBO::Instance().SetProj(cpuProj);
-        GlobalUBO::Instance().SetView(cpuView);
+        GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
 
         // g_Camera.Matrix (3x4 row-major, same layout CameraProjection::GetOpenGLMatrix() used to
         // produce from a GL_MODELVIEW_MATRIX read) is identity here, matching cpuView above.

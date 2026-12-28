@@ -37,6 +37,8 @@ void GlobalUBO::Create()
     if (m_UBOHandle.IsValid())
         return;
 
+    m_Uploaded = false;
+
     // Total size = 4 * 64 bytes (matrices) + 16 bytes (vec4 u_Time) = 272 bytes, binding point 0.
     const size_t bufferSize = 4 * 16 * sizeof(float) + 4 * sizeof(float);
     m_UBOHandle             = RHI::CreateUniformBlock(bufferSize, 0);
@@ -52,10 +54,13 @@ void GlobalUBO::Destroy()
         RHI::DestroyUniformBlock(m_UBOHandle);
         m_UBOHandle = {};
     }
+    m_Uploaded = false;
 }
 
 void GlobalUBO::SetView(const float m[16])
 {
+    if (m_Uploaded && std::memcmp(m_View, m, sizeof(m_View)) == 0)
+        return;
     std::memcpy(m_View, m, sizeof(m_View));
     RecomputeMVP();
     Upload();
@@ -63,13 +68,28 @@ void GlobalUBO::SetView(const float m[16])
 
 void GlobalUBO::SetProj(const float m[16])
 {
+    if (m_Uploaded && std::memcmp(m_Proj, m, sizeof(m_Proj)) == 0)
+        return;
     std::memcpy(m_Proj, m, sizeof(m_Proj));
+    RecomputeMVP();
+    Upload();
+}
+
+void GlobalUBO::SetProjView(const float proj[16], const float view[16])
+{
+    if (m_Uploaded && std::memcmp(m_Proj, proj, sizeof(m_Proj)) == 0 &&
+        std::memcmp(m_View, view, sizeof(m_View)) == 0)
+        return;
+    std::memcpy(m_Proj, proj, sizeof(m_Proj));
+    std::memcpy(m_View, view, sizeof(m_View));
     RecomputeMVP();
     Upload();
 }
 
 void GlobalUBO::SetModel(const float m[16])
 {
+    if (m_Uploaded && std::memcmp(m_Model, m, sizeof(m_Model)) == 0)
+        return;
     std::memcpy(m_Model, m, sizeof(m_Model));
     RecomputeMVP();
     Upload();
@@ -95,10 +115,7 @@ void GlobalUBO::SetOrtho(float left, float right, float bottom, float top, float
 
     float viewIdentity[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
 
-    std::memcpy(m_Proj, proj, sizeof(m_Proj));
-    std::memcpy(m_View, viewIdentity, sizeof(m_View));
-    RecomputeMVP();
-    Upload();
+    SetProjView(proj, viewIdentity);
 }
 
 void GlobalUBO::PushModel()
@@ -117,9 +134,7 @@ void GlobalUBO::PopModel()
     if (m_ModelStackDepth > 0)
     {
         m_ModelStackDepth--;
-        std::memcpy(m_Model, m_ModelStack[m_ModelStackDepth], sizeof(m_Model));
-        RecomputeMVP();
-        Upload();
+        SetModel(m_ModelStack[m_ModelStackDepth]);
     }
 }
 
@@ -139,18 +154,16 @@ void GlobalUBO::PopView()
     if (m_ViewStackDepth > 0)
     {
         m_ViewStackDepth--;
-        std::memcpy(m_View, m_ViewStack[m_ViewStackDepth], sizeof(m_View));
-        RecomputeMVP();
-        Upload();
+        SetView(m_ViewStack[m_ViewStackDepth]);
     }
 }
 
 void GlobalUBO::SetTime(float worldTime, float deltaTime)
 {
-    m_Time[0] = worldTime;
-    m_Time[1] = deltaTime;
-    m_Time[2] = 0.0f;
-    m_Time[3] = 0.0f;
+    const float nextTime[4] = {worldTime, deltaTime, 0.0f, 0.0f};
+    if (m_Uploaded && std::memcmp(m_Time, nextTime, sizeof(m_Time)) == 0)
+        return;
+    std::memcpy(m_Time, nextTime, sizeof(m_Time));
     Upload();
 }
 
@@ -189,4 +202,5 @@ void GlobalUBO::Upload()
     std::memcpy(packed + 256, m_Time, 16);
 
     RHI::UpdateUniformBlock(m_UBOHandle, packed, sizeof(packed));
+    m_Uploaded = true;
 }

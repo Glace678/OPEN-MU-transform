@@ -212,4 +212,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
     add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
     add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+
+    add_executable(ubo_flush_and_batch_contract UBOFlushAndBatchContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(ubo_flush_and_batch_contract PRIVATE MuClient::MuClient)
+    set_target_properties(ubo_flush_and_batch_contract PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src")
+    add_dependencies(ubo_flush_and_batch_contract Main)
+    add_test(NAME ubo_flush_and_batch_contract COMMAND ubo_flush_and_batch_contract)
+    set_tests_properties(ubo_flush_and_batch_contract PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "UBO_FLUSH_BATCH_OK"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
 endif()

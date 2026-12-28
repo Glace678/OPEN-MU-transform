@@ -408,8 +408,7 @@ void CNewUIInGameShop::RenderDisplayItems()
         BuildPerspectiveProjection(f, aspect, zNear, zFar, cpuProj);
         float cpuView[16] = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
 
-        GlobalUBO::Instance().SetProj(cpuProj);
-        GlobalUBO::Instance().SetView(cpuView);
+        GlobalUBO::Instance().SetProjView(cpuProj, cpuView);
 
         // g_Camera.Matrix (3x4 row-major, same layout CameraProjection::GetOpenGLMatrix() used to
         // produce from a GL_MODELVIEW_MATRIX read) is identity here, matching cpuView above.
@@ -435,8 +434,7 @@ void CNewUIInGameShop::RenderDisplayItems()
     // DXP-08a: the matching glMatrixMode/glPopMatrix pops and the restore-symmetry shadow-compare
     // are deleted — GlobalUBO is restored directly from the pre-panel snapshot taken at entry.
     RestoreCameraPerspective();
-    GlobalUBO::Instance().SetProj(s_PreShopProj);
-    GlobalUBO::Instance().SetView(s_PreShopView);
+    GlobalUBO::Instance().SetProjView(s_PreShopProj, s_PreShopView);
     BeginBitmap();
 }
 

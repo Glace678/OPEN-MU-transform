@@ -18,6 +18,7 @@ public:
 
     void SetView(const float m[16]);
     void SetProj(const float m[16]);
+    void SetProjView(const float proj[16], const float view[16]);
     void SetModel(const float m[16]);
     void SetModel(const float origin[3], float scale);
     void SetOrtho(float left, float right, float bottom, float top, float zNear = -1.0f, float zFar = 1.0f);
@@ -48,6 +49,7 @@ private:
     GlobalUBO& operator=(const GlobalUBO&) = delete;
 
     RHI::BufferHandle m_UBOHandle;
+    bool              m_Uploaded = false;
 
     float m_View[16]  = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
     float m_Proj[16]  = {1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f};
