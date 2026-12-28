@@ -703,6 +703,45 @@ public sealed class NarrativeWorldTests
     }
 
     [Test]
+    public void SeedMigratesReportAudiencePreservingExistingAndFirstLegacyOrder()
+    {
+        var blueprint = new WorldChronicle().EnsureBlueprint();
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        const string legacyFirst = "npc:0:1:251:10:20:0";
+        const string legacySecond = "npc:0:2:251:11:21:0";
+        var canonicalHanzo = WorldBlueprint.KeyFor(251);
+        const string legacyOther = "npc:0:1:245:10:20:0";
+        var canonicalOther = WorldBlueprint.KeyFor(245);
+        const string nonClassic = "npc:0:1:999999:10:20:0";
+
+        var network = new WitnessNetwork { RosterVersion = 1 };
+        network.Nodes[legacyFirst] = new("Hanzo", "0:0", "skeptic", []);
+        network.Nodes[legacySecond] = new("Hanzo", "0:0", "skeptic", []);
+        network.Nodes[legacyOther] = new("Lumen", "0:0", "ally", []);
+        network.Nodes[nonClassic] = new("Wanderer", "0:0", "ally", []);
+
+        var firstHearing = new WitnessNetwork.Hearing(0, 100, now.AddMinutes(-10), legacyFirst);
+        var secondHearing = new WitnessNetwork.Hearing(1, 80, now.AddMinutes(-5), legacySecond);
+        var existingCanonical = new WitnessNetwork.Hearing(0, 95, now.AddMinutes(-15), canonicalOther);
+        var legacyOtherHearing = new WitnessNetwork.Hearing(2, 60, now.AddMinutes(-2), legacyOther);
+        var nonClassicHearing = new WitnessNetwork.Hearing(0, 90, now.AddMinutes(-8), nonClassic);
+
+        var report = new WitnessNetwork.Report(Guid.NewGuid(), "house", "Swore an oath", 5, now.AddMinutes(-20));
+        report.Audience[legacyFirst] = firstHearing;
+        report.Audience[legacySecond] = secondHearing;
+        report.Audience[canonicalOther] = existingCanonical;
+        report.Audience[legacyOther] = legacyOtherHearing;
+        report.Audience[nonClassic] = nonClassicHearing;
+        network.Reports.Add(report);
+
+        network.Seed(blueprint);
+
+        Assert.That(report.Audience[canonicalHanzo], Is.EqualTo(firstHearing));
+        Assert.That(report.Audience[canonicalOther], Is.EqualTo(existingCanonical));
+        Assert.That(report.Audience[nonClassic], Is.EqualTo(nonClassicHearing));
+    }
+
+    [Test]
     public async Task StageDeliveryIsolatesDisconnectedAndThrowingRecipientsAsync()
     {
         var (leader, leaderOutput) = await PlayerAsync().ConfigureAwait(false);
