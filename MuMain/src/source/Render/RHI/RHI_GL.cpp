@@ -364,7 +364,7 @@ void ResetAppendWrapCounters()
 
 BufferHandle CreateBufferImpl(GLenum target, const void* initialData, size_t sizeBytes, BufferUsage usage)
 {
-    if (!LoadBufferGLFunctions())
+    if (!g_Initialized || !LoadBufferGLFunctions())
         return {};
     GLuint id = 0;
     fn_glGenBuffers(1, &id);
@@ -399,7 +399,7 @@ void UpdateBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
     // Dynamic-only per the header contract; GL buffer objects have no fixed target, so
     // binding as GL_ARRAY_BUFFER here is valid regardless of whether this handle was created
     // via CreateVertexBuffer or CreateIndexBuffer.
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (!g_Initialized || !handle.IsValid() || !LoadBufferGLFunctions())
         return;
     if (IsUboReservation(handle))
         return;  // uniform-block handle misrouted here -- see UpdateUniformBlock
@@ -456,7 +456,7 @@ void MakeWritableAppendRange(BufferHandle handle, GLsizeiptr bytes,
 size_t AppendBuffer(BufferHandle handle, const void* data, size_t sizeBytes)
 {
     // Never reset a ring while the current backing allocation is still in flight.
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (!g_Initialized || !handle.IsValid() || !LoadBufferGLFunctions())
         return 0;
     if (IsUboReservation(handle))
         return 0;  // uniform-block handle misrouted here -- see UpdateUniformBlock
@@ -498,7 +498,7 @@ void ForgetVertexLayoutBufferId(GLuint id);
 
 void DestroyBuffer(BufferHandle handle)
 {
-    if (!handle.IsValid() || !LoadBufferGLFunctions())
+    if (!g_Initialized || !handle.IsValid() || !LoadBufferGLFunctions())
         return;
     // A ring-path uniform-block handle is a slot reservation, not a GL name -- deleting by its
     // raw value would destroy whatever real buffer shares that number. Route to
@@ -857,7 +857,7 @@ void LegacyDestroyUniformBlock(BufferHandle handle)
 
 BufferHandle CreateUniformBlock(size_t sizeBytes, int bindingSlot)
 {
-    if (!LoadUniformBufferGLFunctions())
+    if (!g_Initialized || !LoadUniformBufferGLFunctions())
         return {};
 
     if (!UboRingAvailable())
@@ -887,7 +887,7 @@ static void OrphanUniformRing(UboRing& ring, GLsizeiptr& writeOffset)
 void UpdateUniformBlock(BufferHandle handle, const void* data, size_t sizeBytes)
 {
     // GLP-09: sub-allocate from the slot ring and establish the binding via glBindBufferRange.
-    if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
+    if (!g_Initialized || !handle.IsValid() || !LoadUniformBufferGLFunctions())
         return;
 
     if (!UboRingAvailable())
@@ -952,7 +952,14 @@ void DestroyUniformBlock(BufferHandle handle)
     // Frees a SLOT RESERVATION, not the shared ring -- the ring itself is only torn down at
     // RHI_GL_Impl::Shutdown(). The four current callers only reach this from their own
     // destructors at process teardown, by which point Shutdown() runs next anyway.
-    if (!handle.IsValid() || !LoadUniformBufferGLFunctions())
+    if (!handle.IsValid())
+        return;
+    if (!g_Initialized)
+    {
+        g_UboHandleSlot.erase(handle.id);
+        return;
+    }
+    if (!LoadUniformBufferGLFunctions())
         return;
 
     if (!UboRingAvailable())

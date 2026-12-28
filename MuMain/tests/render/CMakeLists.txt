@@ -212,4 +212,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
     add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
     add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+
+    add_executable(rhi_buffer_lifecycle_contract RHIBufferLifecycleContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(rhi_buffer_lifecycle_contract PRIVATE MuClient::MuClient)
+    target_link_options(rhi_buffer_lifecycle_contract PRIVATE "LINKER:--wrap=SDL_GL_GetProcAddress")
+    set_target_properties(rhi_buffer_lifecycle_contract PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src")
+    add_dependencies(rhi_buffer_lifecycle_contract Main)
+    add_test(NAME rhi_buffer_lifecycle_contract COMMAND rhi_buffer_lifecycle_contract)
+    set_tests_properties(rhi_buffer_lifecycle_contract PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:Main>" PASS_REGULAR_EXPRESSION "RHI_BUFFER_LIFECYCLE_OK"
+        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1;MESA_GL_VERSION_OVERRIDE=3.3")
 endif()
