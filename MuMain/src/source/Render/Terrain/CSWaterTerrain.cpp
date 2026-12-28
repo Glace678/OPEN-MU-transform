@@ -23,6 +23,8 @@
 #include "Render/Core/ImmediateRenderer.h"
 #include "Render/Shaders/PassthroughShader.h"
 #include "Render/Core/RenderConfig.h"
+#include "Render/Sprites/GlobalBitmap.h"
+#include "TerrainDecalBounds.h"
 
 extern double WorldTime;
 
@@ -215,51 +217,39 @@ float CSWaterTerrain::GetWaterTerrain(float xf, float yf)
 void CSWaterTerrain::RenderWaterAlphaBitmap(int Texture, float xf, float yf, float SizeX, float SizeY, vec3_t Light,
                                             float Rotation, float Alpha, float Height)
 {
+    if (Texture < 0)
+        return;
+    const BITMAP_t* bitmap = Bitmaps.FindTexture(static_cast<GLuint>(Texture));
+    if (!bitmap || !Render::Terrain::HasValidBitmapExtent(bitmap->Width, bitmap->Height))
+        return;
+
+    const auto transform = Render::Terrain::ComputeDecalTransform(xf / TERRAIN_SCALE * 2.f, yf / TERRAIN_SCALE * 2.f,
+                                                                  SizeX, SizeY, Rotation);
+    if (!transform)
+        return;
+
     if (Alpha == 1.f)
         glColor3fv(Light);
     else
         glColor4f(Light[0], Light[1], Light[2], Alpha);
 
-    vec3_t Angle;
-    Vector(0.f, 0.f, Rotation, Angle);
-    float Matrix[3][4];
-    AngleMatrix(Angle, Matrix);
-
     BindTexture(Texture);
-    float mxf = (xf / TERRAIN_SCALE * 2);
-    float myf = (yf / TERRAIN_SCALE * 2);
-    int   mxi = (int)(mxf);
-    int   myi = (int)(myf);
-
-    float sizeMax   = std::max<float>(SizeX, SizeY);
-    float TexU      = (((float)mxi - mxf) + 0.5f * sizeMax);
-    float TexV      = (((float)myi - myf) + 0.5f * sizeMax);
-    float TexScaleU = 1.f / sizeMax;
-    float TexScaleV = 1.f / sizeMax;
-    sizeMax         = static_cast<float>(static_cast<int>(sizeMax) + 1);
-    float Aspect    = SizeX / SizeY;
-    for (float y = -sizeMax; y <= sizeMax; y += 1.f)
+    const auto& bounds = transform->bounds;
+    for (int tileOffsetY = bounds.minY; tileOffsetY <= bounds.maxY; ++tileOffsetY)
     {
-        for (float x = -sizeMax; x <= sizeMax; x += 1.f)
+        for (int tileOffsetX = bounds.minX; tileOffsetX <= bounds.maxX; ++tileOffsetX)
         {
-            vec3_t p1[4], p2[4];
-            Vector((TexU + x) * TexScaleU, (TexV + y) * TexScaleV, 0.f, p1[0]);
-            Vector((TexU + x + 1.f) * TexScaleU, (TexV + y) * TexScaleV, 0.f, p1[1]);
-            Vector((TexU + x + 1.f) * TexScaleU, (TexV + y + 1.f) * TexScaleV, 0.f, p1[2]);
-            Vector((TexU + x) * TexScaleU, (TexV + y + 1.f) * TexScaleV, 0.f, p1[3]);
-            //bool Clip = false;
-            for (int i = 0; i < 4; i++)
-            {
-                p1[i][0] -= 0.5f;
-                p1[i][1] -= 0.5f;
-                VectorRotate(p1[i], Matrix, p2[i]);
-                p2[i][0] *= Aspect;
-                p2[i][0] += 0.5f;
-                p2[i][1] += 0.5f;
-                //if((p2[i][0]>=0.f && p2[i][0]<=1.f) || (p2[i][1]>=0.f && p2[i][1]<=1.f)) Clip = true;
-            }
-            //if(Clip==true)
-            RenderWaterBitmapTile((float)mxi + x, (float)myi + y, 1.f, 1, p2, false, Alpha, Height);
+            const auto uvs = Render::Terrain::ComputeDecalTileUvs(*transform, tileOffsetX, tileOffsetY);
+            if (Render::Terrain::IsTileOutsideUvBounds(uvs))
+                continue;
+
+            vec3_t p2[4];
+            for (int i = 0; i < 4; ++i)
+                Vector(uvs[i][0], uvs[i][1], 0.f, p2[i]);
+
+            RenderWaterBitmapTile(static_cast<float>(transform->centerTileX + tileOffsetX),
+                                  static_cast<float>(transform->centerTileY + tileOffsetY), 1.f, 1, p2, false, Alpha,
+                                  Height);
         }
     }
 }

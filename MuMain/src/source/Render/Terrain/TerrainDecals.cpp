@@ -13,7 +13,21 @@
 #include "Render/Shaders/PassthroughShader.h"
 #include <GL/gl.h>
 #include "Render/Sprites/GlobalBitmap.h"
+#include "TerrainDecalBounds.h"
 #include <algorithm>
+
+namespace
+{
+const BITMAP_t* FindValidDecalBitmap(int texture)
+{
+    if (texture < 0)
+        return nullptr;
+    const BITMAP_t* bitmap = Bitmaps.FindTexture(static_cast<GLuint>(texture));
+    if (!bitmap || !Render::Terrain::HasValidBitmapExtent(bitmap->Width, bitmap->Height))
+        return nullptr;
+    return bitmap;
+}
+}  // namespace
 
 void RenderTerrainBitmapTile(float xf, float yf, float lodf, int lodi, vec3_t c[4], bool LightEnable, float Alpha,
                              float Height = 0.f, const float* FixedColor = nullptr)
@@ -70,6 +84,10 @@ void RenderTerrainBitmapTile(float xf, float yf, float lodf, int lodi, vec3_t c[
 
 void RenderTerrainBitmap(int Texture, int mxi, int myi, float Rotation)
 {
+    const BITMAP_t* b = FindValidDecalBitmap(Texture);
+    if (!b)
+        return;
+
     glColor3f(1.f, 1.f, 1.f);
 
     vec3_t Angle;
@@ -78,9 +96,8 @@ void RenderTerrainBitmap(int Texture, int mxi, int myi, float Rotation)
     AngleMatrix(Angle, Matrix);
 
     BindTexture(Texture);
-    BITMAP_t* b         = &Bitmaps[Texture];
-    float     TexScaleU = 64.f / b->Width;
-    float     TexScaleV = 64.f / b->Height;
+    const float TexScaleU = 64.f / b->Width;
+    const float TexScaleV = 64.f / b->Height;
     for (float y = 0.f; y < b->Height / 64.f; y += 1.f)
     {
         for (float x = 0.f; x < b->Width / 64.f; x += 1.f)
@@ -106,53 +123,36 @@ void RenderTerrainBitmap(int Texture, int mxi, int myi, float Rotation)
 void RenderTerrainAlphaBitmap(int Texture, float xf, float yf, float SizeX, float SizeY, vec3_t Light, float Rotation,
                               float Alpha, float Height)
 {
+    if (!FindValidDecalBitmap(Texture))
+        return;
+
+    const auto transform =
+        Render::Terrain::ComputeDecalTransform(xf / TERRAIN_SCALE, yf / TERRAIN_SCALE, SizeX, SizeY, Rotation);
+    if (!transform)
+        return;
+
     if (Alpha == 1.f)
         glColor3fv(Light);
     else
         glColor4f(Light[0], Light[1], Light[2], Alpha);
 
-    vec3_t Angle;
-    Vector(0.f, 0.f, Rotation, Angle);
-    float Matrix[3][4];
-    AngleMatrix(Angle, Matrix);
-
     BindTexture(Texture);
-    float mxf = (xf / TERRAIN_SCALE);
-    float myf = (yf / TERRAIN_SCALE);
-    int   mxi = (int)(mxf);
-    int   myi = (int)(myf);
-
-    float Size;
-    if (SizeX >= SizeY)
-        Size = SizeX;
-    else
-        Size = SizeY;
-    float TexU      = (((float)mxi - mxf) + 0.5f * Size);
-    float TexV      = (((float)myi - myf) + 0.5f * Size);
-    float TexScaleU = 1.f / Size;
-    float TexScaleV = 1.f / Size;
-    Size            = (float)((int)Size + 1);
-    float Aspect    = SizeX / SizeY;
-    for (float y = -Size; y <= Size; y += 1.f)
+    const auto& bounds = transform->bounds;
+    for (int tileOffsetY = bounds.minY; tileOffsetY <= bounds.maxY; ++tileOffsetY)
     {
-        for (float x = -Size; x <= Size; x += 1.f)
+        for (int tileOffsetX = bounds.minX; tileOffsetX <= bounds.maxX; ++tileOffsetX)
         {
-            vec3_t p1[4], p2[4];
-            Vector((TexU + x) * TexScaleU, (TexV + y) * TexScaleV, 0.f, p1[0]);
-            Vector((TexU + x + 1.f) * TexScaleU, (TexV + y) * TexScaleV, 0.f, p1[1]);
-            Vector((TexU + x + 1.f) * TexScaleU, (TexV + y + 1.f) * TexScaleV, 0.f, p1[2]);
-            Vector((TexU + x) * TexScaleU, (TexV + y + 1.f) * TexScaleV, 0.f, p1[3]);
-            for (int i = 0; i < 4; i++)
-            {
-                p1[i][0] -= 0.5f;
-                p1[i][1] -= 0.5f;
-                VectorRotate(p1[i], Matrix, p2[i]);
-                p2[i][0] *= Aspect;
-                p2[i][0] += 0.5f;
-                p2[i][1] += 0.5f;
-                //if((p2[i][0]>=0.f && p2[i][0]<=1.f) || (p2[i][1]>=0.f && p2[i][1]<=1.f)) Clip = true;
-            }
-            RenderTerrainBitmapTile((float)mxi + x, (float)myi + y, 1.f, 1, p2, false, Alpha, Height, Light);
+            const auto uvs = Render::Terrain::ComputeDecalTileUvs(*transform, tileOffsetX, tileOffsetY);
+            if (Render::Terrain::IsTileOutsideUvBounds(uvs))
+                continue;
+
+            vec3_t p2[4];
+            for (int i = 0; i < 4; ++i)
+                Vector(uvs[i][0], uvs[i][1], 0.f, p2[i]);
+
+            RenderTerrainBitmapTile(static_cast<float>(transform->centerTileX + tileOffsetX),
+                                    static_cast<float>(transform->centerTileY + tileOffsetY), 1.f, 1, p2, false, Alpha,
+                                    Height, Light);
         }
     }
 }
