@@ -80,43 +80,37 @@ void AddRaw(Model& m, const wchar_t* text, LineColor color, bool bold = false)
     l.isBlank                         = false;
 }
 
-void AddFormatted(Model& m, int globalTextIdx, LineColor color, int v1)
+template <typename... Args>
+void AddFormattedLine(Model& m, const wchar_t* fmt, LineColor color, Args... args)
 {
-    Line&          l   = NextSlot(m);
-    const wchar_t* fmt = I18N::Game::Lookup(globalTextIdx);
-    std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", v1);
+    Line& l = NextSlot(m);
+    std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", args...);
     l.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
     l.color                           = color;
     l.isBold                          = false;
     l.isBlank                         = false;
+}
+
+void AddFormatted(Model& m, int globalTextIdx, LineColor color, int v1)
+{
+    AddFormattedLine(m, I18N::Game::Lookup(globalTextIdx), color, v1);
 }
 
 void AddFormatted(Model& m, int globalTextIdx, LineColor color, int v1, int v2)
 {
-    Line&          l   = NextSlot(m);
-    const wchar_t* fmt = I18N::Game::Lookup(globalTextIdx);
-    std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", v1, v2);
-    l.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
-    l.color                           = color;
-    l.isBold                          = false;
-    l.isBlank                         = false;
+    AddFormattedLine(m, I18N::Game::Lookup(globalTextIdx), color, v1, v2);
 }
 
 void AddFormattedWide(Model& m, int globalTextIdx, LineColor color, const wchar_t* arg)
 {
-    Line&          l   = NextSlot(m);
-    const wchar_t* fmt = I18N::Game::Lookup(globalTextIdx);
-    std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", arg ? arg : L"");
-    l.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
-    l.color                           = color;
-    l.isBold                          = false;
-    l.isBlank                         = false;
+    AddFormattedLine(m, I18N::Game::Lookup(globalTextIdx), color, arg ? arg : L"");
 }
 
 // Requirement line. In game mode, compares value vs current and colors
 // red/white accordingly, optionally emitting a `(lacking N)` deficit line.
 // In editor mode (currentValue == -1), always white, no deficit line.
-void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqStringIndex, const wchar_t* directFormat = nullptr)
+void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqStringIndex,
+                        const wchar_t* directFormat = nullptr)
 {
     if (requiredValue <= 0)
         return;
@@ -124,26 +118,13 @@ void AddRequirementLine(Model& m, int requiredValue, int currentValue, int reqSt
     const bool editorMode     = (currentValue < 0);
     const bool requirementMet = editorMode || (currentValue >= requiredValue);
 
-    {
-        Line&          l   = NextSlot(m);
-        const wchar_t* fmt = directFormat ? directFormat : I18N::Game::Lookup(reqStringIndex);
-        std::swprintf(l.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", requiredValue);
-        l.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
-        l.color                           = requirementMet ? LineColor::White : LineColor::Red;
-        l.isBold                          = false;
-        l.isBlank                         = false;
-    }
+    const wchar_t* reqFmt = directFormat ? directFormat : I18N::Game::Lookup(reqStringIndex);
+    AddFormattedLine(m, reqFmt, requirementMet ? LineColor::White : LineColor::Red, requiredValue);
 
     if (editorMode || requirementMet)
         return;
 
-    Line&          deficit = NextSlot(m);
-    const wchar_t* fmt     = I18N::Game::Lookup(GLOBAL_TEXT_NEED_MORE_STAT);
-    std::swprintf(deficit.text, MAX_TOOLTIP_LINE_TEXT, fmt ? fmt : L"", requiredValue - currentValue);
-    deficit.text[MAX_TOOLTIP_LINE_TEXT - 1] = L'\0';
-    deficit.color                           = LineColor::Red;
-    deficit.isBold                          = false;
-    deficit.isBlank                         = false;
+    AddFormattedLine(m, I18N::Game::Lookup(GLOBAL_TEXT_NEED_MORE_STAT), LineColor::Red, requiredValue - currentValue);
 }
 
 // =====================================================================
