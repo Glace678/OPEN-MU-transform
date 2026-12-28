@@ -24,25 +24,6 @@
 
 #include <algorithm>
 
-namespace
-{
-void RenderNonCommutativeSprite(OBJECT& sprite)
-{
-    namespace SpritePass   = Render::Effects::SpritePass;
-    const bool depthMasked = SpritePass::NeedsDepthMaskedAlphaTest(sprite.Type, sprite.SubType, BITMAP_FORMATION_MARK);
-    SpritePass::ScopedDepthMaskAlphaTest depthMaskGuard(
-        depthMasked, []() { EnableAlphaTest(); }, []() { DisableDepthMask(); });
-    if (!depthMasked)
-    {
-        if (sprite.SubType == 1)
-            EnableAlphaBlendMinus();
-        else if (sprite.SubType == 3)
-            EnableAlphaBlend2();
-    }
-    RenderSprite(&sprite, sprite.Owner);
-}
-}  // namespace
-
 OBJECT Sprites[MAX_SPRITES];
 
 int CreateSprite(int Type, vec3_t Position, float Scale, vec3_t Light, OBJECT* Owner, float Rotation, int SubType)
@@ -143,6 +124,25 @@ void RenderSprite(OBJECT* o, OBJECT* Owner)
         RenderSprite(o->Type, o->Position, Width, Height, o->Light, o->Angle[2]);
     }
 }
+
+namespace
+{
+void RenderNonCommutativeSprite(OBJECT& sprite)
+{
+    namespace SpritePass   = Render::Effects::SpritePass;
+    const bool depthMasked = SpritePass::NeedsDepthMaskedAlphaTest(sprite.Type, sprite.SubType, BITMAP_FORMATION_MARK);
+    SpritePass::ScopedDepthMaskAlphaTest depthMaskGuard(
+        depthMasked, []() { EnableAlphaTest(); }, []() { DisableDepthMask(); });
+    if (!depthMasked)
+    {
+        if (sprite.SubType == 1)
+            EnableAlphaBlendMinus();
+        else if (sprite.SubType == 3)
+            EnableAlphaBlend2();
+    }
+    RenderSprite(&sprite, sprite.Owner);
+}
+}  // namespace
 
 void MoveSprites()
 {
