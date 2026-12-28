@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "Render/Textures/ZzzOpenglUtil.h"
+#include "Render/Effects/DepthTestGuard.h"
 #include "Render/Models/ZzzBMD.h"
 #include "Engine/Object/ZzzInfomation.h"
 #include "Engine/Object/ZzzObject.h"
@@ -89,7 +90,8 @@ void RenderPoints(BYTE byRenderOneMore)
     }
 
     EnableAlphaTest();
-    DisableDepthTest();
+    const Render::Effects::ScopedDisableDepthTest depthTestGuard(
+        DepthTestEnable, DisableDepthTest, EnableDepthTest);
     for (int i = 0; i < MAX_POINTS; i++)
     {
         PARTICLE* o = &Points[i];
