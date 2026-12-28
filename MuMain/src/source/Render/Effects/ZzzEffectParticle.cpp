@@ -681,37 +681,6 @@ bool ShouldRenderInPass(const PARTICLE* o, BYTE byRenderOneMore)
     return true;
 }
 
-// Draw cases that pick their own blend mode instead of keeping the additive default
-// RenderParticle() sets before the switch. Their sprites are subtractive or
-// alpha-blended, neither of which is order-independent, so they never get reordered.
-// Derived by reading every case body in RenderParticle() for a blend-state call; a
-// missing entry here would be a real ordering bug, so it is checked by a script-assisted
-// sweep rather than by memory, and the switch below must be kept in step with that
-// function.
-bool DrawCaseOverridesBlend(int type)
-{
-    switch (type)
-    {
-        case BITMAP_CLUD64:
-        case BITMAP_TWINTAIL_WATER:
-        case BITMAP_SMOKE:
-        case BITMAP_SMOKE + 1:
-        case BITMAP_SMOKE + 3:
-        case BITMAP_SMOKE + 4:
-        case BITMAP_ADV_SMOKE + 1:
-        case BITMAP_FIRE:
-        case BITMAP_FIRE + 2:
-        case BITMAP_FIRE + 3:
-        case BITMAP_LIGHT + 2:
-        case BITMAP_CLOUD:
-        case BITMAP_SPARK:
-        case BITMAP_SMOKELINE2:
-            return true;
-        default:
-            return false;
-    }
-}
-
 // The two depth-test toggles in RenderParticle() are sticky -- nothing restores the
 // previous state, so once one fires every particle drawn after it in the frame inherits
 // it. Those particles have to keep their position, and because DrawOrder treats
@@ -725,7 +694,9 @@ bool IsReorderable(const PARTICLE* o)
 {
     if (DrawTogglesDepthState(o))
         return false;
-    if (DrawCaseOverridesBlend(o->Type))
+    if (Render::Effects::DrawOrder::DrawCaseOverridesBlend(o->Type, o->SubType))
+        return false;
+    if (Render::Effects::DrawOrder::DrawCaseBindsMultipleTextures(o->Type))
         return false;
 
     // Components == 3 is exactly what RenderParticle() tests to choose additive
