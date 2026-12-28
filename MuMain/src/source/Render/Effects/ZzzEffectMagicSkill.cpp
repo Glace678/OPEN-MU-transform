@@ -18,7 +18,36 @@
 #include "GameLogic/Skills/SkillManager.h"
 #include "Core/Utilities/Random.h"
 
+#include <algorithm>
 #include <cmath>
+
+namespace
+{
+void TransformWeaponBonePosition(const OBJECT* object, int linkBone, vec3_t offset, vec3_t outPosition)
+{
+    if (object == nullptr)
+    {
+        return;
+    }
+
+    VectorCopy(object->Position, outPosition);
+    if (Models == nullptr || object->Type < 0 || object->Type >= MAX_MODELS || object->BoneTransform == nullptr)
+    {
+        return;
+    }
+
+    BMD*      model     = &Models[object->Type];
+    const int boneLimit = std::min<int>(model->NumBones, MAX_BONES);
+    if (linkBone < 0 || linkBone >= boneLimit)
+    {
+        return;
+    }
+
+    VectorCopy(object->Position, model->BodyOrigin);
+    model->BodyScale = object->Scale;
+    model->TransformPosition(object->BoneTransform[linkBone], offset, outPosition, true);
+}
+}  // namespace
 
 void RenderCircle(int Type, vec3_t ObjectPosition, float ScaleBottom, float ScaleTop, float Height, float Rotation,
                   float LightTop, float TextureV)
@@ -137,21 +166,20 @@ void RenderCircle2D(int Type, vec3_t ScreenPosition, float ScaleBottom, float Sc
 
 void CreateMagicShiny(CHARACTER* c, int Hand)
 {
+    if (c == nullptr || Hand < 0 || Hand >= 2)
+    {
+        return;
+    }
+
     OBJECT* o = &c->Object;
-    BMD*    b = &Models[o->Type];
     vec3_t  p, Position;
     Vector(0.f, 0.f, 0.f, p);
-    //for(int i=0;i<1;i++)
-    {
-        b->TransformPosition(o->BoneTransform[c->Weapon[Hand].LinkBone], p, Position, true);
-        //VectorCopy(o->Position,Position);
-        //Position[2] += 140.f;
-        vec3_t Light;
-        //Vector(o->Alpha,o->Alpha,o->Alpha,Light);
-        Vector(1.f, 0.5f, 0.2f, Light);
-        CreateParticle(BITMAP_SHINY + 1, Position, o->Angle, Light, Hand + 0, 0.f, o);
-        CreateParticle(BITMAP_SHINY + 1, Position, o->Angle, Light, Hand + 2, 0.f, o);
-    }
+    TransformWeaponBonePosition(o, c->Weapon[Hand].LinkBone, p, Position);
+
+    vec3_t Light;
+    Vector(1.f, 0.5f, 0.2f, Light);
+    CreateParticle(BITMAP_SHINY + 1, Position, o->Angle, Light, Hand + 0, 0.f, o);
+    CreateParticle(BITMAP_SHINY + 1, Position, o->Angle, Light, Hand + 2, 0.f, o);
 }
 
 void CreateTeleportBegin(OBJECT* o)
@@ -307,6 +335,11 @@ void CreateArrow(CHARACTER* c, OBJECT* o, OBJECT* to, WORD SkillIndex, WORD Skil
 
 void CreateArrows(CHARACTER* c, OBJECT* o, OBJECT* to, WORD SkillIndex, WORD Skill, WORD SKKey)
 {
+    if (c == nullptr || o == nullptr)
+    {
+        return;
+    }
+
     if (SKKey == AT_SKILL_PENETRATION || SKKey == AT_SKILL_PENETRATION_STR || SKKey == AT_SKILL_ICE_ARROW ||
         SKKey == AT_SKILL_ICE_ARROW_STR || SKKey == AT_SKILL_DEEPIMPACT)
     {
@@ -351,17 +384,16 @@ void CreateArrows(CHARACTER* c, OBJECT* o, OBJECT* to, WORD SkillIndex, WORD Ski
         if (c->Weapon[0].Type == MODEL_GREAT_REIGN_CROSSBOW)
         {
             vec3_t p, Position, Light;
-            BMD*   b = &Models[o->Type];
-
             Vector(1.f, 1.f, 1.f, Light);
             Vector(0.f, 10.f, -130.f, p);
-            b->TransformPosition(o->BoneTransform[c->Weapon[0].LinkBone], p, Position, true);
+            TransformWeaponBonePosition(o, c->Weapon[0].LinkBone, p, Position);
 
             vec3_t a;
             for (int i = 0; i < 15; ++i)
             {
                 Vector(Random::RangeFloat(0.f, 360.f), 0.f, 0.f, a);
-                if (rand_fps_check(2))
+                // One-shot attack burst: keep joint spark spawn probability constant across frame rates.
+                if (Random::FpsCheck(2))
                 {
                     CreateJoint(BITMAP_JOINT_SPARK, Position, Position, a, 3);
                 }
