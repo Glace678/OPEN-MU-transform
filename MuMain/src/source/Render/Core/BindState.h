@@ -42,3 +42,8 @@ void InvalidateVAOCache();
 // changes the active unit -- it doesn't; glDeleteTextures affects binding, not glActiveTexture
 // state.
 void InvalidateActiveTextureUnitCache();
+
+// OMU-16: full bind-state teardown for GL context destruction/recreation. Invalidates program,
+// texture, active-unit, and VAO caches and clears the proc-loader latch so GL entry points
+// reload against the next context. Safe and idempotent to call with no current GL context.
+void ResetBindStateForContextChange();

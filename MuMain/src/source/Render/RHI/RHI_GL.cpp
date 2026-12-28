@@ -79,8 +79,8 @@ bool AtLeastGLVersion(int major, int minor, int reqMajor, int reqMinor)
 // say whether it's a genuinely old driver or a broken one.
 bool ProbeOneCap(const wchar_t* label, bool versionOrExtPresent, const char* fn1, const char* fn2 = nullptr)
 {
-    const bool fn1Resolved = fn1 ? (SDL_GL_GetProcAddress(fn1) != nullptr) : true;
-    const bool fn2Resolved = fn2 ? (SDL_GL_GetProcAddress(fn2) != nullptr) : true;
+    const bool fn1Resolved = fn1 ? (MuGL::GetProcAddress(fn1) != nullptr) : true;
+    const bool fn2Resolved = fn2 ? (MuGL::GetProcAddress(fn2) != nullptr) : true;
     const bool fnsResolved = fn1Resolved && fn2Resolved;
 
     if (versionOrExtPresent && !fnsResolved)
@@ -158,6 +158,7 @@ void AdvanceUboRings();
 void DestroyAllUboRings();
 void DestroyLayoutArrays();
 void ResetAppendWrapCounters();  // GLP-25 -- defined next to AppendBuffer's bookkeeping maps
+void ResetGLStateForShutdown();  // OMU-16 -- clears maps, UBO sync state, and GL proc latches
 
 // Ring-path uniform-block handles are slot RESERVATIONS, not GL object names -- but they ride
 // in the same BufferHandle type as real vertex/index buffers, whose GL names also start at 1.
@@ -198,10 +199,14 @@ void Shutdown()
     IR::Destroy();  // Drop deferred draws and release device-owned streaming buffers before the context disappears.
     DestroyLayoutArrays();
     DestroyAllUboRings();  // GLP-09 -- release the persistent-mapped ring buffers, if any exist.
+    ResetGLStateForShutdown();
+    ResetBindStateForContextChange();
     // GL context teardown stays in Winmain.cpp (SDL_GL_DeleteContext) until
     // device ownership itself moves behind RHI -- nothing owned here to release.
-    g_Initialized = false;
-    g_Caps = Caps{};
+    g_Width          = 0;
+    g_Height         = 0;
+    g_Initialized    = false;
+    g_Caps           = Caps{};
     g_GenerateMipmap = nullptr;
 }
 
@@ -302,10 +307,12 @@ PFNGLBINDBUFFERBASEPROC fn_glesBindBufferBase = nullptr;
 PFNGLMAPBUFFERRANGEPROC fn_glesMapBufferRange = nullptr;
 PFNGLUNMAPBUFFERPROC    fn_glesUnmapBuffer    = nullptr;
 
+bool g_BufferGLFunctionsLoaded        = false;
+bool g_UniformBufferGLFunctionsLoaded = false;
+
 bool LoadBufferGLFunctions()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (g_BufferGLFunctionsLoaded)
         return true;
     fn_glGenBuffers    = (PFNGLGENBUFFERSPROC)MuGL::GetProcAddress("glGenBuffers");
     fn_glBindBuffer    = (PFNGLBINDBUFFERPROC)MuGL::GetProcAddress("glBindBuffer");
@@ -314,17 +321,17 @@ bool LoadBufferGLFunctions()
     fn_glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)MuGL::GetProcAddress("glDeleteBuffers");
     // Core since GL 3.0, so guaranteed present given GLP-08's GL >= 3.3 floor. Not part of
     // the `loaded` predicate: AppendBuffer falls back to glBufferSubData if they are null.
-    fn_glMapBufferRange = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetProcAddress("glMapBufferRange");
-    fn_glUnmapBuffer    = (PFNGLUNMAPBUFFERPROC)MuGL::GetProcAddress("glUnmapBuffer");
-    loaded              = (fn_glGenBuffers != nullptr && fn_glBindBuffer != nullptr && fn_glBufferData != nullptr &&
-              fn_glBufferSubData != nullptr && fn_glDeleteBuffers != nullptr);
-    return loaded;
+    fn_glMapBufferRange       = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetProcAddress("glMapBufferRange");
+    fn_glUnmapBuffer          = (PFNGLUNMAPBUFFERPROC)MuGL::GetProcAddress("glUnmapBuffer");
+    g_BufferGLFunctionsLoaded = (fn_glGenBuffers != nullptr && fn_glBindBuffer != nullptr &&
+                                 fn_glBufferData != nullptr && fn_glBufferSubData != nullptr &&
+                                 fn_glDeleteBuffers != nullptr);
+    return g_BufferGLFunctionsLoaded;
 }
 
 bool LoadUniformBufferGLFunctions()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (g_UniformBufferGLFunctionsLoaded)
         return true;
     fn_glesGenBuffers     = (PFNGLGENBUFFERSPROC)MuGL::GetNativeProcAddress("glGenBuffers");
     fn_glesBindBuffer     = (PFNGLBINDBUFFERPROC)MuGL::GetNativeProcAddress("glBindBuffer");
@@ -332,9 +339,10 @@ bool LoadUniformBufferGLFunctions()
     fn_glesBufferSubData  = (PFNGLBUFFERSUBDATAPROC)MuGL::GetNativeProcAddress("glBufferSubData");
     fn_glesDeleteBuffers  = (PFNGLDELETEBUFFERSPROC)MuGL::GetNativeProcAddress("glDeleteBuffers");
     fn_glesBindBufferBase = (PFNGLBINDBUFFERBASEPROC)MuGL::GetNativeProcAddress("glBindBufferBase");
-    loaded = (fn_glesGenBuffers != nullptr && fn_glesBindBuffer != nullptr && fn_glesBufferData != nullptr &&
-              fn_glesBufferSubData != nullptr && fn_glesDeleteBuffers != nullptr && fn_glesBindBufferBase != nullptr);
-    return loaded;
+    g_UniformBufferGLFunctionsLoaded =
+        (fn_glesGenBuffers != nullptr && fn_glesBindBuffer != nullptr && fn_glesBufferData != nullptr &&
+         fn_glesBufferSubData != nullptr && fn_glesDeleteBuffers != nullptr && fn_glesBindBufferBase != nullptr);
+    return g_UniformBufferGLFunctionsLoaded;
 }
 
 // Allocated capacity per vertex/index buffer, for UpdateBuffer's auto-grow path --
@@ -536,13 +544,15 @@ PFNGLDELETESYNCPROC      fn_glesDeleteSync      = nullptr;
 PFNGLBUFFERSTORAGEPROC   fn_glesBufferStorage   = nullptr;
 PFNGLBINDBUFFERRANGEPROC fn_glesBindBufferRange = nullptr;
 
+bool g_UboRingSyncFunctionsLoaded  = false;
+bool g_BufferStorageFunctionLoaded = false;
+
 // Sync objects + glMapBufferRange/glBindBufferRange are core since GL 3.0/3.2, always
-// present given GLP-08's GL >= 3.3 floor -- loaded once, like every other entry-point group
-// in this file.
+// present given GLP-08's GL >= 3.3 floor -- loaded once per context, like every other
+// entry-point group in this file.
 bool LoadUboRingSyncFunctions()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (g_UboRingSyncFunctionsLoaded)
         return true;
     fn_glesFenceSync       = (PFNGLFENCESYNCPROC)MuGL::GetNativeProcAddress("glFenceSync");
     fn_glesClientWaitSync  = (PFNGLCLIENTWAITSYNCPROC)MuGL::GetNativeProcAddress("glClientWaitSync");
@@ -550,9 +560,10 @@ bool LoadUboRingSyncFunctions()
     fn_glesMapBufferRange  = (PFNGLMAPBUFFERRANGEPROC)MuGL::GetNativeProcAddress("glMapBufferRange");
     fn_glesUnmapBuffer     = (PFNGLUNMAPBUFFERPROC)MuGL::GetNativeProcAddress("glUnmapBuffer");
     fn_glesBindBufferRange = (PFNGLBINDBUFFERRANGEPROC)MuGL::GetNativeProcAddress("glBindBufferRange");
-    loaded = (fn_glesFenceSync != nullptr && fn_glesClientWaitSync != nullptr && fn_glesDeleteSync != nullptr &&
-              fn_glesMapBufferRange != nullptr && fn_glesUnmapBuffer != nullptr && fn_glesBindBufferRange != nullptr);
-    return loaded;
+    g_UboRingSyncFunctionsLoaded =
+        (fn_glesFenceSync != nullptr && fn_glesClientWaitSync != nullptr && fn_glesDeleteSync != nullptr &&
+         fn_glesMapBufferRange != nullptr && fn_glesUnmapBuffer != nullptr && fn_glesBindBufferRange != nullptr);
+    return g_UboRingSyncFunctionsLoaded;
 }
 
 // Only resolved when Caps::bufferStorage is true (GLP-08 already verified this exact entry
@@ -560,12 +571,11 @@ bool LoadUboRingSyncFunctions()
 // pays for a lookup it can't use.
 bool LoadBufferStorageFunction()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (g_BufferStorageFunctionLoaded)
         return true;
-    fn_glesBufferStorage = (PFNGLBUFFERSTORAGEPROC)MuGL::GetNativeProcAddress("glBufferStorage");
-    loaded               = (fn_glesBufferStorage != nullptr);
-    return loaded;
+    fn_glesBufferStorage          = (PFNGLBUFFERSTORAGEPROC)MuGL::GetNativeProcAddress("glBufferStorage");
+    g_BufferStorageFunctionLoaded = (fn_glesBufferStorage != nullptr);
+    return g_BufferStorageFunctionLoaded;
 }
 
 // Decided once, globally, at first use -- the capability probe (GLP-08) is fixed for the
@@ -1072,18 +1082,19 @@ PFNGLDELETEVERTEXARRAYSPROC      fn_glDeleteVertexArrays      = nullptr;
 PFNGLVERTEXATTRIBPOINTERPROC     fn_glVertexAttribPointer     = nullptr;
 PFNGLENABLEVERTEXATTRIBARRAYPROC fn_glEnableVertexAttribArray = nullptr;
 
+bool g_VertexLayoutGLFunctionsLoaded = false;
+
 bool LoadVertexLayoutGLFunctions()
 {
-    static bool loaded = false;
-    if (loaded)
+    if (g_VertexLayoutGLFunctionsLoaded)
         return true;
-    fn_glGenVertexArrays         = (PFNGLGENVERTEXARRAYSPROC)MuGL::GetProcAddress("glGenVertexArrays");
-    fn_glDeleteVertexArrays      = (PFNGLDELETEVERTEXARRAYSPROC)MuGL::GetProcAddress("glDeleteVertexArrays");
-    fn_glVertexAttribPointer     = (PFNGLVERTEXATTRIBPOINTERPROC)MuGL::GetProcAddress("glVertexAttribPointer");
-    fn_glEnableVertexAttribArray = (PFNGLENABLEVERTEXATTRIBARRAYPROC)MuGL::GetProcAddress("glEnableVertexAttribArray");
-    loaded                       = (fn_glGenVertexArrays != nullptr && fn_glDeleteVertexArrays != nullptr &&
-              fn_glVertexAttribPointer != nullptr && fn_glEnableVertexAttribArray != nullptr);
-    return loaded;
+    fn_glGenVertexArrays            = (PFNGLGENVERTEXARRAYSPROC)MuGL::GetProcAddress("glGenVertexArrays");
+    fn_glDeleteVertexArrays         = (PFNGLDELETEVERTEXARRAYSPROC)MuGL::GetProcAddress("glDeleteVertexArrays");
+    fn_glVertexAttribPointer        = (PFNGLVERTEXATTRIBPOINTERPROC)MuGL::GetProcAddress("glVertexAttribPointer");
+    fn_glEnableVertexAttribArray    = (PFNGLENABLEVERTEXATTRIBARRAYPROC)MuGL::GetProcAddress("glEnableVertexAttribArray");
+    g_VertexLayoutGLFunctionsLoaded = (fn_glGenVertexArrays != nullptr && fn_glDeleteVertexArrays != nullptr &&
+                                       fn_glVertexAttribPointer != nullptr && fn_glEnableVertexAttribArray != nullptr);
+    return g_VertexLayoutGLFunctionsLoaded;
 }
 
 // The layout VAO captures both the buffer name and the byte origin of its current vertex slice.
@@ -1108,14 +1119,59 @@ void DestroyLayoutArrays()
 {
     for (int index = 0; index < kVertexLayoutCount; ++index)
     {
-        if (!g_LayoutVAO[index])
-            continue;
-        fn_glDeleteVertexArrays(1, &g_LayoutVAO[index]);
-        g_LayoutVAO[index] = 0;
+        if (g_LayoutVAO[index] && fn_glDeleteVertexArrays)
+            fn_glDeleteVertexArrays(1, &g_LayoutVAO[index]);
+        g_LayoutVAO[index]           = 0;
         g_LayoutBoundBufferId[index] = 0;
-        g_LayoutByteOffset[index] = 0;
+        g_LayoutByteOffset[index]    = 0;
     }
     InvalidateVAOCache();
+}
+
+void ResetGLStateForShutdown()
+{
+    g_BufferCapacity.clear();
+    g_BufferWriteOffset.clear();
+    g_BufferWrapCount.clear();
+    g_UboHandleSlot.clear();
+
+    g_UboRingSyncChecked   = false;
+    g_UboRingSyncAvailable = false;
+    g_NextUboHandleId      = 1;
+    g_UboFrameIndex        = 0;
+
+    g_BufferGLFunctionsLoaded        = false;
+    g_UniformBufferGLFunctionsLoaded = false;
+    g_UboRingSyncFunctionsLoaded     = false;
+    g_BufferStorageFunctionLoaded    = false;
+    g_VertexLayoutGLFunctionsLoaded  = false;
+
+    fn_glGenBuffers     = nullptr;
+    fn_glBindBuffer     = nullptr;
+    fn_glBufferData     = nullptr;
+    fn_glBufferSubData  = nullptr;
+    fn_glDeleteBuffers  = nullptr;
+    fn_glMapBufferRange = nullptr;
+    fn_glUnmapBuffer    = nullptr;
+
+    fn_glesGenBuffers      = nullptr;
+    fn_glesBindBuffer      = nullptr;
+    fn_glesBufferData      = nullptr;
+    fn_glesBufferSubData   = nullptr;
+    fn_glesDeleteBuffers   = nullptr;
+    fn_glesBindBufferBase  = nullptr;
+    fn_glesMapBufferRange  = nullptr;
+    fn_glesUnmapBuffer     = nullptr;
+    fn_glesFenceSync       = nullptr;
+    fn_glesClientWaitSync  = nullptr;
+    fn_glesDeleteSync      = nullptr;
+    fn_glesBufferStorage   = nullptr;
+    fn_glesBindBufferRange = nullptr;
+
+    fn_glGenVertexArrays         = nullptr;
+    fn_glDeleteVertexArrays      = nullptr;
+    fn_glVertexAttribPointer     = nullptr;
+    fn_glEnableVertexAttribArray = nullptr;
 }
 
 void ConfigurePosUvColorVAO(GLuint vbo, size_t byteOffset)
