@@ -25,7 +25,7 @@ MapProcess::MapProcess() {}
 
 MapProcess::~MapProcess()
 {
-    Destroy();
+    m_maps.Clear();
 }
 
 void MapProcess::Init()
@@ -99,24 +99,6 @@ void MapProcess::ResetMapRuntimeState()
     m_maps.ForEachOwner([](BaseMap& map) { map.ResetMapRuntimeState(); });
 }
 
-void MapProcess::Destroy()
-{
-    m_maps.Clear();
-}
-
-bool MapProcess::FindMap(ENUM_WORLD type)
-{
-    return m_maps.Find(type) != nullptr;
-}
-
-BaseMap& MapProcess::FindBaseMap(int type)
-{
-    if (auto* map = m_maps.Find(type))
-        return *map;
-
-    throw std::out_of_range("MapProcess::FindBaseMap: requested world type is not registered");
-}
-
 BaseMap* MapProcess::ActiveMap() const noexcept
 {
     return m_maps.Find(gMapManager.WorldActive);
@@ -132,7 +114,7 @@ void MapProcess::Register(std::shared_ptr<BaseMap> map)
     {
         if (world < 0 || world >= NUM_WD)
             throw std::invalid_argument("MapProcess::Register: world index is out of range");
-        if (FindMap(world))
+        if (m_maps.Find(world) != nullptr)
             return;
     }
 
@@ -146,7 +128,10 @@ void MapProcess::UnRegister(ENUM_WORLD type)
 
 BaseMap& MapProcess::GetMap(int type)
 {
-    return FindBaseMap(type);
+    if (auto* map = m_maps.Find(type))
+        return *map;
+
+    throw std::out_of_range("MapProcess::GetMap: requested world type is not registered");
 }
 
 bool MapProcess::LoadMapData()
