@@ -6,8 +6,6 @@ namespace MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 
 using System.Runtime.InteropServices;
 using MUnique.OpenMU.GameLogic.Attributes;
-using MUnique.OpenMU.GameLogic.GuildWar;
-using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.Pathfinding;
 using MUnique.OpenMU.PlugIns;
@@ -44,47 +42,11 @@ public class FireScreamSkillPlugIn : IAreaSkillPlugIn
             return;
         }
 
-        bool FilterTarget(IAttackable attackable)
-        {
-            if (attackable == attacker || !attackable.IsAlive || attackable.IsAtSafezone())
-            {
-                return false;
-            }
-
-            if (attackable is Monster { SummonedBy: null } or Destructible)
-            {
-                return true;
-            }
-
-            if (attackable is Monster { SummonedBy: not null } summoned)
-            {
-                return FilterTarget(summoned.SummonedBy);
-            }
-
-            if (attackable is Player { DuelRoom.State: DuelState.DuelStarted } targetPlayer
-                && attacker is Player { DuelRoom.State: DuelState.DuelStarted } duelPlayer
-                && targetPlayer.DuelRoom == duelPlayer.DuelRoom
-                && targetPlayer.DuelRoom.IsDuelist(targetPlayer) && targetPlayer.DuelRoom.IsDuelist(duelPlayer))
-            {
-                return true;
-            }
-
-            if (attackable is Player { GuildWarContext: { State: GuildWarState.Started } targetWarContext }
-                && attacker is Player { GuildWarContext: { State: GuildWarState.Started } attackerWarContext }
-                && targetWarContext.Score == attackerWarContext.Score
-                && targetWarContext.Team != attackerWarContext.Team)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         var expectedMap = target.CurrentMap;
         var explosionTargets = expectedMap?
             .GetAttackablesInRange(target.Position, this.Radius)
             .Where(a => a.GetDistanceTo(target) <= this.Radius)
-            .Where(FilterTarget)
+            .Where(attackable => AreaSkillTargetFilter.IsValidSecondaryTarget(attacker, attackable))
             .Select(a => new TrackedTarget(a, new SkillHitLifetime(a)))
             .ToList() ?? [];
         if (explosionTargets.Count == 0 || expectedMap is null)

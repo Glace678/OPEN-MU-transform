@@ -1,4 +1,4 @@
-﻿// <copyright file="ChainLightningSkillPlugIn.cs" company="MUnique">
+// <copyright file="ChainLightningSkillPlugIn.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -6,8 +6,6 @@ namespace MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 
 using System.Runtime.InteropServices;
 
-using MUnique.OpenMU.GameLogic.GuildWar;
-using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.GameLogic.Views.World;
 using MUnique.OpenMU.Pathfinding;
@@ -30,50 +28,18 @@ public class ChainLightningSkillPlugIn : IAreaSkillPlugIn
     public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
         Point targetAreaCenter, HitInfo? hitInfo)
     {
-        bool FilterTarget(IAttackable attackable)
-        {
-            if (!attackable.IsAlive || attackable.IsAtSafezone() || attackable == attacker)
-            {
-                return false;
-            }
-
-            if (attackable is Monster { SummonedBy: null } or Destructible)
-            {
-                return true;
-            }
-
-            if (attackable is Monster { SummonedBy: not null } summoned)
-            {
-                return FilterTarget(summoned.SummonedBy);
-            }
-
-            if (attackable is Player { DuelRoom.State: DuelState.DuelStarted } targetPlayer
-                && attacker is Player { DuelRoom.State: DuelState.DuelStarted } duelPlayer
-                && targetPlayer.DuelRoom == duelPlayer.DuelRoom
-                && targetPlayer.DuelRoom.IsDuelist(targetPlayer) && targetPlayer.DuelRoom.IsDuelist(duelPlayer))
-            {
-                return true;
-            }
-
-            if (attackable is Player { GuildWarContext: { State: GuildWarState.Started } targetWarContext }
-                && attacker is Player { GuildWarContext: { State: GuildWarState.Started } attackerWarContext }
-                && targetWarContext.Score == attackerWarContext.Score
-                && targetWarContext.Team != attackerWarContext.Team)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         if (skillEntry.Skill is not { } skill)
         {
             return;
         }
 
-        var secondTarget = target.CurrentMap?.GetAttackablesInRange(target.Position, 2).Where(FilterTarget)
+        var secondTarget = target.CurrentMap?
+            .GetAttackablesInRange(target.Position, 2)
+            .Where(attackable => AreaSkillTargetFilter.IsValidSecondaryTarget(attacker, attackable))
             .FirstOrDefault(t => t != target) ?? target;
-        var thirdTarget = secondTarget.CurrentMap?.GetAttackablesInRange(secondTarget.Position, 2).Where(FilterTarget)
+        var thirdTarget = secondTarget.CurrentMap?
+            .GetAttackablesInRange(secondTarget.Position, 2)
+            .Where(attackable => AreaSkillTargetFilter.IsValidSecondaryTarget(attacker, attackable))
             .FirstOrDefault(t => t != secondTarget && t != target) ?? secondTarget;
 
         var observable = attacker as IObservable;
