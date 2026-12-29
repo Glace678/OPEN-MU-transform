@@ -6,6 +6,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot "LocalizationHelpers.ps1")
+
 $definitions = Get-Content -LiteralPath $TranslationFile -Raw | ConvertFrom-Json -AsHashtable
 $bannedTerms = @(
     "网路", "伺服器", "设定", "档案", "资料夹", "帐号", "帐户", "身分",
@@ -14,14 +16,6 @@ $bannedTerms = @(
     "行会", "派对"
 )
 $mojibakeMarkers = @([char]0xFFFD, [char]0x00C3, [char]0x00C2, [string]([char]0x00E2) + [char]0x20AC, [string]([char]0x00EF) + [char]0x00BF + [char]0x00BD)
-
-function Get-Placeholders([string]$value) {
-    $indexed = [regex]::Matches($value, "(?<!\{)\{\d+(?:[^}]*)?\}(?!\})") | ForEach-Object Value
-    $printf = [regex]::Matches(
-        $value.Replace("%%", ""),
-        "%[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L|I32|I64)?[diuoxXfFeEgGaAcspn]") | ForEach-Object Value
-    return @(($indexed + $printf) | Sort-Object)
-}
 
 function Get-LogicalLineBreakCount([string]$value) {
     $count = 0

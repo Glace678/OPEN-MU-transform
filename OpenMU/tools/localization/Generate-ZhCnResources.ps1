@@ -6,6 +6,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot "LocalizationHelpers.ps1")
+
 $translations = Get-Content -LiteralPath $TranslationFile -Raw | ConvertFrom-Json -AsHashtable
 $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
 $writerSettings = [System.Xml.XmlWriterSettings]::new()
@@ -13,14 +15,6 @@ $writerSettings.Encoding = $utf8WithoutBom
 $writerSettings.Indent = $true
 $writerSettings.NewLineChars = "`n"
 $writerSettings.NewLineHandling = [System.Xml.NewLineHandling]::Replace
-
-function Get-Placeholders([string]$value) {
-    $indexed = [regex]::Matches($value, "(?<!\{)\{\d+(?:[^}]*)?\}(?!\})") | ForEach-Object Value
-    $printf = [regex]::Matches(
-        $value.Replace("%%", ""),
-        "%[-+ #0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|j|z|t|L|I32|I64)?[diuoxXfFeEgGaAcspn]") | ForEach-Object Value
-    return @(($indexed + $printf) | Sort-Object)
-}
 
 foreach ($relativeSource in $translations.Keys) {
     $definition = $translations[$relativeSource]
