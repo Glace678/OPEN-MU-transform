@@ -100,7 +100,11 @@ def launcher_font(base):
             for (l,r), top in list(active.items()):
                 if (l,r) not in runs:
                     a,b,c,d = l*64,(14-top)*64,r*64,(14-y)*64
-                    pen.moveTo((a,b));pen.lineTo((c,b));pen.lineTo((c,d));pen.lineTo((a,d));pen.closePath()
+                    pen.moveTo((a, b))
+                    pen.lineTo((c, b))
+                    pen.lineTo((c, d))
+                    pen.lineTo((a, d))
+                    pen.closePath()
                     del active[(l,r)]
             for key in runs:
                 active.setdefault(key,y)
@@ -114,17 +118,22 @@ def launcher_font(base):
         hmx[key] = (len(pixels)//2*64, left)
     fb = FontBuilder(1024, isTTF=True)
     fb.setupGlyphOrder([".notdef"] + list(cmap.values()))
-    fb.setupCharacterMap(cmap);fb.setupGlyf(glyphs);fb.setupHorizontalMetrics(hmx)
+    fb.setupCharacterMap(cmap)
+    fb.setupGlyf(glyphs)
+    fb.setupHorizontalMetrics(hmx)
     fb.setupHorizontalHeader(ascent=896,descent=-128)
     fb.setupNameTable({"familyName":"MU Grid 16 Launcher","styleName":"Regular",
                        "psName":"MUGrid16Launcher-Regular","fullName":"MU Grid 16 Launcher Regular",
                        "uniqueFontIdentifier":"MU Grid 16 Launcher 1.0","copyright":COPYRIGHT,
                        "licenseDescription":"SIL Open Font License 1.1","licenseInfoURL":"https://openfontlicense.org/"})
     fb.setupOS2(sTypoAscender=896,sTypoDescender=-128,usWinAscent=896,usWinDescent=128)
-    fb.setupPost(keepGlyphNames=False);fb.setupMaxp()
+    fb.setupPost(keepGlyphNames=False)
+    fb.setupMaxp()
     fb.font["head"].created = fb.font["head"].modified = 3850000000
     fb.font.recalcTimestamp = False
-    buf=io.BytesIO();fb.save(buf);return buf.getvalue()
+    buf = io.BytesIO()
+    fb.save(buf)
+    return buf.getvalue()
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -151,7 +160,8 @@ def main():
     (ASSETS/"OFL.txt").write_text(license_text,encoding="utf8")
     (ASSETS/"NOTICE.txt").write_text(NOTICE,encoding="utf8")
     ttf = ROOT / "OpenMU-Android/game-app/src/main/res/font/mu_grid_16.ttf"
-    ttf.parent.mkdir(parents=True,exist_ok=True);ttf.write_bytes(launcher_font(base))
+    ttf.parent.mkdir(parents=True, exist_ok=True)
+    ttf.write_bytes(launcher_font(base))
     print((ASSETS/"manifest.txt").read_text(), "Android view font:",ttf.stat().st_size)
 
 if __name__ == "__main__":

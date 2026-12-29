@@ -5,7 +5,6 @@ actual -I paths in compile_commands.json (lost local-untracked headers)."""
 import json
 import os
 import re
-import shlex
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
