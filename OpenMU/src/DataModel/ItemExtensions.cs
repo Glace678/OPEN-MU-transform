@@ -89,8 +89,9 @@ public static class ItemExtensions
     /// <returns>
     ///   <c>true</c> if the specified item can have a skill; otherwise, <c>false</c>.
     /// </returns>
-    public static bool CanHaveSkill(this Item item) => item.IsWearable() && item.Definition?.Skill != null
-        && item.Definition.QualifiedCharacters.Any();
+    public static bool CanHaveSkill(this Item item) => item.IsWearable()
+        && item.Definition is { Skill: not null } definition
+        && definition.QualifiedCharacters.Any();
 
     /// <summary>
     /// Determines whether this item is wearable.
@@ -120,7 +121,9 @@ public static class ItemExtensions
     ///   <c>true</c> if this item can be completely stacked on the specified other item; otherwise, <c>false</c>.
     /// </returns>
     public static bool CanCompletelyStackOn(this Item item, Item otherItem) => item.IsStackable()
-        && item.IsSameItemAs(otherItem) && (item.Durability + otherItem.Durability) <= item.Definition?.Durability;
+        && item.IsSameItemAs(otherItem)
+        && item.Definition is { } definition
+        && (item.Durability + otherItem.Durability) <= definition.Durability;
 
     /// <summary>
     /// Determines whether this item can be partially stacked on the specified other item.
@@ -132,7 +135,9 @@ public static class ItemExtensions
     ///   <c>true</c> if this item can be partially stacked on the specified other item; otherwise, <c>false</c>.
     /// </returns>
     public static bool CanPartiallyStackOn(this Item item, Item otherItem) => item.IsStackable()
-        && item.IsSameItemAs(otherItem) && otherItem.Durability < otherItem.Definition?.Durability;
+        && item.IsSameItemAs(otherItem)
+        && item.Definition is { } definition
+        && otherItem.Durability < definition.Durability;
 
     /// <summary>
     /// Determines whether this item is of the same type as the specified other item.
