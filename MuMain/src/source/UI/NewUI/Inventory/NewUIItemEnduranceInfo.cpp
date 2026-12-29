@@ -324,8 +324,8 @@ void SEASON3B::CNewUIItemEnduranceInfo::InitImageIndex()
     m_iItemDurImageIndex[EQUIPMENT_RING_LEFT]    = IMAGE_ITEM_DUR_RING;
 }
 
-void SEASON3B::CNewUIItemEnduranceInfo::RenderHPUI(int iX, int iY, wchar_t* pszName, int iLife, int iMaxLife /*=255*/,
-                                                   bool bWarning /*=false*/)
+void SEASON3B::CNewUIItemEnduranceInfo::RenderHPUI(int iX, int iY, const wchar_t* pszName, int iLife,
+                                                   int iMaxLife /*=255*/, bool bWarning /*=false*/)
 {
     EnableAlphaTest();
 
@@ -406,64 +406,64 @@ bool SEASON3B::CNewUIItemEnduranceInfo::RenderEquipedHelperLife(int iX, int iY)
         Hero->Helper.Type == MODEL_PET_UNICORN || Hero->Helper.Type == MODEL_PET_SKELETON ||
         Hero->Helper.Type == MODEL_HORN_OF_FENRIR)
     {
-        wchar_t szText[256] = {};
+        const wchar_t* pszName = L"";
 
         switch (Hero->Helper.Type)
         {
             case MODEL_HELPER: {
-                mu_swprintf(szText, I18N::Game::GuardianAngel);
+                pszName = I18N::Game::GuardianAngel;
             }
             break;
             case MODEL_IMP: {
                 ITEM_ATTRIBUTE* p = &ItemAttribute[Hero->Helper.Type - MODEL_SWORD];
-                mu_swprintf(szText, p->Name);
+                pszName = p->Name;
             }
             break;
             case MODEL_HORN_OF_UNIRIA: {
-                mu_swprintf(szText, I18N::Game::Uniria);
+                pszName = I18N::Game::Uniria;
             }
             break;
             case MODEL_HORN_OF_DINORANT: {
-                mu_swprintf(szText, I18N::Game::Dinorant);
+                pszName = I18N::Game::Dinorant;
             }
             break;
             case MODEL_DARK_HORSE_ITEM: {
-                mu_swprintf(szText, I18N::Game::DarkHorse);
+                pszName = I18N::Game::DarkHorse;
             }
             break;
             case MODEL_HORN_OF_FENRIR: {
-                mu_swprintf(szText, I18N::Game::Fenrir);
+                pszName = I18N::Game::Fenrir;
             }
             break;
             case MODEL_DEMON: {
-                mu_swprintf(szText, ItemAttribute[ITEM_DEMON].Name);
+                pszName = ItemAttribute[ITEM_DEMON].Name;
             }
             break;
             case MODEL_SPIRIT_OF_GUARDIAN: {
-                mu_swprintf(szText, ItemAttribute[ITEM_SPIRIT_OF_GUARDIAN].Name);
+                pszName = ItemAttribute[ITEM_SPIRIT_OF_GUARDIAN].Name;
             }
             break;
             case MODEL_PET_RUDOLF: {
-                mu_swprintf(szText, ItemAttribute[ITEM_PET_RUDOLF].Name);
+                pszName = ItemAttribute[ITEM_PET_RUDOLF].Name;
             }
             break;
             case MODEL_PET_PANDA: {
-                mu_swprintf(szText, ItemAttribute[ITEM_PET_PANDA].Name);
+                pszName = ItemAttribute[ITEM_PET_PANDA].Name;
             }
             break;
             case MODEL_PET_UNICORN: {
-                mu_swprintf(szText, ItemAttribute[ITEM_PET_UNICORN].Name);
+                pszName = ItemAttribute[ITEM_PET_UNICORN].Name;
             }
             break;
             case MODEL_PET_SKELETON: {
-                mu_swprintf(szText, ItemAttribute[ITEM_PET_SKELETON].Name);
+                pszName = ItemAttribute[ITEM_PET_SKELETON].Name;
             }
             break;
         }
 
         int iLife = CharacterMachine->Equipment[EQUIPMENT_HELPER].Durability;
 
-        RenderHPUI(iX, iY, szText, iLife);
+        RenderHPUI(iX, iY, pszName, iLife);
 
         return true;
     }
@@ -476,12 +476,9 @@ bool SEASON3B::CNewUIItemEnduranceInfo::RenderEquipedPetLife(int iX, int iY)
     if (Hero->m_pPet == NULL)
         return false;
 
-    wchar_t szText[256] = {};
-    mu_swprintf(szText, I18N::Game::DarkRaven);
-
     int iLife = CharacterMachine->Equipment[EQUIPMENT_WEAPON_LEFT].Durability;
 
-    RenderHPUI(iX, iY, szText, iLife);
+    RenderHPUI(iX, iY, I18N::Game::DarkRaven, iLife);
     return true;
 }
 
@@ -490,10 +487,7 @@ bool SEASON3B::CNewUIItemEnduranceInfo::RenderSummonMonsterLife(int iX, int iY)
     if (SummonLife <= 0)
         return false;
 
-    wchar_t szText[256] = {};
-    mu_swprintf(szText, I18N::Game::SummonedMonsterHP);
-
-    RenderHPUI(iX, iY, szText, SummonLife, 100);
+    RenderHPUI(iX, iY, I18N::Game::SummonedMonsterHP, SummonLife, 100);
 
     return true;
 }
