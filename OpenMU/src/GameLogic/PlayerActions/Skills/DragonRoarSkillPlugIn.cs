@@ -5,8 +5,6 @@
 namespace MUnique.OpenMU.GameLogic.PlayerActions.Skills;
 
 using System.Runtime.InteropServices;
-using MUnique.OpenMU.GameLogic.GuildWar;
-using MUnique.OpenMU.GameLogic.NPC;
 using MUnique.OpenMU.GameLogic.PlugIns;
 using MUnique.OpenMU.Pathfinding;
 using MUnique.OpenMU.PlugIns;
@@ -32,45 +30,10 @@ public class DragonRoarSkillPlugIn : IAreaSkillPlugIn
     public async ValueTask AfterTargetGotAttackedAsync(IAttacker attacker, IAttackable target, SkillEntry skillEntry,
         Point targetAreaCenter, HitInfo? hitInfo)
     {
-        bool FilterTarget(IAttackable attackable)
-        {
-            if (attackable == target || attackable == attacker || !attackable.IsAlive || attackable.IsAtSafezone())
-            {
-                return false;
-            }
-
-            if (attackable is Monster { SummonedBy: null } or Destructible)
-            {
-                return true;
-            }
-
-            if (attackable is Monster { SummonedBy: not null } summoned)
-            {
-                return FilterTarget(summoned.SummonedBy);
-            }
-
-            if (attackable is Player { DuelRoom.State: DuelState.DuelStarted } targetPlayer
-                && attacker is Player { DuelRoom.State: DuelState.DuelStarted } duelPlayer
-                && targetPlayer.DuelRoom == duelPlayer.DuelRoom
-                && targetPlayer.DuelRoom.IsDuelist(targetPlayer) && targetPlayer.DuelRoom.IsDuelist(duelPlayer))
-            {
-                return true;
-            }
-
-            if (attackable is Player { GuildWarContext: { State: GuildWarState.Started } targetWarContext }
-                && attacker is Player { GuildWarContext: { State: GuildWarState.Started } attackerWarContext }
-                && targetWarContext.Score == attackerWarContext.Score
-                && targetWarContext.Team != attackerWarContext.Team)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         var extraTargets = target.CurrentMap?
             .GetAttackablesInRange(target.Position, this.Range)
-            .Where(FilterTarget)
+            .Where(attackable =>
+                AreaSkillTargetFilter.IsValidSecondaryTarget(attacker, attackable, excludedTarget: target))
             .Take(7)
             .Select(extra => new TrackedTarget(extra, new SkillHitLifetime(extra)))
             .ToList();
