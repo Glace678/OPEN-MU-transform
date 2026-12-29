@@ -3,7 +3,6 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
-import re
 import struct
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -19,9 +18,11 @@ def load():
     assert len(files) == int(meta["parts"]) and len(data) == int(meta["bytes"]) and sha256(data).hexdigest()==meta["sha256"]
     magic,n,j,t,poolsz=struct.unpack_from("<4s4I",data)
     assert magic==b"MUF1" and b"SIL OPEN FONT LICENSE" in data[20+8*(n+j+t)+poolsz:]
-    start=20;maps=[]
+    start = 20
+    maps = []
     for count in [n,j,t]:
-        m=dict(struct.iter_unpack("<II",data[start:start+8*count]));start+=8*count
+        m = dict(struct.iter_unpack("<II", data[start:start + 8 * count]))
+        start += 8 * count
         assert len(m)==count
         for cp,d in m.items():
             assert cp<=0x10ffff and (d&0xffffff)+(32 if d&0x1000000 else 16)<=poolsz
@@ -40,17 +41,28 @@ def check(folder, single=None):
                 effective.update({n.attrib["name"]:n.findtext("value","") for n in ET.parse(en).iterfind(".//data")})
         effective.update({n.attrib["name"]:n.findtext("value","") for n in ET.parse(p).iterfind(".//data") if n.findtext("value")})
         target=groups.setdefault(locale,set())
-        for value in effective.values():target.update(ord(c) for c in value if not unicodedata.category(c).startswith("C"))
+        for value in effective.values():
+            target.update(ord(c) for c in value if not unicodedata.category(c).startswith("C"))
     assert groups.keys()==LOCALES,sorted(groups)
-    total=set(); errors=[]
+    total = set()
+    errors = []
     for locale, points in sorted(groups.items()):
         if single and single!=locale: continue
-        total |= points; regional=jp if locale=="ja" else tc if locale=="zh-TW" else {}
+        total |= points
+        if locale == "ja":
+            regional = jp
+        elif locale == "zh-TW":
+            regional = tc
+        else:
+            regional = {}
         missing=sorted(c for c in points if c not in common and c not in regional)
         print(f"{locale}: {len(points)-len(missing)}/{len(points)} visible code points")
         errors += missing
     assert not errors, [f"U+{c:04X}" for c in errors]
     print(f"Union: {len(total)}. Default base: {len(common)}; JP: {len(jp)} and TC: {len(tc)} overrides.")
-if __name__=="__main__":
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("--locales",type=Path,default=ROOT/"MuMain/src/Localization")
-    parser.add_argument("--language",choices=sorted(LOCALES));a=parser.parse_args();check(a.locales,a.language)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--locales", type=Path, default=ROOT / "MuMain/src/Localization")
+    parser.add_argument("--language", choices=sorted(LOCALES))
+    a = parser.parse_args()
+    check(a.locales, a.language)
