@@ -4,6 +4,22 @@
 #include "Engine/Object/ZzzObject.h"
 #include "Engine/Object/ZzzCharacter.h"
 #include <algorithm>
+#include <cstring>
+
+namespace
+{
+size_t ResolveWorkerCount(size_t requestedThreads)
+{
+    if (requestedThreads != 0)
+        return std::max<size_t>(2u, static_cast<unsigned int>(requestedThreads));
+
+    const unsigned int hardwareCores = std::thread::hardware_concurrency();
+    const unsigned int halfCores     = hardwareCores / 2;
+    if (halfCores > 1)
+        return std::max<size_t>(2u, halfCores - 1);
+    return 2u;
+}
+} // namespace
 
 AnimationTaskPool& AnimationTaskPool::Instance()
 {
@@ -13,47 +29,45 @@ AnimationTaskPool& AnimationTaskPool::Instance()
 
 void AnimationTaskPool::Initialize(size_t threadCount)
 {
-    if (m_running)
+    std::unique_lock<std::mutex> lock(m_cvMutex);
+    m_waiterCV.wait(lock, [this]() { return !m_shuttingDown; });
+    if (m_running.load(std::memory_order_relaxed))
         return;
 
-    if (threadCount == 0)
-    {
-        unsigned int hardwareCores = std::thread::hardware_concurrency();
-        m_workerCount              = std::max(2u, (hardwareCores / 2 > 1) ? (hardwareCores / 2 - 1) : 2u);
-    }
-    else
-    {
-        m_workerCount = std::max(2u, static_cast<unsigned int>(threadCount));
-    }
+    const size_t resolvedWorkers = ResolveWorkerCount(threadCount);
+    m_batchChars.clear();
+    m_batchChunkCount = 0;
+    m_batchGeneration = 0;
+    m_nextChunkIndex.store(0, std::memory_order_relaxed);
+    m_remainingChunks.store(0, std::memory_order_relaxed);
+    m_workerCount.store(resolvedWorkers, std::memory_order_release);
+    m_running.store(true, std::memory_order_release);
 
-    m_running        = true;
-    m_remainingTasks = 0;
-    m_queuedTasks    = 0;
-
-    m_queues.reserve(m_workerCount);
-    for (size_t i = 0; i < m_workerCount; ++i)
+    m_workers.reserve(resolvedWorkers);
+    for (size_t i = 0; i < resolvedWorkers; ++i)
     {
-        m_queues.push_back(std::make_unique<WorkerQueue>());
-    }
-
-    m_workers.reserve(m_workerCount);
-    for (size_t i = 0; i < m_workerCount; ++i)
-    {
-        m_workers.emplace_back(&AnimationTaskPool::WorkerLoop, this, i);
+        m_workers.emplace_back(&AnimationTaskPool::WorkerLoop, this);
     }
 }
 
 void AnimationTaskPool::Shutdown()
 {
+    std::vector<std::thread> workersToJoin;
     {
-        std::lock_guard<std::mutex> lock(m_cvMutex);
-        if (!m_running)
+        std::unique_lock<std::mutex> lock(m_cvMutex);
+        m_waiterCV.wait(lock, [this]() { return !m_shuttingDown; });
+        if (!m_running.load(std::memory_order_relaxed) && m_workers.empty())
             return;
-        m_running = false;
-    }
-    m_workerCV.notify_all();
 
-    for (std::thread& worker : m_workers)
+        m_running.store(false, std::memory_order_release);
+        m_shuttingDown = true;
+        workersToJoin.swap(m_workers);
+    }
+
+    m_workerCV.notify_all();
+    m_waiterCV.notify_all();
+
+    for (std::thread& worker : workersToJoin)
     {
         if (worker.joinable())
         {
@@ -61,147 +75,130 @@ void AnimationTaskPool::Shutdown()
         }
     }
 
-    m_workers.clear();
-    m_queues.clear();
-    m_queuedTasks    = 0;
-    m_remainingTasks = 0;
-    m_workerCount    = 0;
-}
-
-bool AnimationTaskPool::PopTaskLocal(size_t workerIndex, Task& task)
-{
-    if (workerIndex >= m_queues.size())
-        return false;
-
-    WorkerQueue&                q = *m_queues[workerIndex];
-    std::lock_guard<std::mutex> lock(q.mutex);
-    if (q.queue.empty())
-        return false;
-
-    task = std::move(q.queue.front());
-    q.queue.pop_front();
-    m_queuedTasks.fetch_sub(1, std::memory_order_acq_rel);
-    return true;
-}
-
-bool AnimationTaskPool::StealTask(size_t thiefIndex, Task& task)
-{
-    size_t count = m_queues.size();
-    if (count <= 1)
-        return false;
-
-    for (size_t i = 1; i < count; ++i)
     {
-        size_t       targetIndex = (thiefIndex + i) % count;
-        WorkerQueue& targetQ     = *m_queues[targetIndex];
-
-        if (targetQ.mutex.try_lock())
-        {
-            if (!targetQ.queue.empty())
-            {
-                task = std::move(targetQ.queue.back());
-                targetQ.queue.pop_back();
-                m_queuedTasks.fetch_sub(1, std::memory_order_acq_rel);
-                targetQ.mutex.unlock();
-                return true;
-            }
-            targetQ.mutex.unlock();
-        }
+        std::lock_guard<std::mutex> lock(m_cvMutex);
+        m_batchChars.clear();
+        m_batchChunkCount = 0;
+        m_nextChunkIndex.store(0, std::memory_order_relaxed);
+        m_remainingChunks.store(0, std::memory_order_release);
+        m_workerCount.store(0, std::memory_order_release);
+        m_shuttingDown = false;
     }
-    return false;
+    m_waiterCV.notify_all();
 }
 
-void AnimationTaskPool::WorkerLoop(size_t workerIndex)
+void AnimationTaskPool::ProcessChunk(CHARACTER* const* chars, size_t charCount, size_t chunkIndex)
 {
-    while (m_running)
+    const size_t startIdx = chunkIndex * kChunkSize;
+    const size_t endIdx   = std::min(startIdx + kChunkSize, charCount);
+    for (size_t i = startIdx; i < endIdx; ++i)
     {
-        Task task;
-        if (PopTaskLocal(workerIndex, task) || StealTask(workerIndex, task))
+        CHARACTER* c = chars[i];
+        if (!c)
+            continue;
+        OBJECT* o = &c->Object;
+        if (!o->Live || !o->Visible || !o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS)
+            continue;
+
+        BMD* model = &Models[o->Type];
+        if (!model || model->NumBones <= 0)
+            continue;
+
+        model->Animation(o->BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
+                         o->HeadAngle, false, false, nullptr, o->CurrentAction);
+        o->EnableBoneMatrix = true;
+    }
+}
+
+void AnimationTaskPool::DrainBatchChunks(CHARACTER* const* chars, size_t charCount, size_t chunkCount,
+                                         size_t firstChunkIndex)
+{
+    size_t chunkIndex = firstChunkIndex;
+    while (true)
+    {
+        ProcessChunk(chars, charCount, chunkIndex);
+
+        // Claim the next chunk before decrementing m_remainingChunks so the batch
+        // cannot complete and let DispatchCharacters overwrite m_batchChars mid-claim.
+        const bool   keepRunning   = m_running.load(std::memory_order_acquire);
+        const size_t nextChunk     = keepRunning ? m_nextChunkIndex.fetch_add(1, std::memory_order_relaxed) : chunkCount;
+        const size_t prevRemaining = m_remainingChunks.fetch_sub(1, std::memory_order_acq_rel);
+        if (prevRemaining == 1)
         {
-            task();
-            int remaining = m_remainingTasks.fetch_sub(1, std::memory_order_acq_rel) - 1;
-            if (remaining <= 0)
-            {
-                std::lock_guard<std::mutex> lock(m_cvMutex);
-                m_waiterCV.notify_all();
-            }
+            std::lock_guard<std::mutex> notifyLock(m_cvMutex);
+            m_waiterCV.notify_all();
         }
-        else
+
+        if (nextChunk >= chunkCount)
+            break;
+
+        chunkIndex = nextChunk;
+    }
+}
+
+void AnimationTaskPool::WorkerLoop()
+{
+    uint64_t lastGeneration = 0;
+    while (true)
+    {
+        CHARACTER* const* chars      = nullptr;
+        size_t            charCount  = 0;
+        size_t            chunkCount = 0;
+        size_t            firstChunk = 0;
+
         {
             std::unique_lock<std::mutex> lock(m_cvMutex);
-            m_workerCV.wait(lock,
-                            [this]() { return !m_running || m_queuedTasks.load(std::memory_order_acquire) > 0; });
+            m_workerCV.wait(lock, [this, lastGeneration]() {
+                return !m_running.load(std::memory_order_relaxed) || m_batchGeneration != lastGeneration;
+            });
+            if (!m_running.load(std::memory_order_relaxed))
+                break;
+
+            lastGeneration = m_batchGeneration;
+            chunkCount     = m_batchChunkCount;
+            firstChunk     = m_nextChunkIndex.fetch_add(1, std::memory_order_relaxed);
+            if (firstChunk >= chunkCount)
+                continue;
+
+            chars     = m_batchChars.data();
+            charCount = m_batchChars.size();
         }
+
+        DrainBatchChunks(chars, charCount, chunkCount, firstChunk);
     }
 }
 
 void AnimationTaskPool::DispatchCharacters(std::span<CHARACTER* const> activeChars)
 {
-    if (!m_running || m_workerCount == 0 || activeChars.empty())
+    if (activeChars.empty())
         return;
 
-    // Chunk size of 5 characters per task for optimal CPU cache locality
-    constexpr size_t CHUNK_SIZE = 5;
-    size_t           totalTasks = (activeChars.size() + CHUNK_SIZE - 1) / CHUNK_SIZE;
+    std::unique_lock<std::mutex> lock(m_cvMutex);
+    m_waiterCV.wait(lock, [this]() {
+        return !m_running.load(std::memory_order_acquire) || m_remainingChunks.load(std::memory_order_acquire) == 0;
+    });
+    if (!m_running.load(std::memory_order_relaxed) || m_workerCount.load(std::memory_order_relaxed) == 0)
+        return;
 
-    m_remainingTasks.store(static_cast<int>(totalTasks), std::memory_order_release);
+    m_batchChars.resize(activeChars.size());
+    std::memcpy(m_batchChars.data(), activeChars.data(), activeChars.size() * sizeof(CHARACTER*));
 
-    for (size_t t = 0; t < totalTasks; ++t)
-    {
-        size_t startIdx = t * CHUNK_SIZE;
-        size_t endIdx   = std::min(startIdx + CHUNK_SIZE, activeChars.size());
+    m_batchChunkCount = (m_batchChars.size() + kChunkSize - 1) / kChunkSize;
+    m_nextChunkIndex.store(0, std::memory_order_relaxed);
+    m_remainingChunks.store(m_batchChunkCount, std::memory_order_release);
+    ++m_batchGeneration;
 
-        struct Chunk
-        {
-            std::array<CHARACTER*, CHUNK_SIZE> chars;
-            size_t                             count;
-        } chunk{};
-        chunk.count = endIdx - startIdx;
-        for (size_t i = 0; i < chunk.count; ++i)
-        {
-            chunk.chars[i] = activeChars[startIdx + i];
-        }
-
-        auto chunkTask = [chunk]() {
-            for (size_t i = 0; i < chunk.count; ++i)
-            {
-                CHARACTER* c = chunk.chars[i];
-                if (!c)
-                    continue;
-                OBJECT* o = &c->Object;
-                if (!o->Live || !o->Visible || !o->BoneTransform || o->Type < 0 || o->Type >= MAX_MODELS)
-                    continue;
-
-                BMD* model = &Models[o->Type];
-                if (!model || model->NumBones <= 0)
-                    continue;
-
-                model->Animation(o->BoneTransform, o->AnimationFrame, o->PriorAnimationFrame, o->PriorAction, o->Angle,
-                                 o->HeadAngle, false, false, nullptr, o->CurrentAction);
-                o->EnableBoneMatrix = true;
-            }
-        };
-
-        size_t       targetWorker = t % m_workerCount;
-        WorkerQueue& q            = *m_queues[targetWorker];
-        {
-            std::lock_guard<std::mutex> lock(q.mutex);
-            q.queue.push_back(std::move(chunkTask));
-            m_queuedTasks.fetch_add(1, std::memory_order_release);
-        }
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(m_cvMutex);
-    }
+    lock.unlock();
     m_workerCV.notify_all();
 }
 
 void AnimationTaskPool::Wait()
 {
-    if (m_remainingTasks.load(std::memory_order_acquire) <= 0)
+    if (m_remainingChunks.load(std::memory_order_acquire) == 0)
         return;
 
     std::unique_lock<std::mutex> lock(m_cvMutex);
-    m_waiterCV.wait(lock, [this]() { return m_remainingTasks.load(std::memory_order_acquire) <= 0; });
+    m_waiterCV.wait(lock, [this]() {
+        return !m_running.load(std::memory_order_acquire) || m_remainingChunks.load(std::memory_order_acquire) == 0;
+    });
 }
