@@ -95,7 +95,7 @@ private:
     void RenderLeft();
     void RenderRight();
 
-    void RenderHPUI(int iX, int iY, wchar_t* pszName, int iLife, int iMaxLife = 255, bool bWarning = false);
+    void RenderHPUI(int iX, int iY, const wchar_t* pszName, int iLife, int iMaxLife = 255, bool bWarning = false);
     void RenderTooltip(int iX, int iY, const ITEM* pItem, const DWORD& dwTextColor);
     //void RenderItemDurIcon( int iImageIndex, int iX, int iY, int iWidth, int iHeight, DWORD dwColor, wchar_t* pszName );
     bool RenderEquipedHelperLife(int iX, int iY);
