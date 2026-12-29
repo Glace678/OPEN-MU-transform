@@ -346,7 +346,7 @@ public static class StoryDirector
             return Note(locale.Text("story.founder"));
         }
 
-        if (args.Length is 0 or > 180 || Encoding.UTF8.GetByteCount(args) > 600)
+        if (args.Length is 0 or > 180)
         {
             return Note(locale.Text("story.badTheme"));
         }
