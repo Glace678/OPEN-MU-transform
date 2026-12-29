@@ -2525,7 +2525,7 @@ void BMD::ReleaseBoneTracks()
     for (int i = 0; i < NumBones; ++i)
     {
         auto& bone = Bones[i];
-        if (bone.Dummy || !bone.BoneMatrixes)
+        if (!bone.BoneMatrixes)
             continue;
         for (int j = 0; j < NumActions; ++j)
         {
@@ -2549,8 +2549,6 @@ void BMD::ReleaseActionPositions()
     for (int i = 0; i < NumActions; ++i)
     {
         auto& action = Actions[i];
-        if (!action.LockPositions)
-            continue;
         delete[] action.Positions;
         action.Positions = nullptr;
     }

@@ -205,6 +205,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(bmd_triangle_lifetime_contract PRIVATE MuClient::MuClient)
     add_test(NAME bmd_triangle_lifetime_contract COMMAND bmd_triangle_lifetime_contract)
 
+    add_executable(smd_bmd_lifecycle_contract SMDBMDLifecycleContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(smd_bmd_lifecycle_contract PRIVATE MuClient::MuClient)
+    add_test(NAME smd_bmd_lifecycle_contract COMMAND smd_bmd_lifecycle_contract)
+
     add_executable(bmd_shader_failure_contract BMDShaderFailureContract.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
     target_link_libraries(bmd_shader_failure_contract PRIVATE MuClient::MuClient)

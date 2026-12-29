@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <ctype.h>
+#include <new>
 #include "ZzzBMD.h"
 #include "SMD.h"
 
@@ -312,7 +313,7 @@ void SMD2BMDModel(int ID, int Actions)
 
         // Triangles
         m.NumTriangles = sm.TriangleNum;
-        m.Triangles    = new (std::nothrow) Triangle_t[m.NumTriangles];
+        m.Triangles    = new (std::nothrow) Triangle_t[m.NumTriangles]();
 
         if (m.Triangles)
         {
@@ -343,6 +344,17 @@ void SMD2BMDModel(int ID, int Actions)
     }
 
     bmd->Init(true);
+    try
+    {
+        bmd->PrepareSkinStorage();
+    }
+    catch (const std::bad_alloc&)
+    {
+        bmd->Release();
+        s_ModelActionCapacity[ID] = 0;
+        return;
+    }
+    bmd->m_bCompletedAlloc = true;
 }
 
 void SMD2BMDAnimation(int ID, bool LockPosition)
@@ -396,7 +408,7 @@ void SMD2BMDAnimation(int ID, bool LockPosition)
     a->NumAnimationKeys = static_cast<short>(numKeys);
     a->PlaySpeed        = 0.3f;
 
-    if (a->NumAnimationKeys > 0 && bmd->Bones[0].BoneMatrixes != nullptr &&
+    if (a->LockPositions && a->NumAnimationKeys > 0 && bmd->Bones[0].BoneMatrixes != nullptr &&
         bmd->Bones[0].BoneMatrixes[bmd->NumActions].Position != nullptr)
     {
         a->Positions  = new vec3_t[a->NumAnimationKeys];
