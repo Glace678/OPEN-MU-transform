@@ -50,11 +50,8 @@ public:
     BaseMap& GetMap(int type);
 
 private:
-    bool     FindMap(ENUM_WORLD type);
-    BaseMap& FindBaseMap(int type);
     BaseMap* ActiveMap() const noexcept;
     void     Init();
-    void     Destroy();
     MapProcess();
 
 private:
