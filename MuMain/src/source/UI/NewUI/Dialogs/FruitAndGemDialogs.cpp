@@ -72,27 +72,25 @@ bool SEASON3B::CUseFruitCheckMsgBox::Create(float fPriority)
 
     Set3DItem(pItem);
 
-    wchar_t strName[50] = {
-        0,
-    };
+    const wchar_t* statName = L"";
     if (pItem->Type == ITEM_FRUITS)
     {
         switch (pItem->Level)
         {
             case 0:
-                mu_swprintf(strName, L"%ls", I18N::Game::ENG);
+                statName = I18N::Game::ENG;
                 break;
             case 1:
-                mu_swprintf(strName, L"%ls", I18N::Game::STA);
+                statName = I18N::Game::STA;
                 break;
             case 2:
-                mu_swprintf(strName, L"%ls", I18N::Game::AGI);
+                statName = I18N::Game::AGI;
                 break;
             case 3:
-                mu_swprintf(strName, L"%ls", I18N::Game::STR);
+                statName = I18N::Game::STR;
                 break;
             case 4:
-                mu_swprintf(strName, L"%ls", I18N::Game::Command);
+                statName = I18N::Game::Command;
                 break;
         }
     }
@@ -100,7 +98,7 @@ bool SEASON3B::CUseFruitCheckMsgBox::Create(float fPriority)
     wchar_t strText[128] = {
         0,
     };
-    mu_swprintf(strText, L"( %ls%ls )", strName, I18N::Game::Fruit);
+    mu_swprintf(strText, L"( %ls%ls )", statName, I18N::Game::Fruit);
     AddMsg(strText, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     AddMsg(I18N::Game::Choose, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
 

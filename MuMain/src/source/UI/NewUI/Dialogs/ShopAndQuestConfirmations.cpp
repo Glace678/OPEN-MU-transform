@@ -52,6 +52,52 @@ extern char       View_Suc_Or_Fail;
 
 extern int BuyCost;
 
+namespace
+{
+const wchar_t* GetFruitStatName(const ITEM* pItem)
+{
+    if (pItem->Type != ITEM_FRUITS)
+    {
+        return L"";
+    }
+
+    switch (pItem->Level)
+    {
+        case 0:
+            return I18N::Game::ENG;
+        case 1:
+            return I18N::Game::STA;
+        case 2:
+            return I18N::Game::AGI;
+        case 3:
+            return I18N::Game::STR;
+        case 4:
+            return I18N::Game::Command;
+        default:
+            return L"";
+    }
+}
+
+const wchar_t* GetPartChargeFruitStatName(const ITEM* pItem)
+{
+    switch (pItem->Type)
+    {
+        case ITEM_HELPER + 54:
+            return I18N::Game::STR;
+        case ITEM_HELPER + 55:
+            return I18N::Game::AGI;
+        case ITEM_HELPER + 56:
+            return I18N::Game::STA;
+        case ITEM_HELPER + 57:
+            return I18N::Game::ENG;
+        case ITEM_HELPER + 58:
+            return I18N::Game::Command;
+        default:
+            return L"";
+    }
+}
+}  // namespace
+
 
 #ifdef ASG_ADD_TIME_LIMIT_QUEST
 bool SEASON3B::CQuestCountLimitMsgBoxLayout::SetLayout()
@@ -192,32 +238,7 @@ bool SEASON3B::CUseFruitMsgBoxLayout::SetLayout()
 
     pMsgBox->Set3DItem(pItem);
 
-    wchar_t strName[50] = {
-        0,
-    };
-    if (pItem->Type == ITEM_FRUITS)
-    {
-        switch (pItem->Level)
-        {
-            case 0:
-                mu_swprintf(strName, L"%ls", I18N::Game::ENG);
-                break;
-            case 1:
-                mu_swprintf(strName, L"%ls", I18N::Game::STA);
-                break;
-            case 2:
-                mu_swprintf(strName, L"%ls", I18N::Game::AGI);
-                break;
-            case 3:
-                mu_swprintf(strName, L"%ls", I18N::Game::STR);
-                break;
-            case 4:
-                mu_swprintf(strName, L"%ls", I18N::Game::Command);
-                break;
-        }
-    }
-
-    pMsgBox->AddMsg(strName, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
+    pMsgBox->AddMsg(GetFruitStatName(pItem), RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     pMsgBox->AddMsg(I18N::Game::DoYouWantToUseTheFruit, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     pMsgBox->AddCallbackFunc(CUseFruitMsgBoxLayout::OkBtnDown, MSGBOX_EVENT_USER_COMMON_OK);
     pMsgBox->AddCallbackFunc(CUseFruitMsgBoxLayout::CancelBtnDown, MSGBOX_EVENT_USER_COMMON_CANCEL);
@@ -262,32 +283,7 @@ bool SEASON3B::CUsePartChargeFruitMsgBoxLayout::SetLayout()
 
     pMsgBox->Set3DItem(pItem);
 
-    wchar_t strName[50] = {
-        0,
-    };
-
-    if (pItem->Type == ITEM_HELPER + 54)
-    {
-        mu_swprintf(strName, L"%ls", I18N::Game::STR);
-    }
-    else if (pItem->Type == ITEM_HELPER + 55)
-    {
-        mu_swprintf(strName, L"%ls", I18N::Game::AGI);
-    }
-    else if (pItem->Type == ITEM_HELPER + 56)
-    {
-        mu_swprintf(strName, L"%ls", I18N::Game::STA);
-    }
-    else if (pItem->Type == ITEM_HELPER + 57)
-    {
-        mu_swprintf(strName, L"%ls", I18N::Game::ENG);
-    }
-    else if (pItem->Type == ITEM_HELPER + 58)
-    {
-        mu_swprintf(strName, L"%ls", I18N::Game::Command);
-    }
-
-    pMsgBox->AddMsg(strName, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
+    pMsgBox->AddMsg(GetPartChargeFruitStatName(pItem), RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     pMsgBox->AddMsg(I18N::Game::ThisIsMoreThanTheValueOfYourResettablePoints, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     pMsgBox->AddMsg(I18N::Game::WouldYouLikeToReset, RGBA(255, 255, 0, 255), MSGBOX_FONT_BOLD);
     pMsgBox->AddCallbackFunc(CUsePartChargeFruitMsgBoxLayout::OkBtnDown, MSGBOX_EVENT_USER_COMMON_OK);
