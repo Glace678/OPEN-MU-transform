@@ -3663,14 +3663,15 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     CPlanarShadowShader::Instance().Init();
     GlobalUBO::Instance().Create();
     SceneUBO::Instance().Create();
+    BoneUBO::Instance().Create();
     PassthroughShader::Instance().Create();
     BMDMeshShader::Instance().Create();
     TerrainShader::Instance().Create();
 
 #if defined(__ANDROID__) || defined(__OHOS__)
     if (!GlobalUBO::Instance().IsCreated() || !SceneUBO::Instance().IsCreated() ||
-        !PassthroughShader::Instance().IsCreated() || !BMDMeshShader::Instance().IsCreated() ||
-        !TerrainShader::Instance().IsCreated())
+        !BoneUBO::Instance().IsCreated() || !PassthroughShader::Instance().IsCreated() ||
+        !BMDMeshShader::Instance().IsCreated() || !TerrainShader::Instance().IsCreated())
     {
         g_ErrorReport.Write(L"OpenGL ES 3.0 renderer initialization failed.\r\n");
         SDL_ShowSimpleMessageBox(
@@ -3679,6 +3680,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
         TerrainShader::Instance().Destroy();
         BMDMeshShader::Instance().Destroy();
         PassthroughShader::Instance().Destroy();
+        BoneUBO::Instance().Destroy();
         SceneUBO::Instance().Destroy();
         GlobalUBO::Instance().Destroy();
         CPlanarShadowShader::Instance().Shutdown();
@@ -3932,6 +3934,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine, int nC
     // are still alive; the static destructor runs too late (after KillGLWindow).
     g_MuEditorCore.Shutdown();
 #endif
+    BoneUBO::Instance().Destroy();
     RHI::Shutdown();
     KillGLWindow();
     DestroyWindow();

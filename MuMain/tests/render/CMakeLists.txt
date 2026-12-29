@@ -141,6 +141,19 @@ if(MINGW)
 endif()
 add_test(NAME bmd_indexed_geometry_contract COMMAND bmd_indexed_geometry_contract)
 
+add_executable(bone_ubo_startup_contract
+    BoneUBOStartupContract.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Render/Core/BoneUBO.cpp"
+)
+target_include_directories(bone_ubo_startup_contract PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/bone_ubo_stubs"
+    "${CMAKE_SOURCE_DIR}/src/source"
+)
+if(MINGW)
+    target_link_options(bone_ubo_startup_contract PRIVATE -static)
+endif()
+add_test(NAME bone_ubo_startup_contract COMMAND bone_ubo_startup_contract)
+
 # Manual artist acceptance: no external game Data is needed to build it.
 option(MU_BUILD_HD_OVERHAUL_FRAME "Build the Linux MuMain HD art framebuffer capture tool" ${MU_HD_VERIFY_AB})
 if(MU_BUILD_HD_OVERHAUL_FRAME)
