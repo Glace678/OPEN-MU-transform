@@ -48,6 +48,34 @@ private:
     bool BeginGL(const float* bodyOrigin, const float mvp[16], float sx, float sy, float alpha);
     void EndGL();
     void DrawGL(const float* vertices, int vertexCount);
+    void ResetUniformCache();
+
+    // Per-program uniform cache with explicit validity flags so 0, negative, and NaN
+    // initial values never skip their first upload.
+    struct UniformCache
+    {
+        float bodyOrigin[3]    = {};
+        float sx               = 0.0f;
+        float sy               = 0.0f;
+        float shadowAlpha      = 0.0f;
+        float mvp[16]          = {};
+        int   useGPUSkin       = 0;
+        float skinOrigin[3]    = {};
+        float skinScale        = 0.0f;
+        float restScale        = 0.0f;
+        float rotationScale    = 0.0f;
+
+        bool hasBodyOrigin    = false;
+        bool hasSx            = false;
+        bool hasSy            = false;
+        bool hasShadowAlpha   = false;
+        bool hasMVP           = false;
+        bool hasUseGPUSkin    = false;
+        bool hasSkinOrigin    = false;
+        bool hasSkinScale     = false;
+        bool hasRestScale     = false;
+        bool hasRotationScale = false;
+    };
 
     bool m_bInitialized = false;
     bool m_bSupported   = false;
@@ -66,9 +94,9 @@ private:
     GLint m_locSkinOrigin  = -1;  // DXP-20: mirrors RenderMesh's gpuBodyOrigin (world placement of skinned rest pose)
     GLint m_locSkinScale   = -1;  // DXP-20: mirrors RenderMesh's gpuBodyScale
 
-    GLint m_locRestScale     = -1;
-    GLint m_locRotationScale = -1;
-    bool m_bIndexedPoseActive = false;
+    GLint        m_locRestScale     = -1;
+    GLint        m_locRotationScale = -1;
+    UniformCache m_UniformCache{};
 
     GLuint m_VAO         = 0;
     GLuint m_VBO         = 0;

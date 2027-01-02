@@ -10,6 +10,7 @@
 #include "Render/Core/BindState.h"
 #include "Render/Core/GLProcAddress.h"
 #include "Render/Core/RenderConfig.h"
+#include "Render/Textures/ZzzOpenglUtil.h"
 #include "Core/Utilities/FrameProfiler.h"
 #include "Core/Utilities/Log/ErrorReport.h"
 #include <cstdint>
@@ -72,6 +73,57 @@ static PFNGLBINDBUFFERPROC              fn_glBindBuffer              = nullptr;
 static PFNGLBUFFERDATAPROC              fn_glBufferData              = nullptr;
 static PFNGLBUFFERSUBDATAPROC           fn_glBufferSubData           = nullptr;
 static PFNGLDELETEBUFFERSPROC           fn_glDeleteBuffers           = nullptr;
+
+namespace
+{
+void SetUniform1i(GLint location, int value, int& cached, bool& valid)
+{
+    if (location == -1)
+        return;
+    if (valid && cached == value)
+        return;
+    fn_glUniform1i(location, value);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    cached = value;
+    valid  = true;
+}
+
+void SetUniform1f(GLint location, float value, float& cached, bool& valid)
+{
+    if (location == -1)
+        return;
+    if (valid && cached == value)
+        return;
+    fn_glUniform1f(location, value);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    cached = value;
+    valid  = true;
+}
+
+void SetUniform3fv(GLint location, const float value[3], float cached[3], bool& valid)
+{
+    if (location == -1)
+        return;
+    if (valid && std::memcmp(cached, value, 3 * sizeof(float)) == 0)
+        return;
+    fn_glUniform3fv(location, 1, value);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    std::memcpy(cached, value, 3 * sizeof(float));
+    valid = true;
+}
+
+void SetUniformMatrix4fv(GLint location, const float value[16], float cached[16], bool& valid)
+{
+    if (location == -1)
+        return;
+    if (valid && std::memcmp(cached, value, 16 * sizeof(float)) == 0)
+        return;
+    fn_glUniformMatrix4fv(location, 1, GL_FALSE, value);
+    FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
+    std::memcpy(cached, value, 16 * sizeof(float));
+    valid = true;
+}
+}  // namespace
 
 // ===========================================================================
 // GLSL Planar Shadow Vertex Shader (DXP-06: 330 core, explicit attribute + u_MVP,
@@ -336,28 +388,28 @@ void CPlanarShadowShader::Draw(const float* vertices, int vertexCount)
 }
 
 void CPlanarShadowShader::DrawGPUSkinned(GLuint vao, unsigned firstIndex, unsigned indexCount,
-                                        const float* skinOrigin, float skinScale, float restScale,
-                                        float rotationScale)
+                                         const float* skinOrigin, float skinScale, float restScale,
+                                         float rotationScale)
 {
     if (!m_bActive || vao == 0 || indexCount == 0)
         return;
 
-    // Every indexed range in one Begin/End pair belongs to the same pose.
-    if (!m_bIndexedPoseActive)
-    {
-        const float zeroOrigin[3] = {};
-        fn_glUniform1i(m_locUseGPUSkin, 1);
-        fn_glUniform3fv(m_locSkinOrigin, 1, skinOrigin ? skinOrigin : zeroOrigin);
-        fn_glUniform1f(m_locSkinScale, skinScale);
-        fn_glUniform1f(m_locRestScale, restScale);
-        fn_glUniform1f(m_locRotationScale, rotationScale);
-        for (int i = 0; i < 5; ++i)
-            FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-        m_bIndexedPoseActive = true;
-    }
+    const float  zeroOrigin[3] = {0.f, 0.f, 0.f};
+    const float* resolvedOrigin = skinOrigin ? skinOrigin : zeroOrigin;
+
+    SetUniform1i(m_locUseGPUSkin, 1, m_UniformCache.useGPUSkin, m_UniformCache.hasUseGPUSkin);
+    SetUniform3fv(m_locSkinOrigin, resolvedOrigin, m_UniformCache.skinOrigin, m_UniformCache.hasSkinOrigin);
+    SetUniform1f(m_locSkinScale, skinScale, m_UniformCache.skinScale, m_UniformCache.hasSkinScale);
+    SetUniform1f(m_locRestScale, restScale, m_UniformCache.restScale, m_UniformCache.hasRestScale);
+    SetUniform1f(m_locRotationScale, rotationScale, m_UniformCache.rotationScale, m_UniformCache.hasRotationScale);
 
     BindVAO(vao);
     RHI::DrawIndexed(RHI::Topology::TriangleList, indexCount, firstIndex);
+}
+
+void CPlanarShadowShader::ResetUniformCache()
+{
+    m_UniformCache = {};
 }
 
 bool CPlanarShadowShader::InitGL()
@@ -366,9 +418,11 @@ bool CPlanarShadowShader::InitGL()
         return m_bSupported;
     m_bInitialized = true;
     m_bSupported   = false;
+    ResetUniformCache();
     if (!LoadGLFunctions() || !CompileShaders())
     {
         ShutdownGL();
+        m_bInitialized = true;
         return false;
     }
     CreateBuffers();
@@ -389,11 +443,23 @@ void CPlanarShadowShader::ShutdownGL()
         fn_glDeleteShader(m_hFragmentShader);
     DestroyBuffers();
 
-    m_hProgram        = 0;
-    m_hVertexShader   = 0;
-    m_hFragmentShader = 0;
-    m_bSupported      = false;
-    m_bActive         = false;
+    m_hProgram         = 0;
+    m_hVertexShader    = 0;
+    m_hFragmentShader  = 0;
+    m_locBodyOrigin    = -1;
+    m_locSx            = -1;
+    m_locSy            = -1;
+    m_locShadowAlpha   = -1;
+    m_locMVP           = -1;
+    m_locUseGPUSkin    = -1;
+    m_locSkinOrigin    = -1;
+    m_locSkinScale     = -1;
+    m_locRestScale     = -1;
+    m_locRotationScale = -1;
+    m_bInitialized     = false;
+    m_bSupported       = false;
+    m_bActive          = false;
+    ResetUniformCache();
 }
 
 bool CPlanarShadowShader::BeginGL(const float* bodyOrigin, const float mvp[16], float sx, float sy, float alpha)
@@ -405,36 +471,15 @@ bool CPlanarShadowShader::BeginGL(const float* bodyOrigin, const float mvp[16], 
     const float* origin        = bodyOrigin ? bodyOrigin : zeroOrigin;
 
     m_bActive = true;
-    m_bIndexedPoseActive = false;
     BindProgram(m_hProgram);
 
-    if (m_locBodyOrigin != -1)
-    {
-        fn_glUniform3fv(m_locBodyOrigin, 1, origin);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    const auto writeScalar = [](GLint location, float value) {
-        if (location == -1)
-            return;
-        fn_glUniform1f(location, value);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    };
-    writeScalar(m_locSx, sx);
-    writeScalar(m_locSy, sy);
-    writeScalar(m_locShadowAlpha, alpha);
-    if (m_locMVP != -1)
-    {
-        fn_glUniformMatrix4fv(m_locMVP, 1, GL_FALSE, mvp);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
-    if (m_locUseGPUSkin != -1)
-    {
-        fn_glUniform1i(m_locUseGPUSkin, 0);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-    }
+    SetUniform3fv(m_locBodyOrigin, origin, m_UniformCache.bodyOrigin, m_UniformCache.hasBodyOrigin);
+    SetUniform1f(m_locSx, sx, m_UniformCache.sx, m_UniformCache.hasSx);
+    SetUniform1f(m_locSy, sy, m_UniformCache.sy, m_UniformCache.hasSy);
+    SetUniform1f(m_locShadowAlpha, alpha, m_UniformCache.shadowAlpha, m_UniformCache.hasShadowAlpha);
+    SetUniformMatrix4fv(m_locMVP, mvp, m_UniformCache.mvp, m_UniformCache.hasMVP);
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    EnableStandardAlphaBlend();
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-1.0f, -1.0f);
 
@@ -456,12 +501,7 @@ void CPlanarShadowShader::DrawGL(const float* vertices, int vertexCount)
     if (!m_bActive || m_VAO == 0 || m_VBO == 0 || vertexCount <= 0)
         return;
 
-    if (m_bIndexedPoseActive)
-    {
-        fn_glUniform1i(m_locUseGPUSkin, 0);
-        FrameProfiler::CountGLCall(FrameProfiler::Counter::UniformWrites);
-        m_bIndexedPoseActive = false;
-    }
+    SetUniform1i(m_locUseGPUSkin, 0, m_UniformCache.useGPUSkin, m_UniformCache.hasUseGPUSkin);
 
     const size_t neededSize = (size_t)vertexCount * 3 * sizeof(float);
 
