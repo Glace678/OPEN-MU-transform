@@ -733,14 +733,22 @@ void CUIMng::Update(double dDeltaTick)
     {
         m_bBlockCharMove = false;
     }
-    int                nlist = m_WinList.GetCount();
-    std::vector<CWin*> apTempWin(nlist);
+    // Reuse a persistent snapshot buffer to avoid per-frame heap allocation; clear
+    // before and after the update loop so no stale CWin* pointers outlive a frame.
+    static std::vector<CWin*> s_winUpdateSnapshot;
+    const int                 windowCount = m_WinList.GetCount();
+    s_winUpdateSnapshot.clear();
+    if (windowCount > 0)
+    {
+        s_winUpdateSnapshot.reserve(static_cast<std::size_t>(windowCount));
+    }
 
     position = m_WinList.GetHeadPosition();
-    for (int i = 0; i < nlist; ++i)
+    for (int i = 0; i < windowCount && position != nullptr; ++i)
     {
-        apTempWin[i] = (CWin*)m_WinList.GetNext(position);
-        apTempWin[i]->ActiveBtns(false);
+        auto* pSnapshotWin = static_cast<CWin*>(m_WinList.GetNext(position));
+        s_winUpdateSnapshot.push_back(pSnapshotWin);
+        pSnapshotWin->ActiveBtns(false);
     }
 
     position = m_WinList.GetHeadPosition();
@@ -754,10 +762,11 @@ void CUIMng::Update(double dDeltaTick)
         }
     }
 
-    for (int i = 0; i < nlist; ++i)
+    for (CWin* pSnapshotWin : s_winUpdateSnapshot)
     {
-        apTempWin[i]->Update(dDeltaTick);
+        pSnapshotWin->Update(dDeltaTick);
     }
+    s_winUpdateSnapshot.clear();
 
     //	CheckKey();
     CheckDockWin();
