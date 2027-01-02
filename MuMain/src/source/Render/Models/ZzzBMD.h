@@ -391,8 +391,6 @@ public:
 
     //#ifdef USE_SHADOWVOLUME
     void FindNearTriangle(void);
-
-    void FindTriangleForEdge(int iMesh, int iTri, int iIndex11);
     //#endif //USE_SHADOWVOLUME
 private:
     BMD(const BMD& b);

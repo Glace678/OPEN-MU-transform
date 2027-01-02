@@ -138,6 +138,7 @@ bool ReadMesh(FileCursor& archive, Mesh_t& mesh, Texture_t& texture)
         if (!ReadTriangle(archive, mesh, mesh.Triangles[triangle]))
             return false;
     }
+    Render::Models::PopulateMeshAdjacency(mesh);
     archive.Copy(texture.FileName, kDiskNameBytes);
     texture.FileName[kDiskNameBytes - 1] = '\0';
 

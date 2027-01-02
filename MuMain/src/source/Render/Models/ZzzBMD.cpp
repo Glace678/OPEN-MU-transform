@@ -15,6 +15,7 @@
 
 #include "Engine/Object/ZzzInfomation.h"
 #include "ZzzBMD.h"
+#include "MeshTriangleLayout.h"
 #include "BMDShadowProjection.h"
 #include "SkeletalMeshGeometry.h"
 #include "BMDPoseMath.h"
@@ -2660,64 +2661,11 @@ void BMD::Release()
 
 void BMD::FindNearTriangle()
 {
-    for (int iMesh = 0; iMesh < NumMeshs; iMesh++)
-    {
-        Mesh_t* m = &Meshs[iMesh];
-
-        Triangle_t* pTriangle     = m->Triangles;
-        int         iNumTriangles = m->NumTriangles;
-        for (int iTri = 0; iTri < iNumTriangles; ++iTri)
-        {
-            for (int i = 0; i < 3; ++i)
-            {
-                pTriangle[iTri].EdgeTriangleIndex[i] = -1;
-            }
-        }
-        for (int iTri = 0; iTri < iNumTriangles; ++iTri)
-        {
-            FindTriangleForEdge(iMesh, iTri, 0);
-            FindTriangleForEdge(iMesh, iTri, 1);
-            FindTriangleForEdge(iMesh, iTri, 2);
-        }
-    }
-}
-
-void BMD::FindTriangleForEdge(int iMesh, int iTri1, int iIndex11)
-{
-    if (iMesh >= NumMeshs || iMesh < 0)
+    if (Meshs == nullptr || NumMeshs <= 0)
         return;
-
-    Mesh_t*     m         = &Meshs[iMesh];
-    Triangle_t* pTriangle = m->Triangles;
-
-    Triangle_t* pTri1 = &pTriangle[iTri1];
-    if (pTri1->EdgeTriangleIndex[iIndex11] != -1)
+    for (int iMesh = 0; iMesh < NumMeshs; ++iMesh)
     {
-        return;
-    }
-
-    int iNumTriangles = m->NumTriangles;
-    for (int iTri2 = 0; iTri2 < iNumTriangles; ++iTri2)
-    {
-        if (iTri1 == iTri2)
-        {
-            continue;
-        }
-
-        Triangle_t* pTri2    = &pTriangle[iTri2];
-        int         iIndex12 = (iIndex11 + 1) % 3;
-        for (int iIndex21 = 0; iIndex21 < 3; ++iIndex21)
-        {
-            int iIndex22 = (iIndex21 + 1) % 3;
-            if (pTri2->EdgeTriangleIndex[iIndex21] == -1 &&
-                pTri1->VertexIndex[iIndex11] == pTri2->VertexIndex[iIndex22] &&
-                pTri1->VertexIndex[iIndex12] == pTri2->VertexIndex[iIndex21])
-            {
-                pTri1->EdgeTriangleIndex[iIndex11] = iTri2;
-                pTri2->EdgeTriangleIndex[iIndex21] = iTri1;
-                return;
-            }
-        }
+        Render::Models::PopulateMeshAdjacency(Meshs[iMesh]);
     }
 }
 //#endif //USE_SHADOWVOLUME

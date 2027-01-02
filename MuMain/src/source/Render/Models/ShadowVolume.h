@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ZzzBMD.h"
+#include <vector>
 
 typedef struct
 {
@@ -31,12 +32,9 @@ public:
     void Clear(void);
 
 protected:
-    vec3_t* m_pVertices;
-
-protected:
-    vec3_t    m_vLight;
-    int       m_iNumEdge;  // number of silhouette edges
-    St_Edges* m_pEdges;    // silhouette edges
+    vec3_t                m_vLight;
+    int                   m_iNumEdge;  // number of silhouette edges
+    std::vector<St_Edges> m_Edges;     // reusable silhouette edge buffer
     static bool IsAddressableEdge(const St_Edges& edge);
     void DeterminateSilhouette(short nMesh, vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES],
                                const Mesh_t& mesh);
