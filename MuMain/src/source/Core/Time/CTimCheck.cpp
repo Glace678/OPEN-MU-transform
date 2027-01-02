@@ -28,19 +28,41 @@ int CTimeCheck::CheckIndex(int index)
 
 bool CTimeCheck::GetTimeCheck(int index, int DelayTime)
 {
-    int I = CheckIndex(index);
+    const int    slotIndex   = CheckIndex(index);
+    TimeCheck&   entry       = stl_Time[slotIndex];
+    const double presentTime = WorldTime;
 
-    const auto presentTime = WorldTime;
-
-    if (stl_Time[I].bTimeCheck)
+    if (entry.bTimeCheck)
     {
-        stl_Time[I].iBackupTime = presentTime;
-        stl_Time[I].bTimeCheck  = false;
+        entry.iBackupTime = presentTime;
+        entry.bTimeCheck  = false;
     }
 
-    if (stl_Time[I].iBackupTime + DelayTime <= presentTime)
+    if (DelayTime <= 0)
     {
-        stl_Time[I].bTimeCheck = true;
+        entry.iBackupTime = presentTime;
+        return true;
+    }
+
+    if (presentTime < entry.iBackupTime)
+    {
+        entry.iBackupTime = presentTime;
+        return false;
+    }
+
+    const double delayMs   = static_cast<double>(DelayTime);
+    const double elapsedMs = presentTime - entry.iBackupTime;
+    if (elapsedMs >= delayMs)
+    {
+        // Preserve cadence for ordinary frame jitter, but snap after long pauses to avoid burst-firing.
+        if (elapsedMs < delayMs * 2.0)
+        {
+            entry.iBackupTime += delayMs;
+        }
+        else
+        {
+            entry.iBackupTime = presentTime;
+        }
         return true;
     }
 
