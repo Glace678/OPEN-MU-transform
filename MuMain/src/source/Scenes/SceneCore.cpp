@@ -26,6 +26,7 @@
 
 #include "UI/NewUI/NewUISystem.h"
 #include <chrono>
+#include <cstdint>
 #include <thread>
 
 #include "Camera/CameraUtility.h"
@@ -43,8 +44,8 @@ extern bool             HighLight;
 extern CTimer*          g_pTimer;
 extern BOOL             g_bGameServerConnected;
 
-bool g_bTimeCheck  = false;
-int  g_iBackupTime = 0;
+bool     g_bTimeCheck  = true;
+uint32_t g_iBackupTime = 0u;
 
 float g_fMULogoAlpha = 0;
 

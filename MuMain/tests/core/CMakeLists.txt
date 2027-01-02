@@ -157,3 +157,18 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+add_executable(core_scene_timer_tests
+    SceneTimerTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Core/Time/CTimCheck.cpp"
+)
+target_include_directories(core_scene_timer_tests BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/scene_timer_stub")
+target_include_directories(core_scene_timer_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+target_compile_features(core_scene_timer_tests PRIVATE cxx_std_20)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # Singleton<T> downcasts `this` in its base constructor before derived vptr setup;
+    # keep all ASan and arithmetic/memory UBSan checks active.
+    target_compile_options(core_scene_timer_tests PRIVATE -fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer)
+    target_link_options(core_scene_timer_tests PRIVATE -fsanitize=address,undefined -fno-sanitize=vptr)
+endif()
+add_test(NAME core_scene_timer_tests COMMAND core_scene_timer_tests)

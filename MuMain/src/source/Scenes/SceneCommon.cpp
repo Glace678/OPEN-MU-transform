@@ -11,6 +11,7 @@
 #include "Render/Core/RenderConfig.h"
 #include "Render/Core/GlobalUBO.h"
 #include "Core/Utilities/Log/ErrorReport.h"
+#include <cstdint>
 
 //=============================================================================
 // Character Selection State Implementation
@@ -82,7 +83,7 @@ extern int        g_iCustomMessageBoxButton[NUM_BUTTON_CMB][NUM_PAR_BUTTON_CMB];
 extern int        g_iCustomMessageBoxButton_Cancel[NUM_PAR_BUTTON_CMB];
 extern int        g_iCancelSkillTarget;
 extern bool       g_bTimeCheck;
-extern int        g_iBackupTime;
+extern uint32_t   g_iBackupTime;
 extern EGameScene SceneFlag;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -586,19 +587,26 @@ BOOL ShowCheckBox(int num, int index, int message)
 
 bool GetTimeCheck(int DelayTime)
 {
-    int PresentTime = timeGetTime();
+    const uint32_t presentTime = static_cast<uint32_t>(timeGetTime());
 
     if (g_bTimeCheck)
     {
-        g_iBackupTime = PresentTime;
+        g_iBackupTime = presentTime;
         g_bTimeCheck  = false;
     }
 
-    if (g_iBackupTime + DelayTime <= PresentTime)
+    if (DelayTime <= 0)
     {
-        g_bTimeCheck = true;
+        g_iBackupTime = presentTime;
         return true;
     }
+
+    if (static_cast<uint32_t>(presentTime - g_iBackupTime) >= static_cast<uint32_t>(DelayTime))
+    {
+        g_iBackupTime = presentTime;
+        return true;
+    }
+
     return false;
 }
 
