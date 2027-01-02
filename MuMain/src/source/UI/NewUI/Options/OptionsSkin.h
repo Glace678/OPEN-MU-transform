@@ -28,9 +28,19 @@ inline void text(Rect r, const wchar_t* s, Color rgb = Ivory, bool centered = fa
 }
 inline void button(Rect r, const wchar_t* s, bool chosen = false)
 {
-    const bool over = r.contains(MouseX, MouseY);
-    box(r, over || chosen ? Gold : Edge,
-        over && SEASON3B::IsRepeat(VK_LBUTTON) ? Pressed : (over || chosen ? Hot : Row));
+    const bool  over   = r.contains(MouseX, MouseY);
+    const bool  active = over || chosen;
+    const Color edge   = active ? Gold : Edge;
+    Color       body   = Row;
+    if (over && SEASON3B::IsRepeat(VK_LBUTTON))
+    {
+        body = Pressed;
+    }
+    else if (active)
+    {
+        body = Hot;
+    }
+    box(r, edge, body);
     text(r.inset(3), s, chosen ? Gold : Ivory, true);
 }
 inline void frame(Rect r)
