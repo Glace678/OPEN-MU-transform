@@ -157,52 +157,46 @@ void CNewUIGensRanking::RenderInfoFrame(int iPosX, int iPosY, int iWidth, int iH
 
 void CNewUIGensRanking::RenderTexts()
 {
-    wchar_t szText[TEMP_MAX_TEXT_LENGTH] = {};
-    float   _x = GetPos().x;
-    float   _y = GetPos().y + 15;
+    float _x = GetPos().x;
+    float _y = GetPos().y + 15;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, L"%ls", I18N::Game::GensInfoWindow);
-    g_pRenderText->RenderText(_x, _y, szText, GENSRANKING_WIDTH, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(_x, _y, I18N::Game::GensInfoWindow, GENSRANKING_WIDTH, 0, RT3_SORT_CENTER);
 
     _y += 75;
-    swprintf_s(szText, L"%ls", I18N::Game::Gens);
     g_pRenderText->SetTextColor(246, 209, 73, 255);
-    g_pRenderText->RenderText(_x + 102, _y, szText, GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
+    g_pRenderText->RenderText(_x + 102, _y, I18N::Game::Gens, GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
 
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFont);
 
-    swprintf_s(szText, L"%ls", GetGensTeamName());
     _y += 20;
-    g_pRenderText->RenderText(_x + 102, _y, szText, GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
+    g_pRenderText->RenderText(_x + 102, _y, GetGensTeamName(), GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
 
-    swprintf_s(szText, L"%ls", I18N::Game::Level3095);
     _y += 24;
-    g_pRenderText->RenderText(_x + 100, _y, szText, GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
+    g_pRenderText->RenderText(_x + 100, _y, I18N::Game::Level3095, GENSRANKING_WIDTH, 0, RT3_SORT_LEFT);
 
-    swprintf_s(szText, L"%ls", GetTitleName(Hero->GensRanking));
-    g_pRenderText->RenderText(_x + 66, _y, (szText[0] != L'\0') ? (szText + 1) : szText, GENSRANKING_WIDTH - 16, 0,
+    const wchar_t* title = GetTitleName(Hero->GensRanking);
+    g_pRenderText->RenderText(_x + 66, _y, (title[0] != L'\0') ? (title + 1) : title, GENSRANKING_WIDTH - 16, 0,
                               RT3_SORT_CENTER);
 
     g_pRenderText->SetTextColor(230, 230, 0, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, L"%ls", I18N::Game::GensRanking);
     _y += 23;
-    g_pRenderText->RenderText(_x + 13, _y, szText, 74, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(_x + 13, _y, I18N::Game::GensRanking, 74, 0, RT3_SORT_CENTER);
 
     g_pRenderText->SetFont(g_hFont);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
+    wchar_t szText[TEMP_MAX_TEXT_LENGTH] = {};
     swprintf_s(szText, I18N::Game::S, GetRanking());
     g_pRenderText->RenderText(_x, _y, szText, GENSRANKING_WIDTH - 20, 0, RT3_SORT_RIGHT);
 
     g_pRenderText->SetTextColor(230, 230, 0, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, L"%ls", I18N::Game::GainContribution);
     _y += 23;
-    g_pRenderText->RenderText(_x + 13, _y, szText, 74, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(_x + 13, _y, I18N::Game::GainContribution, 74, 0, RT3_SORT_CENTER);
     g_pRenderText->SetFont(g_hFont);
 
     g_pRenderText->SetTextColor(255, 255, 255, 255);
@@ -226,10 +220,9 @@ void CNewUIGensRanking::RenderTexts()
 
     g_pRenderText->SetFont(g_hFontBold);
     g_pRenderText->SetTextColor(230, 230, 0, 255);
-    swprintf_s(szText, L"%ls", I18N::Game::GensDescription);
 
     _y += 78;
-    g_pRenderText->RenderText(_x + 13, _y, szText, 58, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(_x + 13, _y, I18N::Game::GensDescription, 58, 0, RT3_SORT_CENTER);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFont);
 }
@@ -454,11 +447,8 @@ wchar_t* CNewUIGensRanking::GetGensTeamName()
 
 void CNewUIGensRanking::SetTitleName()
 {
-    wchar_t _szTempText[256] = {
-        0,
-    };
-    swprintf_s(_szTempText, L"%ls", I18N::Game::GrandDukeDukeMarquisCountViscount);
-    ::DivideStringByPixel(&m_szTitleName[0][0], TITLENAME_END, MAX_TITLELENGTH, _szTempText, 240, true, '#');
+    ::DivideStringByPixel(&m_szTitleName[0][0], TITLENAME_END, MAX_TITLELENGTH,
+                          I18N::Game::GrandDukeDukeMarquisCountViscount, 240, true, '#');
 }
 
 wchar_t* CNewUIGensRanking::GetTitleName(BYTE _index)
