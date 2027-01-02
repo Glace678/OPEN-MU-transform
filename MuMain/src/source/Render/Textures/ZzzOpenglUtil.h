@@ -56,6 +56,7 @@ void EnableLightMap();
 void EnableAlphaTest(bool DepthMake = true);
 // Sets glAlphaFunc(GL_GREATER, ref) and mirrors it to the shader-side alpha-test ref (DXP-01).
 void SetAlphaFuncRef(float ref);
+void EnableStandardAlphaBlend();
 void EnableAlphaBlend();
 void EnableAlphaBlendMinus();
 void EnableAlphaBlend2();
