@@ -214,24 +214,20 @@ void SEASON3B::CSeedMasterMenuMsgBox::RenderFrame()
 
 void SEASON3B::CSeedMasterMenuMsgBox::RenderTexts()
 {
-    wchar_t szText[256] = {
-        0,
-    };
     float fPos_x = FrameRect().x + 10;
     float fPos_y = FrameRect().y + 10;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    mu_swprintf(szText, I18N::Game::SeedMaster);
-    g_pRenderText->RenderText(fPos_x, fPos_y, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y, I18N::Game::SeedMaster, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 
     fPos_y += 15;
     g_pRenderText->SetFont(g_hFont);
-    mu_swprintf(szText, I18N::Game::ExtractTheSeedOrTheSeedSphere);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    mu_swprintf(szText, I18N::Game::YouMayAssemblyThemTogether);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 18, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, I18N::Game::ExtractTheSeedOrTheSeedSphere, MSGBOX_WIDTH - 20.0f,
+                              0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 18, I18N::Game::YouMayAssemblyThemTogether, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 }
 
 void SEASON3B::CSeedMasterMenuMsgBox::RenderButtons()
@@ -419,24 +415,20 @@ void SEASON3B::CSeedInvestigatorMenuMsgBox::RenderFrame()
 
 void SEASON3B::CSeedInvestigatorMenuMsgBox::RenderTexts()
 {
-    wchar_t szText[256] = {
-        0,
-    };
     float fPos_x = FrameRect().x + 10;
     float fPos_y = FrameRect().y + 10;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::SeedResearcher);
-    g_pRenderText->RenderText(fPos_x, fPos_y, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y, I18N::Game::SeedResearcher, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 
     fPos_y += 15;
     g_pRenderText->SetFont(g_hFont);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::EitherApplyTheSeedSphere);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::OrDestroyTheSeedSphereAccordingly);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 18, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, I18N::Game::EitherApplyTheSeedSphere, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 18, I18N::Game::OrDestroyTheSeedSphereAccordingly,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CSeedInvestigatorMenuMsgBox::RenderButtons()
@@ -576,22 +568,19 @@ void SEASON3B::CResetCharacterPointMsgBox::RenderFrame()
 
 void SEASON3B::CResetCharacterPointMsgBox::RenderTexts()
 {
-    wchar_t szText[256] = {
-        0,
-    };
     float fPos_x = FrameRect().x + 10;
     float fPos_y = FrameRect().y + 10;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ReInitializationHelper);
-    g_pRenderText->RenderText(fPos_x, fPos_y, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y, I18N::Game::ReInitializationHelper, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 
     fPos_y += 25;
     g_pRenderText->SetFont(g_hFont);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ClickOnTheButtonToReinitializeAllStatPoints);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 18, I18N::Game::ClickOnTheButtonToReinitializeAllStatPoints,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 }
 
 void SEASON3B::CResetCharacterPointMsgBox::RenderButtons()
@@ -1211,26 +1200,22 @@ void SEASON3B::CDelgardoMainMenuMsgBox::RenderFrame()
 
 void SEASON3B::CDelgardoMainMenuMsgBox::RenderTexts()
 {
-    wchar_t szText[256] = {
-        0,
-    };
     float fPos_x = FrameRect().x + 10;
     float fPos_y = FrameRect().y + 10;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Delgado);
-    g_pRenderText->RenderText(fPos_x, fPos_y, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y, I18N::Game::Delgado, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 
     fPos_y += 26;
     g_pRenderText->SetFont(g_hFont);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::RegisterYourLuckyCoinsOr);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 12, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::UseTheLuckyCoinsYouAlreadyHave);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 12, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::AndExchangeThemForItems);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 3 * 12, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 12, I18N::Game::RegisterYourLuckyCoinsOr, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 12, I18N::Game::UseTheLuckyCoinsYouAlreadyHave, MSGBOX_WIDTH - 20.0f,
+                              0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 3 * 12, I18N::Game::AndExchangeThemForItems, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 }
 
 void SEASON3B::CDelgardoMainMenuMsgBox::RenderButtons()
