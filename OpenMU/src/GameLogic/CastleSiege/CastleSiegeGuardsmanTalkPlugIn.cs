@@ -39,13 +39,7 @@ public sealed class CastleSiegeGuardsmanTalkPlugIn : IPlayerTalkToNpcPlugIn
         var isOwnerMaster = await this._taxProvider.IsOwnerGuildMasterAsync(player, context).ConfigureAwait(false);
         var isExempt = isOwnerMaster
                        || await this._taxProvider.IsExemptAsync(player, context).ConfigureAwait(false);
-        var accessType = !context.SiegeData.IsOccupied
-            ? CastleSiegeHuntZoneAccessType.Failed
-            : isOwnerMaster
-                ? CastleSiegeHuntZoneAccessType.OwnerGuildMaster
-                : isExempt
-                    ? CastleSiegeHuntZoneAccessType.OwnerAllianceMember
-                    : CastleSiegeHuntZoneAccessType.Guest;
+        var accessType = ResolveAccessType(context.SiegeData.IsOccupied, isOwnerMaster, isExempt);
         var configuredFee = Math.Clamp(context.SiegeData.TaxHunt, 0, CastleSiegeTaxProvider.MaximumHuntTax);
         var fee = accessType is CastleSiegeHuntZoneAccessType.Guest
             or CastleSiegeHuntZoneAccessType.OwnerGuildMaster
@@ -59,5 +53,25 @@ public sealed class CastleSiegeGuardsmanTalkPlugIn : IPlayerTalkToNpcPlugIn
                     CastleSiegeTaxProvider.MaximumHuntTax,
                     CastleSiegeTaxProvider.HuntTaxStep))
             .ConfigureAwait(false);
+    }
+
+    private static CastleSiegeHuntZoneAccessType ResolveAccessType(bool isOccupied, bool isOwnerMaster, bool isExempt)
+    {
+        if (!isOccupied)
+        {
+            return CastleSiegeHuntZoneAccessType.Failed;
+        }
+
+        if (isOwnerMaster)
+        {
+            return CastleSiegeHuntZoneAccessType.OwnerGuildMaster;
+        }
+
+        if (isExempt)
+        {
+            return CastleSiegeHuntZoneAccessType.OwnerAllianceMember;
+        }
+
+        return CastleSiegeHuntZoneAccessType.Guest;
     }
 }
