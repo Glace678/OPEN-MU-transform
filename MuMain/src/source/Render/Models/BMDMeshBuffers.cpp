@@ -216,6 +216,9 @@ bool BMD::InitPreparedMeshBuffer()
 
 void BMD::DrawPreparedMesh(int meshIndex, int renderFlags, const float* tint, float alpha, bool lightEnabled) const
 {
+    if (!Meshs || meshIndex < 0 || meshIndex >= NumMeshs || meshIndex >= MAX_MESH)
+        return;
+
     {
         FRAME_PROFILE(Skinning);
         EnsureCpuVertices(meshIndex);

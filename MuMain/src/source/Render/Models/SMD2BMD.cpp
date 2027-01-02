@@ -7,6 +7,8 @@
 #include "ZzzBMD.h"
 #include "SMD.h"
 
+static_assert(MESH_MAX <= MAX_MESH, "MESH_MAX must not exceed MAX_MESH");
+
 namespace
 {
 int s_ModelActionCapacity[MAX_MODELS] = {};
@@ -232,8 +234,14 @@ void SMD2BMDModel(int ID, int Actions)
     BMD* bmd                  = &Models[ID];
     s_ModelActionCapacity[ID] = 0;
 
-    const int numBones = std::clamp<int>(NodeGroup.NodeNum, 0, NODE_MAX);
-    const int numMeshs = std::clamp<int>(MeshGroup.MeshNum, 0, MESH_MAX);
+    const int numBones  = std::clamp<int>(NodeGroup.NodeNum, 0, NODE_MAX);
+    constexpr int maxMeshes = std::min<int>(MESH_MAX, MAX_MESH);
+    if (MeshGroup.MeshNum > MAX_MESH)
+    {
+        wprintf(L"[SMD2BMDModel] WARNING: Mesh count %d exceeds MAX_MESH (%d); clamping to %d.\n",
+                MeshGroup.MeshNum, MAX_MESH, maxMeshes);
+    }
+    const int numMeshs = std::clamp<int>(MeshGroup.MeshNum, 0, maxMeshes);
     if (numBones <= 0 || numMeshs <= 0)
     {
         return;
