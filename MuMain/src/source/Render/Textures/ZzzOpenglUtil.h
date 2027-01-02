@@ -61,6 +61,8 @@ void EnableAlphaBlendMinus();
 void EnableAlphaBlend2();
 void EnableAlphaBlend3();
 void EnableAlphaBlend4();
+// Synchronizes AlphaBlendType and flushes deferred IR batches before enabling standard alpha blending.
+void EnableStandardAlphaBlend();
 void BindTexture(int tex);
 void EndTextureStream();
 

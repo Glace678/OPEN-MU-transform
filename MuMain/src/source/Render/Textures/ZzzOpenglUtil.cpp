@@ -619,6 +619,16 @@ void EnableAlphaBlend4()
     }
 }
 
+void EnableStandardAlphaBlend()
+{
+    if (AlphaBlendType == 2 || AlphaBlendType == 6)
+        return;
+    IR::Flush(IR::FlushCause::Blend);  // GLP-19 -- blend func is batch state; flush BEFORE it changes
+    AlphaBlendType = 2;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void EnableLightMap()
 {
     if (AlphaBlendType != 1)
