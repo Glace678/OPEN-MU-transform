@@ -7,7 +7,6 @@ Texture dimensions are in pixels and checked against the requested power-of-two 
 
 from __future__ import annotations
 import hashlib
-from functools import lru_cache
 from pathlib import Path
 import struct
 import sys
