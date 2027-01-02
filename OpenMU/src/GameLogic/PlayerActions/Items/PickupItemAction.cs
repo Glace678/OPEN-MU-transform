@@ -1,4 +1,4 @@
-﻿// <copyright file="PickupItemAction.cs" company="MUnique">
+// <copyright file="PickupItemAction.cs" company="MUnique">
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 // </copyright>
 
@@ -93,19 +93,15 @@ public class PickupItemAction
         return true;
     }
 
-    private static bool IsLimitReached(Player player, ItemDefinition? itemDefinition)
+    private static bool IsLimitReached(IInventoryStorage inventory, ItemDefinition itemDefinition)
     {
-        if (itemDefinition is null)
-        {
-            return true;
-        }
-
         if (itemDefinition.StorageLimitPerCharacter == 0)
         {
             return false;
         }
 
-        return player.Inventory?.Items.Count(item => item.Definition == itemDefinition) >= itemDefinition.StorageLimitPerCharacter;
+        return inventory.Items.Count(item => item.Definition == itemDefinition)
+            >= itemDefinition.StorageLimitPerCharacter;
     }
 
     private static bool PlayerHasActiveQuestForItem(Player player, Item item)
@@ -125,40 +121,42 @@ public class PickupItemAction
 
     private static async ValueTask<(bool Success, Item? StackTarget)> TryPickupItemAsync(Player player, DroppedItem droppedItem)
     {
-        if (droppedItem.Item.Definition is null || player.Inventory is null || !CanPickup(player, droppedItem))
+        if (droppedItem.Item.Definition is not { } itemDefinition
+            || player.Inventory is not { } inventory
+            || !CanPickup(player, droppedItem))
         {
             return (false, null);
         }
 
-        if (IsLimitReached(player, droppedItem.Item.Definition))
+        if (IsLimitReached(inventory, itemDefinition))
         {
             var itemName = string.Empty;
             using (CultureHelper.SetTemporaryCulture(player.Culture))
             {
                 itemName = droppedItem.Item.Level > 0
-                    ? $"{droppedItem.Item.Definition?.Name.ToString()} +{droppedItem.Item.Level.ToString()}"
-                    : droppedItem.Item.Definition?.Name.ToString();
+                    ? $"{itemDefinition.Name.ToString()} +{droppedItem.Item.Level.ToString()}"
+                    : itemDefinition.Name.ToString();
             }
 
             await player.ShowLocalizedBlueMessageAsync(nameof(PlayerMessage.PickupLimitReached), itemName).ConfigureAwait(false);
             return (false, null);
         }
 
-        var slot = player.Inventory.CheckInvSpace(droppedItem.Item);
+        var slot = inventory.CheckInvSpace(droppedItem.Item);
         var canStack = droppedItem.Item.IsStackable()
-            && player.Inventory.Items.Any(i => i.CanCompletelyStackOn(droppedItem.Item));
+            && inventory.Items.Any(i => i.CanCompletelyStackOn(droppedItem.Item));
         if (!canStack && (slot is null || slot < InventoryConstants.EquippableSlotsCount))
         {
             return (false, null);
         }
 
-        if (droppedItem.Item.Definition?.IsQuestItem == true
+        if (itemDefinition.IsQuestItem
             && !PlayerHasActiveQuestForItem(player, droppedItem.Item))
         {
             return await RejectAsync(player, nameof(PlayerMessage.ItemDoesNotBelongToYou)).ConfigureAwait(false);
         }
 
-        if (droppedItem.Item.Definition?.IsBoundToCharacter == true
+        if (itemDefinition.IsBoundToCharacter
             && !droppedItem.IsPlayerAnOwner(player))
         {
             return await RejectAsync(player, nameof(PlayerMessage.ItemDoesNotBelongToYou)).ConfigureAwait(false);
