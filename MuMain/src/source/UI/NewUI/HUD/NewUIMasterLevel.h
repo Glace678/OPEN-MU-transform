@@ -124,7 +124,8 @@ private:
     CNewUIManager* m_pNewUIMng;
 
     void SetPos();
-    int  SetDivideString(wchar_t* text, int isItemTollTip, int TextNum, int iTextColor, int iTextBold, bool isPercent);
+    int  SetDivideString(const wchar_t* text, int isItemTollTip, int TextNum, int iTextColor, int iTextBold,
+                         bool isPercent);
     void LoadImages();
     void UnloadImages();
 
