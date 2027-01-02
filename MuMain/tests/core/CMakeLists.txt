@@ -157,3 +157,11 @@ mu_add_test(
             ${CMAKE_SOURCE_DIR}/src/source/Core/Platform/CpuUsageRecorder.cpp
     LINK_LIBS Threads::Threads
 )
+
+mu_add_test(
+    NAME core_frame_stats_tests
+    SOURCES FrameStatsTests.cpp
+)
+target_compile_definitions(core_frame_stats_tests PRIVATE
+    MU_SCENEMANAGER_CPP_PATH="${CMAKE_SOURCE_DIR}/src/source/Scenes/SceneManager.cpp"
+)
