@@ -2477,6 +2477,17 @@ void HandleKeyboardDown(const SDL_KeyboardEvent& key)
     // Navigation/erase/clipboard for the focused portable field (#447).
     FeedPortableKey(key);
 }
+
+void ClearMouseFrameEdges()
+{
+    // Clear edge-triggered mouse state at the frame boundary so clicks
+    // arriving during non-rendering 10 ms pacing slices survive until render.
+    MouseLButtonDBClick = false;
+    if (MouseLButtonPop && (g_iMousePopPosition_x != MouseX || g_iMousePopPosition_y != MouseY))
+    {
+        MouseLButtonPop = false;
+    }
+}
 }
 
 MSG MainLoop()
@@ -2488,12 +2499,6 @@ MSG MainLoop()
     {
         SDL_Event event;
         int       messageProcessed = 0;
-
-        // Per-frame mouse-state reset (was done per-message in WndProc): clear a
-        // stale double-click and a pop whose position the cursor has moved off.
-        MouseLButtonDBClick = false;
-        if (MouseLButtonPop && (g_iMousePopPosition_x != MouseX || g_iMousePopPosition_y != MouseY))
-            MouseLButtonPop = false;
 
         // Pumping SDL also drives the Win32 message hook (-> WndProc) for the
         // input still on it (IME, the legacy EDIT text boxes); mouse and window
@@ -2529,10 +2534,13 @@ MSG MainLoop()
                     HandleMouseButton(event);
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
-                    // SDL does not pre-correct flipped (natural) scrolling; invert.
-                    MouseWheel = (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -static_cast<int>(event.wheel.y)
-                                                                                   : static_cast<int>(event.wheel.y);
+                {
+                    // SDL does not pre-correct flipped (natural) scrolling; invert
+                    // and accumulate so rapid notches between frames are preserved.
+                    const int wheelDelta = static_cast<int>(event.wheel.y);
+                    MouseWheel += (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -wheelDelta : wheelDelta;
                     break;
+                }
 #if MU_PLATFORM_MOBILE
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_UP:
@@ -2655,6 +2663,7 @@ MSG MainLoop()
                 focusNavigator.EndFrame(static_cast<float>(MouseX), static_cast<float>(MouseY));
                 Core::Input::ClearKeyboardPresses();
                 Core::Input::ClearTouchMousePresses();
+                ClearMouseFrameEdges();
 #if MU_PLATFORM_MOBILE
                 for (const auto& action : g_mobileGestureMapper.FinishInputFrame())
                     HandleMobileGestureAction(action);
@@ -2662,6 +2671,11 @@ MSG MainLoop()
 #if defined(MU_ENABLE_VIRTUAL_GAMEPAD_TESTS)
                 WriteVirtualGamepadAcceptanceState();
 #endif
+            }
+            else
+            {
+                // Drop stale mouse edges when the inactive-window guard skips RenderScene.
+                ClearMouseFrameEdges();
             }
         }
         else
