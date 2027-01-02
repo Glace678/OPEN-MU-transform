@@ -97,7 +97,7 @@ LoginCameraState g_loginCamera;
 // there and desktop behaviour is untouched.
 struct MobileTapGate
 {
-    static constexpr double GRACE_SECONDS = 0.6;
+    static constexpr double GRACE_MS = 600.0;
 
     bool   armed            = false;
     double armedAtWorldTime = 0.0;
@@ -128,7 +128,7 @@ struct MobileTapGate
 
         MouseLButtonPop = false;
 
-        if (!armed || (nowWorldTime - armedAtWorldTime) < GRACE_SECONDS)
+        if (!armed || (nowWorldTime - armedAtWorldTime) < GRACE_MS)
             return false;
 
         return true;
@@ -575,8 +575,10 @@ bool NewRenderLogInScene(HDC hDC)
     // WorldTime so it blinks at the same rate regardless of frame rate.
     if (g_mobileTapGate.armed)
     {
-        const float pulse       = 0.5f + 0.5f * sinf(static_cast<float>(WorldTime) * 3.0f);
-        const BYTE  promptAlpha = static_cast<BYTE>(110 + 145 * pulse);
+        const double elapsedMs      = std::max(0.0, WorldTime - g_mobileTapGate.armedAtWorldTime);
+        const float  elapsedSeconds = static_cast<float>(elapsedMs * 0.001);
+        const float  pulse          = 0.5f + 0.5f * sinf(elapsedSeconds * 3.0f);
+        const BYTE   promptAlpha    = static_cast<BYTE>(110 + 145 * pulse);
 
         g_pRenderText->SetFont(g_hFont);
         g_pRenderText->SetTextColor(255, 255, 255, promptAlpha);
