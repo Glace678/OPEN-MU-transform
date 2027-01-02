@@ -15,6 +15,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Cla
 endif()
 add_test(NAME test_effects_lease_algorithms COMMAND test_effects_lease_algorithms)
 
+add_executable(test_object_info_lifecycle
+    test_object_info_lifecycle.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Engine/Object/w_ObjectInfo.cpp")
+target_include_directories(test_object_info_lifecycle BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/object_info_stub")
+target_include_directories(test_object_info_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+target_compile_features(test_object_info_lifecycle PRIVATE cxx_std_20)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_object_info_lifecycle PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_object_info_lifecycle PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME test_object_info_lifecycle COMMAND test_object_info_lifecycle)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_executable(test_ground_effect_simulation GroundEffectSimulationTests.cpp
         "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
@@ -69,7 +81,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_CXX
        AND mu_lsan_output MATCHES "LeakSanitizer has encountered a fatal error"
        AND mu_lsan_output MATCHES "LeakSanitizer does not work under ptrace")
         message(STATUS "Effects tests: LSan tracer unavailable; address and UB instrumentation remain enabled")
-        set_property(TEST test_effects_lease_algorithms test_effects_owner_lease_lifetime
+        set_property(TEST test_effects_lease_algorithms test_object_info_lifecycle test_effects_owner_lease_lifetime
             APPEND PROPERTY ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::detect_leaks=0")
     endif()
 endif()

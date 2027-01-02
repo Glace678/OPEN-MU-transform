@@ -6,61 +6,78 @@
 
 void CInterpolateContainer::GetCurrentValue(vec3_t& v3Out, float fCurrentRate, VEC_INTERPOLATES& vecInterpolates)
 {
-    auto                       iterBegin = vecInterpolates.begin();
-    auto                       iterEnd   = vecInterpolates.end();
-    VEC_INTERPOLATES::iterator iter_;
-
-    INTERPOLATE_FACTOR* pCurFactor = NULL;
-
-    bool bFindInterpolateFactor = false;
-
-    for (iter_ = iterBegin; iter_ < iterEnd; ++iter_)
+    if (vecInterpolates.empty())
     {
-        INTERPOLATE_FACTOR& interpolateFactor = (*iter_);
+        return;
+    }
 
-        if (interpolateFactor.fRateStart <= fCurrentRate && interpolateFactor.fRateEnd > fCurrentRate)
+    const INTERPOLATE_FACTOR* pCurFactor = nullptr;
+    const size_t              lastIndex  = vecInterpolates.size() - 1;
+
+    for (size_t i = 0; i < vecInterpolates.size(); ++i)
+    {
+        const INTERPOLATE_FACTOR& factor     = vecInterpolates[i];
+        const bool                isLast     = (i == lastIndex);
+        const bool                belowUpper = isLast ? (fCurrentRate <= factor.fRateEnd)
+                                                      : (fCurrentRate < factor.fRateEnd);
+        if (factor.fRateStart <= fCurrentRate && belowUpper)
         {
-            bFindInterpolateFactor = true;
-            pCurFactor             = &interpolateFactor;
+            pCurFactor = &factor;
             break;
         }
     }
 
-    if (bFindInterpolateFactor == true)
+    if (pCurFactor == nullptr)
     {
-        VectorInterpolation_F(v3Out, pCurFactor->v3Start, pCurFactor->v3End,
-                              pCurFactor->fRateEnd - pCurFactor->fRateStart, fCurrentRate - pCurFactor->fRateStart);
+        return;
     }
+
+    const float span = pCurFactor->fRateEnd - pCurFactor->fRateStart;
+    if (span <= 0.0f)
+    {
+        VectorCopy(pCurFactor->v3End, v3Out);
+        return;
+    }
+
+    VectorInterpolation_F(v3Out, pCurFactor->v3Start, pCurFactor->v3End, span, fCurrentRate - pCurFactor->fRateStart);
 }
 
 void CInterpolateContainer::GetCurrentValueF(float& fOut, float fCurrentRate, VEC_INTERPOLATES_F& vecInterpolates)
 {
-    auto                         iterBegin = vecInterpolates.begin();
-    auto                         iterEnd   = vecInterpolates.end();
-    VEC_INTERPOLATES_F::iterator iter_;
-
-    INTERPOLATE_FACTOR_F* pCurFactor = NULL;
-
-    bool bFindInterpolateFactor = false;
-
-    for (iter_ = iterBegin; iter_ < iterEnd; ++iter_)
+    if (vecInterpolates.empty())
     {
-        INTERPOLATE_FACTOR_F& interpolateFactor = (*iter_);
+        return;
+    }
 
-        if (interpolateFactor.fRateStart <= fCurrentRate && interpolateFactor.fRateEnd > fCurrentRate)
+    const INTERPOLATE_FACTOR_F* pCurFactor = nullptr;
+    const size_t                lastIndex  = vecInterpolates.size() - 1;
+
+    for (size_t i = 0; i < vecInterpolates.size(); ++i)
+    {
+        const INTERPOLATE_FACTOR_F& factor     = vecInterpolates[i];
+        const bool                  isLast     = (i == lastIndex);
+        const bool                  belowUpper = isLast ? (fCurrentRate <= factor.fRateEnd)
+                                                        : (fCurrentRate < factor.fRateEnd);
+        if (factor.fRateStart <= fCurrentRate && belowUpper)
         {
-            bFindInterpolateFactor = true;
-            pCurFactor             = &interpolateFactor;
+            pCurFactor = &factor;
             break;
         }
     }
 
-    if (bFindInterpolateFactor == true)
+    if (pCurFactor == nullptr)
     {
-        LInterpolationF(fOut, pCurFactor->fStart, pCurFactor->fEnd,
-                        (float)(fCurrentRate - pCurFactor->fRateStart) /
-                            (float)(pCurFactor->fRateEnd - pCurFactor->fRateStart));
+        return;
     }
+
+    const float span = pCurFactor->fRateEnd - pCurFactor->fRateStart;
+    if (span <= 0.0f)
+    {
+        fOut = pCurFactor->fEnd;
+        return;
+    }
+
+    LInterpolationF(fOut, pCurFactor->fStart, pCurFactor->fEnd, (fCurrentRate - pCurFactor->fRateStart) / span);
 }
 
 void CInterpolateContainer::ClearContainer()
@@ -149,6 +166,7 @@ void OBJECT::Initialize()
     PriorAnimationFrame = 0.0f;
     AlphaTarget         = 0.0f;
     Alpha               = 0.0f;
+    LastHorseWaveEffect = 0.0f;
 
     IdentityMatrix(Matrix);
 
@@ -186,9 +204,13 @@ void OBJECT::Initialize()
     m_sTargetIndex = -1;
     IdentityVector3D(m_v3PrePos1);
     IdentityVector3D(m_v3PrePos2);
+
+    m_BuffMap.ClearBuff();
+    m_Interpolates.ClearContainer();
 }
 
 void OBJECT::Destroy()
 {
-    //m_BuffMap.ClearBuff();
+    m_BuffMap.ClearBuff();
+    m_Interpolates.ClearContainer();
 }
