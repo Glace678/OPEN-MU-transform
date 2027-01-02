@@ -11,11 +11,9 @@
 #include <iomanip>
 #include <iostream>
 #include <numeric>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -64,7 +62,6 @@ namespace
         double cpuCorePercent = 0.0;
         double driftMs = 0.0;
         double errorPercent = 0.0;
-        std::size_t renderedFrames = 0;
         std::size_t missedDeadlines = 0;
         bool passed = false;
     };
@@ -324,7 +321,6 @@ namespace
         result.cpuCorePercent = cpuSeconds / (elapsedMs / 1000.0) * 100.0;
         result.driftMs = elapsedMs - idealElapsedMs;
         result.errorPercent = std::abs(result.actualFps - targetFps) / targetFps * 100.0;
-        result.renderedFrames = intervals.size();
         const double missedDeadlineThresholdMs = 1500.0 / targetFps;
         result.missedDeadlines = static_cast<std::size_t>(std::count_if(
             intervals.begin(),
