@@ -15,6 +15,7 @@
 
 #include "Engine/Object/ZzzInfomation.h"
 #include "ZzzBMD.h"
+#include "BMDMeshBatch.h"
 #include "BMDShadowProjection.h"
 #include "SkeletalMeshGeometry.h"
 #include "BMDPoseMath.h"
@@ -2203,32 +2204,28 @@ void BMD::RenderMeshEffect(int i, int iType, int iSubType, vec3_t Angle, VOID* o
 int BMD::FindMeshBatchEnd(int meshIndex, int renderFlags, int blendMeshIndex, int hiddenMesh,
                           int explicitTextureIndex) const
 {
-    int end = meshIndex + 1;
-    // Only contiguous unscripted textured draws can merge. Preserve the primitive
-    // order for alpha testing, partial opacity and additive/subtractive passes.
     constexpr int texturedFlags = RENDER_TEXTURE | RENDER_NODEPTH | RENDER_EXTRA | RENDER_BRIGHT | RENDER_DARK;
-    if (!(renderFlags & RENDER_TEXTURE) || (renderFlags & ~texturedFlags) || !IndexTexture ||
-        !BMDMeshShader::Instance().IsCreated() || !CanDrawIndexed(meshIndex) ||
-        meshIndex == StreamMesh || blendMeshIndex <= -2)
-        return end;
-
-    const auto base = Meshs[meshIndex].Texture;
-    if (base < 0 || base >= NumMeshs || base == blendMeshIndex)
-        return end;
-    const int texture = ResolveDrawTextureIndex(IndexTexture[base], explicitTextureIndex);
-    if (texture == BITMAP_HIDE)
-        return end;
-
-    for (; end < NumMeshs; ++end)
-    {
-        const auto& candidate = Meshs[end];
-        if (end == hiddenMesh || end == StreamMesh || candidate.m_csTScript || candidate.Texture < 0 ||
-            candidate.Texture >= NumMeshs || candidate.Texture == blendMeshIndex ||
-            ResolveDrawTextureIndex(IndexTexture[candidate.Texture], explicitTextureIndex) != texture ||
-            !CanDrawIndexed(end))
-            break;
-    }
-    return end;
+    const Render::Models::MeshBatchQuery query{
+        meshIndex,
+        NumMeshs,
+        renderFlags,
+        RENDER_TEXTURE,
+        texturedFlags,
+        blendMeshIndex,
+        hiddenMesh,
+        StreamMesh,
+        explicitTextureIndex,
+        BITMAP_HIDE,
+        BMDMeshShader::Instance().IsCreated(),
+    };
+    return Render::Models::FindIndexedMeshBatchEnd(
+        Meshs,
+        IndexTexture,
+        query,
+        [this](int candidateIndex) { return CanDrawIndexed(candidateIndex); },
+        [](GLuint slotTexture, int overrideTexture) {
+            return ResolveDrawTextureIndex(static_cast<int>(slotTexture), overrideTexture);
+        });
 }
 
 void BMD::RenderBody(int Flag, float Alpha, int BlendMesh, float BlendMeshLight, float BlendMeshTexCoordU,
