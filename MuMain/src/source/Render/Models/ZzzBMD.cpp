@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cassert>
 #include <cstdlib>
+#include <new>
 #include <utility>
 #include "Render/Textures/ZzzOpenglUtil.h"
 
@@ -264,14 +265,15 @@ float BoneScale = 1.f;
 
 void BMD::PrepareSkinStorage()
 {
+    // Defer m_ClothCopy until first cloth write; reset any prior cloth cache on reload.
+    m_ClothCopy.reset();
+    m_ExternalMask = 0;
     if (!Meshs || NumMeshs <= 0)
         return;
     // Geometry may borrow the parent character's rig (including nodes beyond
     // this mesh-only asset's NumBones), so retain the complete palette ABI.
     if (!m_PaletteCopy)
         m_PaletteCopy = std::make_unique<BoneRows[]>(MAX_BONES);
-    if (!m_ClothCopy)
-        m_ClothCopy = std::make_unique<ClothCache>();
     for (int i = 0; i < MAX_BONES; ++i)
         Render::Skeletal::Pose::SetIdentity(m_PaletteCopy[i]);
     m_SkinBoneCount = 1;
@@ -279,16 +281,38 @@ void BMD::PrepareSkinStorage()
         if (n >= 0 && n < MAX_BONES)
             m_SkinBoneCount = std::max(m_SkinBoneCount, n + 1);
     };
-    size_t count = 0;
     for (int i = 0; i < std::min<int>(MAX_MESH, NumMeshs); ++i)
     {
         const auto& mesh = Meshs[i];
         for (int j = 0; mesh.Vertices && j < mesh.NumVertices; ++j) observe(mesh.Vertices[j].Node);
         for (int j = 0; mesh.Normals && j < mesh.NumNormals; ++j) observe(mesh.Normals[j].Node);
-        m_ClothCopy->offset[i] = count;
-        count += 3 * std::clamp<int>(Meshs[i].NumVertices, 0, MAX_VERTICES);
     }
-    m_ClothCopy->positions.resize(count);
+}
+
+bool BMD::EnsureClothCache() const
+{
+    if (m_ClothCopy)
+        return true;
+    if (!Meshs || NumMeshs <= 0)
+        return false;
+    try
+    {
+        auto cache = std::make_unique<ClothCache>();
+        size_t count = 0;
+        const int meshCount = std::min<int>(MAX_MESH, NumMeshs);
+        for (int i = 0; i < meshCount; ++i)
+        {
+            cache->offset[i] = count;
+            count += 3 * static_cast<size_t>(std::clamp<int>(Meshs[i].NumVertices, 0, MAX_VERTICES));
+        }
+        cache->positions.resize(count);
+        m_ClothCopy = std::move(cache);
+        return true;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return false;
+    }
 }
 
 bool BMD::HasExternalVertices(int mesh) const
@@ -452,16 +476,15 @@ void BMD::MarkCpuVerticesExternallyWritten(int mesh) const
     if (!Meshs || !m_SkinStamp || mesh < 0 || mesh >= MAX_MESH || mesh >= NumMeshs)
         return;
     g_VertexTicket[mesh] = m_SkinStamp;
-    // Cloth deformations are not reproducible by skinning. Retain just the
-    // written mesh in its model's pre-sized backing, not the entire scene.
-    if (m_ClothCopy)
+    // Cloth deformations are not reproducible by skinning. Allocate the model's
+    // cloth backing on first write and retain just the written mesh slice.
+    if (!EnsureClothCache())
+        return;
+    const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
+    if (count)
     {
-        const size_t count = std::clamp<int>(Meshs[mesh].NumVertices, 0, MAX_VERTICES);
-        if (count)
-        {
-            auto* savedVertices = m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh];
-            std::memcpy(savedVertices, VertexTransform[mesh], count * sizeof(vec3_t));
-        }
+        auto* savedVertices = m_ClothCopy->positions.data() + m_ClothCopy->offset[mesh];
+        std::memcpy(savedVertices, VertexTransform[mesh], count * sizeof(vec3_t));
     }
     m_ExternalMask |= uint64_t{1} << mesh;
 }

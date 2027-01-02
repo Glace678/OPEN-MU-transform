@@ -263,8 +263,9 @@ public:
     std::unique_ptr<BoneRows[]> m_PaletteCopy;
     int m_SkinBoneCount{1}; // cold-scanned mesh node extent, not the local skeleton count
     struct ClothCache { std::array<size_t, MAX_MESH> offset{}; std::vector<float> positions; };
-    std::unique_ptr<ClothCache> m_ClothCopy;
-    void PrepareSkinStorage(); // load-time reservation; no allocations in Transform/Ensure/Mark
+    mutable std::unique_ptr<ClothCache> m_ClothCopy;
+    void PrepareSkinStorage(); // load-time palette reservation; m_ClothCopy is allocated lazily on first cloth write
+    bool EnsureClothCache() const;
     bool HasExternalVertices(int mesh) const;
     float m_LastSkinScale;  // Transform()'s `_Scale` arg, stashed for deferred materialization
     float m_LastBoneScale;  // global BoneScale AT TransformCheap() time (callers mutate the global right after)
