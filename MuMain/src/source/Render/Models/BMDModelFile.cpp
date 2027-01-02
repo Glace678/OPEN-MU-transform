@@ -14,8 +14,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <new>
+#include <type_traits>
 #include <utility>
 
 namespace
@@ -402,6 +404,14 @@ namespace
 template<class Append>
 void AppendMeshes(const BMD& model, const Append& appendBytes)
 {
+    static_assert(sizeof(Triangle_t2) == 64, "Triangle_t2 on-disk record size must remain 64 bytes");
+    static_assert(sizeof(Triangle_t::VertexIndex) == sizeof(Triangle_t2::VertexIndex) &&
+                  std::is_same_v<decltype(Triangle_t::VertexIndex), decltype(Triangle_t2::VertexIndex)>);
+    static_assert(sizeof(Triangle_t::NormalIndex) == sizeof(Triangle_t2::NormalIndex) &&
+                  std::is_same_v<decltype(Triangle_t::NormalIndex), decltype(Triangle_t2::NormalIndex)>);
+    static_assert(sizeof(Triangle_t::TexCoordIndex) == sizeof(Triangle_t2::TexCoordIndex) &&
+                  std::is_same_v<decltype(Triangle_t::TexCoordIndex), decltype(Triangle_t2::TexCoordIndex)>);
+
     for (int i = 0; i < model.NumMeshs && model.Meshs != nullptr; ++i)
     {
         Mesh_t* m = &model.Meshs[i];
@@ -418,8 +428,12 @@ void AppendMeshes(const BMD& model, const Append& appendBytes)
             appendBytes(m->TexCoords, static_cast<size_t>(m->NumTexCoords) * sizeof(TexCoord_t));
         for (int j = 0; j < m->NumTriangles && m->Triangles != nullptr; j++)
         {
+            const Triangle_t& tri = m->Triangles[j];
             Triangle_t2 triDisk{};
-            memcpy(&triDisk, &m->Triangles[j], std::min(sizeof(Triangle_t), sizeof(Triangle_t2)));
+            triDisk.Polygon = tri.Polygon;
+            std::copy_n(tri.VertexIndex, std::size(triDisk.VertexIndex), triDisk.VertexIndex);
+            std::copy_n(tri.NormalIndex, std::size(triDisk.NormalIndex), triDisk.NormalIndex);
+            std::copy_n(tri.TexCoordIndex, std::size(triDisk.TexCoordIndex), triDisk.TexCoordIndex);
             appendBytes(&triDisk, sizeof(Triangle_t2));
         }
         appendBytes(model.Textures ? model.Textures[i].FileName : nullptr, 32);
