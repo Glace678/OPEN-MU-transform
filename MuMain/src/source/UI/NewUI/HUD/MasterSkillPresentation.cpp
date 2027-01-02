@@ -194,12 +194,17 @@ int SEASON3B::CNewUIMasterLevel::FormatTooltip(
     swprintf_s(TextList[0], 100, L"%ls", skill.Name);
     TextBold[0] = true;
     swprintf_s(TextList[1], 100, info.Info1, skill.SkillRank, value.level, node.MaxLevel);
-    wchar_t text[512]{};
+    int lines = 2;
     if (node.DefValue == -1.f)
-        swprintf_s(text, L"%ls", info.Info2);
+    {
+        lines = SetDivideString(info.Info2, 0, 2, 0, 0, true);
+    }
     else
+    {
+        wchar_t text[512]{};
         swprintf_s(text, info.Info2, value.level != 0 ? value.current : node.DefValue);
-    const int lines = SetDivideString(text, 0, 2, 0, 0, true);
+        lines = SetDivideString(text, 0, 2, 0, 0, true);
+    }
     return AppendRequirementsTip(node, skill, info, value, AppendNextLevelTip(node, info, value, lines));
 }
 
@@ -208,11 +213,10 @@ int SEASON3B::CNewUIMasterLevel::AppendNextLevelTip(
 {
     if (value.level == 0 || value.level >= node.MaxLevel)
         return lines;
-    wchar_t text[512]{};
-    swprintf_s(text, L"%ls", I18N::Game::NextLevel);
-    lines = SetDivideString(text, 0, lines, 4, 0, true);
+    lines = SetDivideString(I18N::Game::NextLevel, 0, lines, 4, 0, true);
     if (lines < 30)
         TextBold[lines] = 1;
+    wchar_t text[512]{};
     swprintf_s(text, info.Info2, value.next);
     return SetDivideString(text, 0, lines, 0, 0, true);
 }
@@ -221,34 +225,31 @@ int SEASON3B::CNewUIMasterLevel::AppendRequirementsTip(
     const _MASTER_SKILLTREE_DATA& node, const SKILL_ATTRIBUTE& skill, const _MASTER_SKILL_TOOLTIP& info,
     TooltipValue value, int lines)
 {
-    wchar_t text[512]{};
     if (value.level < node.MaxLevel)
     {
-        swprintf_s(text, L"%ls", I18N::Game::Requirements3329);
-        lines = SetDivideString(text, 0, lines, 1, 0, true);
+        lines = SetDivideString(I18N::Game::Requirements3329, 0, lines, 1, 0, true);
         if (lines < 30)
             TextBold[lines] = 1;
+        wchar_t text[512]{};
         swprintf_s(text, info.Info3, node.RequiredPoints);
         const int pointsColor = node.RequiredPoints <= Master_Level_Data.nMLevelUpMPoint ? 0 : 2;
         lines = SetDivideString(text, 0, lines, pointsColor, 0, true);
     }
-    swprintf_s(text, L"%ls", info.Info4);
     const int parentColor = CheckBeforeSkill(node.Skill, value.level) ? 0 : 2;
-    lines = SetDivideString(text, 0, lines, parentColor, 0, true);
+    lines = SetDivideString(info.Info4, 0, lines, parentColor, 0, true);
     if (value.level >= node.MaxLevel || skill.SkillRank == 1)
         return lines;
 
-    swprintf_s(text, L"%ls", info.Info5);
     const int rankColor = CheckRankPoint(node.Group, skill.SkillRank, value.level) ? 0 : 2;
-    lines = SetDivideString(text, 0, lines, rankColor, 0, true);
+    lines = SetDivideString(info.Info5, 0, lines, rankColor, 0, true);
     for (int i = 0; i < MAX_MASTER_SKILL_REQUIRES; ++i)
     {
         const auto dependency = node.RequireSkill[i];
         if (dependency < AT_SKILL_MASTER_BEGIN || dependency > AT_SKILL_MASTER_END || dependency >= MAX_SKILLS)
             continue;
         const auto required = CharacterAttribute->MasterSkillInfo[dependency];
-        swprintf_s(text, L"%ls", i == 0 ? info.Info6 : info.Info7);
-        lines = SetDivideString(text, 0, lines, required.GetSkillValue() < 10 ? 2 : 0, 0, true);
+        const int requireColor = required.GetSkillValue() < 10 ? 2 : 0;
+        lines = SetDivideString(i == 0 ? info.Info6 : info.Info7, 0, lines, requireColor, 0, true);
     }
     return lines;
 }

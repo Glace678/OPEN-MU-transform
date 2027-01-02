@@ -212,7 +212,7 @@ bool SEASON3B::CNewUIMasterLevel::SetMasterSkillTreeInfo(int index, BYTE skillLe
     return true;
 }
 
-int SEASON3B::CNewUIMasterLevel::SetDivideString(wchar_t* text, int isItemTollTip, int TextNum, int iTextColor,
+int SEASON3B::CNewUIMasterLevel::SetDivideString(const wchar_t* text, int isItemTollTip, int TextNum, int iTextColor,
                                                  int iTextBold, bool isPercent)
 {
     if (text == nullptr || TextNum < 0 || TextNum >= 30)
