@@ -150,6 +150,11 @@ if(NOT WIN32)
     )
 endif()
 
+mu_add_test(
+    NAME core_login_mobile_timing_tests
+    SOURCES LoginMobileTimingTests.cpp
+)
+
 find_package(Threads REQUIRED)
 mu_add_test(
     NAME core_startup_lifecycle_tests
