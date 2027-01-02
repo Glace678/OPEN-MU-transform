@@ -214,8 +214,8 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
         CancellationToken cancellationToken = default)
     {
         using var context = this.GetContext();
-        var result = (await this.LoadByPropertyInternalAsync(property, propertyValue, context.Context,
-            cancellationToken).ConfigureAwait(false)).OfType<T>().ToList();
+        var result = await this.LoadByPropertyInternalAsync(property, propertyValue, context.Context,
+            cancellationToken).ConfigureAwait(false);
         await this.LoadDependentDataAsync(result, context.Context, cancellationToken).ConfigureAwait(false);
         return result;
     }
@@ -898,8 +898,11 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
         }
     }
 
-    private async ValueTask<IEnumerable> LoadByPropertyInternalAsync(IProperty property, object propertyValue,
-        DbContext context, CancellationToken cancellationToken)
+    private async ValueTask<System.Collections.Generic.List<T>> LoadByPropertyInternalAsync(
+        IProperty property,
+        object propertyValue,
+        DbContext context,
+        CancellationToken cancellationToken)
     {
         if (property.ClrType == typeof(Guid))
         {
@@ -913,7 +916,7 @@ internal abstract class GenericRepositoryBase<T> : IRepository<T>, ILoadByProper
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return Enumerable.Empty<object>();
+        return [];
     }
 
     private async ValueTask<System.Collections.Generic.List<T>> LoadByPropertyValuesInternalAsync(
