@@ -212,4 +212,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME bmd_shader_vertex_failure COMMAND bmd_shader_failure_contract 1)
     add_test(NAME bmd_shader_fragment_failure COMMAND bmd_shader_failure_contract 2)
     add_test(NAME bmd_shader_link_failure COMMAND bmd_shader_failure_contract 3)
+
+    add_executable(smd_mesh_limit_contract SMDMeshLimitContract.cpp
+        "${CMAKE_SOURCE_DIR}/src/source/App/Platform/Windows/Winmain.cpp")
+    target_link_libraries(smd_mesh_limit_contract PRIVATE MuClient::MuClient)
+    add_test(NAME smd_mesh_limit_contract COMMAND smd_mesh_limit_contract)
 endif()

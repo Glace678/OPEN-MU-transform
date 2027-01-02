@@ -4,7 +4,7 @@
 #define VERTEX_MAX   10000
 
 #define TEXTURE_MAX 100
-#define MESH_MAX    100
+#define MESH_MAX    50
 
 #define REFERENCE_FRAME    0
 #define SKELETAL_ANIMATION 1
