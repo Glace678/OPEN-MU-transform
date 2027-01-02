@@ -586,38 +586,35 @@ void SEASON3B::CChaosMixMenuMsgBox::RenderFrame()
 
 void SEASON3B::CChaosMixMenuMsgBox::RenderTexts()
 {
-    wchar_t szText[256] = {
-        0,
-    };
     float fPos_x = FrameRect().x + 10;
     float fPos_y = FrameRect().y + 10;
 
     g_pRenderText->SetBgColor(0, 0, 0, 0);
     g_pRenderText->SetTextColor(255, 128, 0, 255);
     g_pRenderText->SetFont(g_hFontBold);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::SelectMethodOfCombination);
-    g_pRenderText->RenderText(fPos_x, fPos_y, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y, I18N::Game::SelectMethodOfCombination, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 
     fPos_y += 15;
     g_pRenderText->SetTextColor(255, 255, 255, 255);
     g_pRenderText->SetFont(g_hFont);
 
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Wings7TypesFruitDevilSInvitation);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Dinorant1015ItemsCloakOfInvisibility);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::FenrirSHornScrollOfBloodCondorSFeather);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 3 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 15, I18N::Game::Wings7TypesFruitDevilSInvitation,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 2 * 15, I18N::Game::Dinorant1015ItemsCloakOfInvisibility,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 3 * 15, I18N::Game::FenrirSHornScrollOfBloodCondorSFeather,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
 
     fPos_y += 100;
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ChaosDragonAxeChaosLightningStaff);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 0 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::ChaosNatureBow);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 0 * 15, I18N::Game::ChaosDragonAxeChaosLightningStaff,
+                              MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 1 * 15, I18N::Game::ChaosNatureBow, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 
     fPos_y += 85;
-    swprintf_s(szText, _countof(szText), L"%ls", I18N::Game::Add380ItemOption);
-    g_pRenderText->RenderText(fPos_x, fPos_y + 0 * 15, szText, MSGBOX_WIDTH - 20.0f, 0, RT3_SORT_CENTER);
+    g_pRenderText->RenderText(fPos_x, fPos_y + 0 * 15, I18N::Game::Add380ItemOption, MSGBOX_WIDTH - 20.0f, 0,
+                              RT3_SORT_CENTER);
 }
 
 void SEASON3B::CChaosMixMenuMsgBox::RenderButtons()
