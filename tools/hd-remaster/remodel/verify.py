@@ -6,9 +6,7 @@ from collections.abc import Sequence
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-import hashlib
 import json
-import math
 from pathlib import Path
 import sys
 import numpy as np

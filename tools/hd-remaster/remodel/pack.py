@@ -11,7 +11,6 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import sys
 import zipfile
 
 KINDS = {".bmd": 0, ".ozj": 1, ".ozt": 2}
@@ -72,7 +71,6 @@ def package(src: Path, run: Path, out: Path, part_mib: int = 160) -> None:
     z = None
     group = ""
     num = 0
-    last = 0
     try:
         for rel, expected, dim in sorted(rows, key=lambda a: key(a[0])):
             a = (src / rel).read_bytes()

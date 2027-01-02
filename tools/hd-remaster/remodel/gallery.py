@@ -6,7 +6,6 @@ from collections.abc import Sequence
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys

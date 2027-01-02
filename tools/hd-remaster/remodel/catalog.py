@@ -7,7 +7,6 @@ Paths and source checksums tie the catalog back to one licensed Data tree.
 
 from __future__ import annotations
 import hashlib
-import json
 from pathlib import Path
 import re
 import struct

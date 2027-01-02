@@ -715,7 +715,6 @@ def bake(mesh: bmd.Mesh, world: Sequence[bmd.Matrix], out: Path, sculpt: dict = 
     if not faces:
         return
     pos = [Vector(bmd.transform_point(world[v.node], v.position)) for v in mesh.vertices]
-    polys = [f.vertices for f in faces]
     # The low surface is the UV receiver; rays intersect actual final sculpted
     # triangles, including caps, hair rims and bevel returns.
     high = sculpt if sculpt is not None else mesh
