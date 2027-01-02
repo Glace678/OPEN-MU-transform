@@ -54,10 +54,40 @@ public sealed record BlueprintPatch(string Locale, string Faction, BlueprintPatc
             or ArgumentException) { return null; }
     }
 
-    private static void Fields(JsonElement value, params string[] exact)
+    private static void Fields(JsonElement value, params ReadOnlySpan<string> exact)
     {
-        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != exact.Length ||
-            exact.Any(n => value.EnumerateObject().Count(p => p.NameEquals(n)) != 1)) throw new FormatException();
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new FormatException();
+        }
+
+        int seen = 0;
+        int count = 0;
+        foreach (var prop in value.EnumerateObject())
+        {
+            int index = -1;
+            for (int i = 0; i < exact.Length; i++)
+            {
+                if (prop.NameEquals(exact[i]))
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            if (index < 0 || (seen & (1 << index)) != 0)
+            {
+                throw new FormatException();
+            }
+
+            seen |= 1 << index;
+            count++;
+        }
+
+        if (count != exact.Length)
+        {
+            throw new FormatException();
+        }
     }
 
     private static JsonElement.ArrayEnumerator Elements(JsonElement value, string key, int min, int max)
