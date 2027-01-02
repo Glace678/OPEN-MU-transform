@@ -363,9 +363,10 @@ void BMD::SkinVertex(int mesh, int vertexIndex, float (*BoneMatrix)[3][4], bool 
     const Vertex_t* v    = &Meshs[mesh].Vertices[vertexIndex];
     const int       node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
 
-    const float restScale = m_LastBoneScale == 1.f && _Scale != 0.f ? _Scale : 1.f;
-    Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, m_LastBoneScale,
-        Translate ? m_LastBodyScale : 1.f, Translate ? m_LastBodyOrigin : nullptr, out);
+    const float  restScale = (BoneScale == 1.f && _Scale != 0.f) ? _Scale : 1.f;
+    const float  bodyScale = Translate ? BodyScale : 1.f;
+    const float* origin    = Translate ? BodyOrigin : nullptr;
+    Render::Skeletal::ScalarSkin::Position(v->Position, BoneMatrix[node], restScale, BoneScale, bodyScale, origin, out);
 }
 
 void BMD::SkinVertices(int mesh, float (*BoneMatrix)[3][4], bool Translate, float _Scale) const
@@ -377,6 +378,32 @@ void BMD::SkinVertices(int mesh, float (*BoneMatrix)[3][4], bool Translate, floa
     const int     numVerts = std::min<int>(m->NumVertices, MAX_VERTICES);
     for (int j = 0; j < numVerts; j++)
         SkinVertex(mesh, j, BoneMatrix, Translate, _Scale, VertexTransform[mesh][j]);
+}
+
+void BMD::SkinCachedMeshVertices(int mesh) const
+{
+    if (!Meshs || mesh < 0 || mesh >= NumMeshs || mesh >= MAX_MESH)
+        return;
+    const Mesh_t* m        = &Meshs[mesh];
+    const int     numVerts = std::min<int>(m->NumVertices, MAX_VERTICES);
+    if (!m_pCurrentBoneTransform || !m->Vertices)
+    {
+        for (int j = 0; j < numVerts; j++)
+            Vector(0.f, 0.f, 0.f, VertexTransform[mesh][j]);
+        return;
+    }
+
+    const float  restScale = (m_LastBoneScale == 1.f && m_LastSkinScale != 0.f) ? m_LastSkinScale : 1.f;
+    const float  bodyScale = m_LastTranslate ? m_LastBodyScale : 1.f;
+    const float* origin    = m_LastTranslate ? m_LastBodyOrigin : nullptr;
+    for (int j = 0; j < numVerts; j++)
+    {
+        const Vertex_t* v    = &m->Vertices[j];
+        const int       node = (v->Node >= 0 && v->Node < MAX_BONES) ? v->Node : 0;
+        Render::Skeletal::ScalarSkin::Position(
+            v->Position, m_pCurrentBoneTransform[node], restScale, m_LastBoneScale, bodyScale, origin,
+            VertexTransform[mesh][j]);
+    }
 }
 
 void BMD::EnsureCpuVertices(int mesh) const
@@ -402,7 +429,7 @@ void BMD::EnsureCpuVertices(int mesh) const
         }
     }
     else
-        SkinVertices(mesh, m_pCurrentBoneTransform, m_LastTranslate, m_LastSkinScale);
+        SkinCachedMeshVertices(mesh);
     g_VertexTicket[mesh] = m_SkinStamp;
 }
 

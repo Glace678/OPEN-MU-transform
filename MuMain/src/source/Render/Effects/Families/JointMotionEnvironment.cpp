@@ -169,7 +169,6 @@ void JointMotion::HandleFlashWhenTargetNotNULL()
     else
     {
         b->TransformCheap(BoneTransform, o->Target->BoundingBoxMin, o->Target->BoundingBoxMax, &o->Target->OBB, false);
-        b->SkinVertices(0, BoneTransform, false, 0.f);
     }
 
     if (o->SubType == 0)

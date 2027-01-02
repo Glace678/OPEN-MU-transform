@@ -887,7 +887,6 @@ void RenderZen(int itemIndex, ITEM_t* item, vec3_t light)
         else
         {
             b->TransformCheap(BoneTransform, o->BoundingBoxMin, o->BoundingBoxMax, &o->OBB, true);
-            b->SkinVertices(0, BoneTransform, true, 0.f);
         }
 
         target_vertex_index = b->AddToCoinHeap(i, target_vertex_index);
