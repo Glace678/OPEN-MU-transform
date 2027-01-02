@@ -318,18 +318,18 @@ void UpdateSceneState()
         GrabEnable = true;  // latch until a successfully rendered scene presents
 }
 
-/**
- * @brief Updates UI and input systems for login and character scenes.
- *
- * @param dDeltaTick Time delta for frame updates
- */
+// Clamped per-frame delta from g_pTimer (RenderScene zeroes g_frameTiming delta).
 static void UpdateLoginAndCharacterScenes()
 {
-    double dDeltaTick = g_pTimer->GetTimeElapsed();
-    dDeltaTick        = MIN(dDeltaTick, 200.0 * FPS_ANIMATION_FACTOR);
-
+    constexpr double kMaxDeltaMs = 200.0;
+    static bool      hasPrevMs   = false;
+    static double    prevMs      = 0.0;
+    const double     nowMs       = g_pTimer != nullptr ? g_pTimer->GetTimeElapsed() : prevMs;
+    const double     deltaMs     = hasPrevMs ? std::clamp(nowMs - prevMs, 0.0, kMaxDeltaMs) : 0.0;
+    hasPrevMs                    = hasPrevMs || (g_pTimer != nullptr);
+    prevMs                       = nowMs;
     CInput::Instance().Update();
-    CUIMng::Instance().Update(dDeltaTick);
+    CUIMng::Instance().Update(deltaMs);
 }
 
 /**
