@@ -105,22 +105,15 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
         Type? propertyType = null;
         var jsonPropertyName = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
 
-        if (property.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
-        {
-            // ignore ...
-        }
-        else if (collectionInterface != null && property.Name.StartsWith("Raw"))
+        if (collectionInterface != null && property.Name.StartsWith("Raw"))
         {
             propertyType = collectionInterface.GetGenericArguments()[0];
-            var collectionExpr = Expression.Convert(Expression.Property(tParam, property), collectionInterface);
-            var itemExpr = Expression.Convert(objParam, propertyType);
-            var addCall = Expression.Call(collectionExpr, collectionInterface.GetMethod("Add")!, itemExpr);
-
-            adder = Expression.Lambda<Action<T, object>>(addCall, tParam, objParam).Compile();
-            collectionGetter = Expression.Lambda<Func<T, IEnumerable>>(
-                    Expression.Convert(collectionExpr, typeof(IEnumerable)),
-                    tParam)
-                .Compile();
+            (adder, collectionGetter) = BuildCollectionAccessors(
+                tParam,
+                objParam,
+                property,
+                collectionInterface,
+                propertyType);
         }
         else if (collectionInterface != null && property.Name.StartsWith("Joined"))
         {
@@ -133,17 +126,12 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
             jsonPropertyName = basePropertyName;
 
             var baseCollectionInterface = DetermineCollectionInterface(baseCollectionProperty)!;
-            var collectionExpr = Expression.Convert(
-                Expression.Property(tParam, baseCollectionProperty),
-                baseCollectionInterface);
-            var itemExpr = Expression.Convert(objParam, propertyType);
-            var addCall = Expression.Call(collectionExpr, baseCollectionInterface.GetMethod("Add")!, itemExpr);
-
-            adder = Expression.Lambda<Action<T, object>>(addCall, tParam, objParam).Compile();
-            collectionGetter = Expression.Lambda<Func<T, IEnumerable>>(
-                    Expression.Convert(collectionExpr, typeof(IEnumerable)),
-                    tParam)
-                .Compile();
+            (adder, collectionGetter) = BuildCollectionAccessors(
+                tParam,
+                objParam,
+                baseCollectionProperty,
+                baseCollectionInterface,
+                propertyType);
         }
         else if (property.CanWrite && properties.All(p => p.Name != "Joined" + property.Name))
         {
@@ -158,6 +146,25 @@ public class ReferenceResolvingConverter<T> : JsonConverter<T>
         }
 
         return (jsonPropertyName, new PropertyHandler(propertyType!, setter, adder, collectionGetter));
+    }
+
+    private static (Action<T, object> Adder, Func<T, IEnumerable> CollectionGetter) BuildCollectionAccessors(
+        ParameterExpression tParam,
+        ParameterExpression objParam,
+        PropertyInfo collectionProperty,
+        Type collectionInterface,
+        Type elementType)
+    {
+        var collectionExpr = Expression.Convert(Expression.Property(tParam, collectionProperty), collectionInterface);
+        var itemExpr = Expression.Convert(objParam, elementType);
+        var addCall = Expression.Call(collectionExpr, collectionInterface.GetMethod("Add")!, itemExpr);
+
+        var adder = Expression.Lambda<Action<T, object>>(addCall, tParam, objParam).Compile();
+        var collectionGetter = Expression.Lambda<Func<T, IEnumerable>>(
+                Expression.Convert(collectionExpr, typeof(IEnumerable)),
+                tParam)
+            .Compile();
+        return (adder, collectionGetter);
     }
 
     private static void ReadProperty(
