@@ -101,7 +101,7 @@ bool AnimationCases(BMD& model, OBJECT& owner)
     model.Animation(palette, 0.25f, 1.f, 0, zero, zero, false, false, nullptr, 1);
     if (!Near(palette[0][0][3], 7.f) || !Near(palette[0][2][3], 2.f) ||
         !Near(palette[1][0][3], 16.f) || !Near(palette[3][0][3], 13.f) ||
-        std::memcmp(palette[2], Pose::Identity, sizeof(Pose::Matrix)) != 0 ||
+        std::memcmp(palette[2], palette[0], sizeof(Pose::Matrix)) != 0 ||
         std::memcmp(palette[MAX_BONES - 1], Pose::Identity, sizeof(Pose::Matrix)) != 0)
         return false;
 
@@ -150,6 +150,36 @@ bool AnimationCases(BMD& model, OBJECT& owner)
     model.AnimationTransformWithAttachHighModel_usingGlobalTM(&owner, &model, 1, link, out, false);
     return Near(BoneTransform[1][0][3], 39.f) && model.BodyScale == priorScale &&
            std::memcmp(BoneTransform[MAX_BONES - 1], Pose::Identity, sizeof(Pose::Matrix)) == 0;
+}
+
+bool DummyRootPlacementCase()
+{
+    BMD model;
+    model.NumActions = 1;
+    model.Actions = new Action_t[1]{};
+    model.Actions[0].NumAnimationKeys = 1;
+    model.NumBones = 2;
+    model.Bones = new Bone_t[2]{};
+    model.Bones[0].Parent = -1;
+    model.Bones[0].Dummy = 1;
+    model.Bones[1].Parent = 0;
+    model.Bones[1].BoneMatrixes = new BoneMatrix_t[1]{};
+    model.Bones[1].BoneMatrixes[0].Position = new vec3_t[1]{};
+    model.Bones[1].BoneMatrixes[0].Position[0][0] = 10.f;
+    model.Bones[1].BoneMatrixes[0].Quaternion = new vec4_t[1]{};
+    model.Bones[1].BoneMatrixes[0].Quaternion[0][3] = 1.f;
+    model.BodyScale = 1.f;
+    model.BodyOrigin[0] = 100.f;
+    model.BodyOrigin[1] = 200.f;
+    model.BodyOrigin[2] = 300.f;
+
+    vec3_t angles{0.f, 0.f, 90.f};
+    vec3_t zero{};
+    Pose::Matrix palette[MAX_BONES];
+    model.Animation(palette, 0.f, 0.f, 0, angles, zero, false, true);
+    return Near(palette[0][0][3], 100.f) && Near(palette[0][1][3], 200.f) && Near(palette[0][2][3], 300.f) &&
+           Near(palette[1][0][3], 100.f) && Near(palette[1][1][3], 210.f) && Near(palette[1][2][3], 300.f) &&
+           std::memcmp(palette[2], Pose::Identity, sizeof(Pose::Matrix)) == 0;
 }
 
 bool PreparedPoseCases(BMD& model)
@@ -301,6 +331,11 @@ int main()
     if (!animationOk)
     {
         std::fputs("Production Animation/attachment contract failed\n", stderr);
+        return 1;
+    }
+    if (!DummyRootPlacementCase())
+    {
+        std::fputs("Production dummy-root placement contract failed\n", stderr);
         return 1;
     }
     if (!PreparedPoseCases(a))

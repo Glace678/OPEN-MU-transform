@@ -179,15 +179,15 @@ void EvaluateBones(const BMD& model, Pose::Matrix* output, int capacity, const P
     for (int i = 0; i < limit; ++i)
     {
         const auto& bone = model.Bones[i];
+        const auto& parent = (bone.Parent >= 0 && bone.Parent < i) ? output[bone.Parent] : placement;
         if (!hasKeys || bone.Dummy || !bone.BoneMatrixes)
         {
-            Pose::SetIdentity(output[i]);
+            std::memcpy(output[i], parent, sizeof(Pose::Matrix));
             continue;
         }
 
         Pose::Matrix local;
         BuildLocalBone(bone, from, to, i == model.BoneHead ? headAngle : nullptr, i == 0, bodyHeight, local);
-        const auto& parent = bone.Parent >= 0 && bone.Parent < i ? output[bone.Parent] : placement;
         Pose::Compose(parent, local, output[i]);
     }
     for (int i = limit; i < capacity; ++i)
