@@ -318,6 +318,7 @@ bool CPlanarShadowShader::Init()
 void CPlanarShadowShader::Shutdown()
 {
     ShutdownGL();
+    m_bInitialized = false;
 }
 
 bool CPlanarShadowShader::Begin(const float* bodyOrigin, const float mvp[16], float sx, float sy, float alpha)
@@ -389,11 +390,22 @@ void CPlanarShadowShader::ShutdownGL()
         fn_glDeleteShader(m_hFragmentShader);
     DestroyBuffers();
 
-    m_hProgram        = 0;
-    m_hVertexShader   = 0;
-    m_hFragmentShader = 0;
-    m_bSupported      = false;
-    m_bActive         = false;
+    m_hProgram           = 0;
+    m_hVertexShader      = 0;
+    m_hFragmentShader    = 0;
+    m_bSupported         = false;
+    m_bActive            = false;
+    m_bIndexedPoseActive = false;
+    m_locBodyOrigin      = -1;
+    m_locSx              = -1;
+    m_locSy              = -1;
+    m_locShadowAlpha     = -1;
+    m_locMVP             = -1;
+    m_locUseGPUSkin      = -1;
+    m_locSkinOrigin      = -1;
+    m_locSkinScale       = -1;
+    m_locRestScale       = -1;
+    m_locRotationScale   = -1;
 }
 
 bool CPlanarShadowShader::BeginGL(const float* bodyOrigin, const float mvp[16], float sx, float sy, float alpha)
