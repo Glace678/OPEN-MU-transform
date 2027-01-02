@@ -151,6 +151,13 @@ if(MINGW)
 endif()
 add_test(NAME bmd_indexed_geometry_contract COMMAND bmd_indexed_geometry_contract)
 
+add_executable(bmd_adjacency_and_side_hair_contract BMDAdjacencyAndSideHairContract.cpp)
+target_include_directories(bmd_adjacency_and_side_hair_contract PRIVATE "${CMAKE_SOURCE_DIR}/src/source")
+if(MINGW)
+    target_link_options(bmd_adjacency_and_side_hair_contract PRIVATE -static)
+endif()
+add_test(NAME bmd_adjacency_and_side_hair_contract COMMAND bmd_adjacency_and_side_hair_contract)
+
 # Manual artist acceptance: no external game Data is needed to build it.
 option(MU_BUILD_HD_OVERHAUL_FRAME "Build the Linux MuMain HD art framebuffer capture tool" ${MU_HD_VERIFY_AB})
 if(MU_BUILD_HD_OVERHAUL_FRAME)

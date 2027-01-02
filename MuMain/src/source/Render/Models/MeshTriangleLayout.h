@@ -2,11 +2,17 @@
 // Entry: the BMD loader; the disk structure and its serialized layout remain unchanged.
 #pragma once
 
+#include "MeshAdjacency.h"
 #include "ZzzBMD.h"
 #include <algorithm>
 
 namespace Render::Models
 {
+inline void PopulateMeshAdjacency(Mesh_t& mesh)
+{
+    PopulateTriangleAdjacency(mesh.Triangles, mesh.NumTriangles, mesh.NumVertices);
+}
+
 inline bool ReadRuntimeTriangle(const Mesh_t& mesh, const Triangle_t2& diskTriangle, Triangle_t& triangle)
 {
     triangle.Polygon = diskTriangle.Polygon;

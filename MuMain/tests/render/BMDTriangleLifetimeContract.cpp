@@ -93,16 +93,11 @@ public:
 
     int Evaluate(short meshIndex, vec3_t transformed[MAX_MESH][MAX_VERTICES], const Mesh_t& mesh)
     {
-        m_iNumEdge = 0;
-        m_pEdges = edges.data();
         m_vLight[0] = m_vLight[1] = 0.f;
         m_vLight[2] = -1.f;
         DeterminateSilhouette(meshIndex, transformed, mesh);
         return m_iNumEdge;
     }
-
-private:
-    std::array<St_Edges, 6> edges{};
 };
 
 bool HairConsumptionChecksBothArrayDimensions()

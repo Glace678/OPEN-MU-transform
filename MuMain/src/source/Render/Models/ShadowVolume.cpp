@@ -25,9 +25,8 @@ CShadowVolume::~CShadowVolume() {}
 
 void CShadowVolume::Clear(void)
 {
-    m_pVertices = NULL;
-    m_iNumEdge  = 0;
-    m_pEdges    = NULL;
+    m_iNumEdge = 0;
+    m_Edges.clear();
 }
 
 namespace
@@ -57,7 +56,7 @@ void CShadowVolume::AddEdgeFast(short nV1, short nV2, short nMesh, int iTriangle
                                Triangle_t* triangles, short triangleCount)
 {
     constexpr int EdgesPerTriangle = 3;
-    if (!m_pEdges || !triangles || iTriangle < 0 || iTriangle >= triangleCount ||
+    if (!triangles || iTriangle < 0 || iTriangle >= triangleCount ||
         edge < 0 || edge >= EdgesPerTriangle || m_iNumEdge >= triangleCount * EdgesPerTriangle)
         return;
     const auto& triangle = triangles[iTriangle];
@@ -65,21 +64,26 @@ void CShadowVolume::AddEdgeFast(short nV1, short nV2, short nMesh, int iTriangle
     // Missing or invalid adjacency is a boundary edge, never an array subscript.
     if (neighbour >= 0 && neighbour < triangleCount && triangles[neighbour].Front)
         return;
-    auto& result = m_pEdges[m_iNumEdge++];
-    result.m_nVertexIndex[0] = nV1;
-    result.m_nVertexIndex[1] = nV2;
-    result.m_nMesh = nMesh;
-    result.m_nNormalIndex[0] = triangle.NormalIndex[edge];
-    result.m_nNormalIndex[1] = triangle.NormalIndex[(edge + 1) % EdgesPerTriangle];
+    m_Edges.push_back(St_Edges{
+        {nV1, nV2},
+        nMesh,
+        {triangle.NormalIndex[edge], triangle.NormalIndex[(edge + 1) % EdgesPerTriangle]},
+    });
+    m_iNumEdge = static_cast<int>(m_Edges.size());
 }
 
 void CShadowVolume::DeterminateSilhouette(short nMesh, vec3_t ppVertexTransformed[MAX_MESH][MAX_VERTICES],
                                          const Mesh_t& mesh)
 {
-    if (nMesh < 0 || nMesh >= MAX_MESH || !ppVertexTransformed || !m_pEdges || !mesh.Triangles ||
+    Clear();
+    if (nMesh < 0 || nMesh >= MAX_MESH || !ppVertexTransformed || !mesh.Triangles ||
         mesh.NumTriangles <= 0 || mesh.NumVertices <= 0 || mesh.NumVertices > MAX_VERTICES ||
         mesh.NumNormals <= 0 || mesh.NumNormals > MAX_VERTICES)
         return;
+    constexpr std::size_t EdgesPerTriangle = 3;
+    const std::size_t maxEdges = static_cast<std::size_t>(mesh.NumTriangles) * EdgesPerTriangle;
+    if (m_Edges.capacity() < maxEdges)
+        m_Edges.reserve(maxEdges);
     for (int index = 0; index < mesh.NumTriangles; ++index)
     {
         auto& triangle = mesh.Triangles[index];

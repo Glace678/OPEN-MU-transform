@@ -388,7 +388,7 @@ bool TryMappedObjectTantallos(OBJECT* o, BMD* b, bool Translate, int Select, int
         // is never passed to RenderMesh()/RenderBody() for this object, so nothing else
         // here would trigger its materialization under the lazy gate.
         b->EnsureCpuVertices(1);
-        CSideHair sideHair;
+        thread_local CSideHair sideHair;
         sideHair.Create(VertexTransform, b, o);
         sideHair.Render(VertexTransform, LightTransform);
         sideHair.Destroy();
