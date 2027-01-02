@@ -115,6 +115,7 @@ void SetShowGLStats(bool enabled)
 
 static constexpr int    FRAME_HISTORY_SIZE     = 300;    // ~5 seconds at 60fps
 static constexpr float  MIN_FRAME_TIME_MS      = 0.5f;   // clamp to 2000fps max
+static constexpr float  MAX_FRAME_TIME_MS      = 250.0f; // cap sleep/resume spikes (4fps floor)
 static constexpr double STATS_UPDATE_INTERVAL  = 500.0;  // ms between percentile recalculations
 static constexpr int    MIN_FRAMES_FOR_STATS   = 10;
 static constexpr float  GRAPH_MAX_MS           = 33.3f;   // graph Y-axis scale (30fps)
@@ -147,6 +148,7 @@ static void LogFrameAudit(double now)
     }();
     static double    lastLog         = 0.0;
     constexpr double AuditIntervalMs = 5000.0;
+    lastLog                          = std::min(lastLog, now);
     if (!enabled || now - lastLog < AuditIntervalMs)
         return;
 
@@ -176,9 +178,7 @@ static void UpdateFrameStats()
     double now = WorldTime;
     if (s_lastFrameTime > 0.0)
     {
-        double dt = now - s_lastFrameTime;
-        if (dt < MIN_FRAME_TIME_MS)
-            dt = MIN_FRAME_TIME_MS;
+        const double dt = std::clamp(now - s_lastFrameTime, double{MIN_FRAME_TIME_MS}, double{MAX_FRAME_TIME_MS});
         s_frameTimesMs[s_frameIndex] = static_cast<float>(dt);
         s_frameIndex                 = (s_frameIndex + 1) % FRAME_HISTORY_SIZE;
         if (s_frameCount < FRAME_HISTORY_SIZE)
@@ -188,7 +188,8 @@ static void UpdateFrameStats()
         if (instantaneousFps > s_highestFps)
             s_highestFps = instantaneousFps;
     }
-    s_lastFrameTime = now;
+    s_lastFrameTime   = now;
+    s_lastStatsUpdate = std::min(s_lastStatsUpdate, now);
 
     // Update percentile stats periodically
     if (now - s_lastStatsUpdate > STATS_UPDATE_INTERVAL && s_frameCount > MIN_FRAMES_FOR_STATS)
@@ -527,8 +528,6 @@ static void RenderDebugInfo()
 {
     if (!g_bShowDebugInfo)
         return;
-
-    UpdateFrameStats();
 
     BeginBitmap();
 
@@ -1238,6 +1237,7 @@ void MainScene(HDC hDC)
             // the overlay exists to investigate -- an observer effect big enough to mislead. Keep
             // the Reset/Advance calls inside this scope; see the comment below for the ordering.
             FRAME_PROFILE(Overlay);
+            UpdateFrameStats();
             RenderDebugInfo();
             RenderGLStats();
             RenderFpsCounter();
