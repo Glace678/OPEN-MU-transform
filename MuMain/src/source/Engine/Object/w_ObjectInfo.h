@@ -30,11 +30,11 @@ public:
 
     struct INTERPOLATE_FACTOR_F
     {
-        float fRateStart;
-        float fRateEnd;
+        float fRateStart = 0.0f;
+        float fRateEnd   = 0.0f;
 
-        float fStart;
-        float fEnd;
+        float fStart = 0.0f;
+        float fEnd   = 0.0f;
         INTERPOLATE_FACTOR_F(const float fRateStart_, const float fRateEnd_, const float& fStart_, const float& fEnd_)
         {
             fRateStart = fRateStart_;
