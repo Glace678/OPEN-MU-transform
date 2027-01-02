@@ -339,16 +339,7 @@ static void UpdateLoginAndCharacterScenes()
  */
 static void UpdateWaterAnimation()
 {
-    constexpr int NumberOfWaterTextures  = 32;
-    const double  timePerFrame           = 1000 / REFERENCE_FPS;
-    auto          time_since_last_render = g_frameTiming.GetCurrentTime() - g_frameTiming.lastWaterChange;
-    while (time_since_last_render > timePerFrame)
-    {
-        WaterTextureNumber++;
-        WaterTextureNumber %= NumberOfWaterTextures;
-        time_since_last_render -= timePerFrame;
-        g_frameTiming.lastWaterChange += timePerFrame;
-    }
+    g_frameTiming.AdvanceWaterAnimation(WaterTextureNumber, REFERENCE_FPS);
 }
 
 /**
