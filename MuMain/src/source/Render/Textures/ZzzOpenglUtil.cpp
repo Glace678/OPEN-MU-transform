@@ -431,15 +431,18 @@ void DisableAlphaBlend()
     }
 }
 
+void EnableStandardAlphaBlend()
+{
+    if (AlphaBlendType == 2) return;
+    IR::Flush(IR::FlushCause::Blend);  // GLP-19 -- blend func is batch state; flush BEFORE it changes
+    AlphaBlendType = 2;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void EnableAlphaTest(bool DepthMask)
 {
-    if (AlphaBlendType != 2)
-    {
-        IR::Flush(IR::FlushCause::Blend);  // GLP-19 -- see AlphaBlendType 0
-        AlphaBlendType = 2;
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    }
+    EnableStandardAlphaBlend();
     DisableCullFace();
     if (DepthMask)
         EnableDepthMask();

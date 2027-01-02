@@ -141,6 +141,20 @@ if(MINGW)
 endif()
 add_test(NAME bmd_indexed_geometry_contract COMMAND bmd_indexed_geometry_contract)
 
+add_executable(planar_shadow_shader_contract
+    PlanarShadowShaderContract.cpp
+    "${CMAKE_SOURCE_DIR}/src/source/Render/Shaders/PlanarShadowShader.cpp"
+)
+target_include_directories(planar_shadow_shader_contract PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/planar_shadow_stubs"
+    "${CMAKE_SOURCE_DIR}/src/source"
+)
+target_compile_features(planar_shadow_shader_contract PRIVATE cxx_std_20)
+if(MINGW)
+    target_link_options(planar_shadow_shader_contract PRIVATE -static)
+endif()
+add_test(NAME planar_shadow_shader_contract COMMAND planar_shadow_shader_contract)
+
 # Manual artist acceptance: no external game Data is needed to build it.
 option(MU_BUILD_HD_OVERHAUL_FRAME "Build the Linux MuMain HD art framebuffer capture tool" ${MU_HD_VERIFY_AB})
 if(MU_BUILD_HD_OVERHAUL_FRAME)
